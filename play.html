@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Pro Billiards · 专业赛事台球</title>
+    <link rel="icon" type="image/png" href="./favicon.png" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D WebGL Viewport (Live 3D Orbiting Table behind Home Menu + Full Gameplay) -->
+      <div id="canvas-container"></div>
+
+      <!-- ==================== GORGEOUS 3D LANDING HOME SCREEN ==================== -->
+      <section id="home-overlay" class="home-overlay">
+        <div class="home-topbar">
+          <div class="nickname-box" title="修改你的昵称（联机时显示在对方计分牌上）">
+            <span class="nick-avatar">🎱</span>
+            <input
+              id="nickname-input"
+              class="nickname-input"
+              type="text"
+              maxlength="12"
+              value="球手"
+              placeholder="输入昵称"
+            />
+            <span class="nick-edit-hint">✎</span>
+          </div>
+
+          <div class="home-top-actions">
+            <a class="home-chip-btn" id="btn-back-site" href="./index.html" style="text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center;">← 返回官网</a>
+            <button class="home-chip-btn" id="btn-home-customize">🎨 球馆与球杆</button>
+            <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
+          </div>
+          <script>
+            if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+              var b = document.getElementById('btn-back-site');
+              if (b) b.style.display = 'none';
+            }
+          </script>
+        </div>
+
+        <div class="home-hero">
+          <div class="hero-kicker">WORLD TOURNAMENT EDITION</div>
+          <h1 class="hero-title">PRO 3D BILLIARDS</h1>
+          <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
+        </div>
+
+        <div class="home-mode-grid">
+          <button class="mode-card" id="btn-play-ai">
+            <div class="mode-card-icon">🤖</div>
+            <div class="mode-card-body">
+              <div class="mode-card-title">人机对战</div>
+              <div class="mode-card-desc">三档智能 AI 陪练</div>
+            </div>
+            <span class="mode-card-tag" id="home-ai-tag">进阶</span>
+          </button>
+
+          <button class="mode-card mode-card-featured" id="btn-play-lan">
+            <div class="mode-card-icon">📡</div>
+            <div class="mode-card-body">
+              <div class="mode-card-title">局域网联机</div>
+              <div class="mode-card-desc">Wi-Fi / 手机热点直连</div>
+            </div>
+            <span class="mode-card-tag tag-live">推荐</span>
+          </button>
+
+          <button class="mode-card" id="btn-play-pvp">
+            <div class="mode-card-icon">👥</div>
+            <div class="mode-card-body">
+              <div class="mode-card-title">双人同屏</div>
+              <div class="mode-card-desc">面对面轮流切磋</div>
+            </div>
+          </button>
+
+          <button class="mode-card" id="btn-play-practice">
+            <div class="mode-card-icon">🎯</div>
+            <div class="mode-card-body">
+              <div class="mode-card-title">自由练习</div>
+              <div class="mode-card-desc">高低杆与扎杆特训</div>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==================== IN-GAME TOURNAMENT HUD ==================== -->
+      <div id="game-hud" class="hidden">
+        <!-- Top Tournament Broadcast Scoreboard -->
+        <header class="hud-top">
+          <div class="player-card-wrap">
+            <div class="player-card" id="p0-card">
+              <div class="player-meta">
+                <span class="turn-dot"></span>
+                <span class="player-name" id="p0-name">你</span>
+                <span class="group-badge" id="p0-group">开放球局</span>
+                <span class="streak-pill" id="p0-streak"></span>
+              </div>
+              <div class="ball-rack" id="p0-balls"></div>
+            </div>
+            <div class="emote-bubble hidden" id="p0-emote"></div>
+          </div>
+
+          <div class="center-pill">
+            <div class="mode-title" id="mode-label">美式 8 球 · 人机对战</div>
+            <div class="turn-status" id="turn-status">准备开球</div>
+          </div>
+
+          <div class="player-card-wrap">
+            <div class="player-card player-card-right" id="p1-card">
+              <div class="player-meta">
+                <span class="streak-pill" id="p1-streak"></span>
+                <span class="group-badge" id="p1-group">开放球局</span>
+                <span class="player-name" id="p1-name">AI 对手</span>
+                <span class="turn-dot"></span>
+              </div>
+              <div class="ball-rack" id="p1-balls"></div>
+            </div>
+            <div class="emote-bubble emote-bubble-right hidden" id="p1-emote"></div>
+          </div>
+
+          <div class="top-actions">
+            <button class="icon-btn" id="btn-emote-toggle" title="发送快捷互动短语">💬</button>
+            <button class="icon-btn" id="btn-mute" title="开关音效">🔊</button>
+            <button class="icon-btn" id="btn-settings" title="模式与设置">⚙️</button>
+          </div>
+        </header>
+
+        <!-- Quick Emote / Chat Popover -->
+        <div class="emote-picker hidden" id="emote-picker">
+          <button data-emote="👏 漂亮！">👏 漂亮！</button>
+          <button data-emote="🔥 太强了">🔥 太强了</button>
+          <button data-emote="😅 失误了">😅 失误了</button>
+          <button data-emote="🎯 秀走位">🎯 秀走位</button>
+          <button data-emote="👍 好球">👍 好球</button>
+          <button data-emote="🤝 再来一局">🤝 再来一局</button>
+        </div>
+
+        <!-- Dramatic Slow-Motion Highlight Badge -->
+        <div id="slowmo-badge" class="slowmo-badge hidden">✦ 高光特写</div>
+
+        <!-- Left Controls: Camera, Free-Roam Walk & Fine-Aim Wheel -->
+        <aside class="hud-left" id="hud-left">
+          <button class="tool-btn" id="btn-camera" title="切换 3D / 俯视全局视角 (C)">
+            <span class="tool-icon">🎥</span>
+            <span class="tool-label" id="camera-label">俯视</span>
+          </button>
+          <button class="tool-btn" id="btn-freeroam" title="第一人称离开球杆自由走动观察 (F)">
+            <span class="tool-icon" id="freeroam-icon">🚶</span>
+            <span class="tool-label" id="freeroam-label">走动</span>
+          </button>
+          <button class="tool-btn" id="btn-reset-cam" title="重置相机角度 (R)">
+            <span class="tool-icon">🎯</span>
+            <span class="tool-label">归位</span>
+          </button>
+
+          <div class="fine-aim-widget" id="fine-aim-wheel" title="上下拖动微调瞄准角度">
+            <div class="fine-aim-header">微调</div>
+            <div class="fine-aim-track" id="fine-aim-track">
+              <div class="fine-aim-ticks"></div>
+              <div class="fine-aim-thumb" id="fine-aim-thumb"></div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Virtual Walk Joystick (Bottom-Left) & Enlarged Up/Down Height Controls (Bottom-Right) -->
+        <div class="walk-controls hidden" id="walk-controls">
+          <div class="walk-joystick" id="walk-joystick">
+            <div class="walk-joy-ring"></div>
+            <div class="walk-joy-knob" id="walk-joy-knob"></div>
+            <span class="walk-joy-hint">移动</span>
+          </div>
+        </div>
+
+        <div class="walk-height-controls hidden" id="walk-height-controls">
+          <button class="walk-elev-btn" id="btn-walk-up" title="升高视角 (E)">
+            <span class="walk-elev-arrow">⬆</span>
+            <span class="walk-elev-text">升高</span>
+          </button>
+          <button class="walk-elev-btn" id="btn-walk-down" title="降低视角 / 穿行桌底 (Q)">
+            <span class="walk-elev-arrow">⬇</span>
+            <span class="walk-elev-text">降低</span>
+          </button>
+        </div>
+
+        <!-- Floating Return-to-Cue Banner (for players in Free-Roam) -->
+        <div class="freeroam-banner hidden" id="freeroam-banner">
+          <span>🚶 第一人称走位观察 · 拖拽环视 / 摇杆或WASD移动</span>
+          <button class="primary-btn" id="btn-exit-freeroam">返回球杆 (F)</button>
+        </div>
+
+        <!-- Spectator View Mode Bar (for LAN Spectators) -->
+        <div class="spectator-bar hidden" id="spectator-bar">
+          <span class="spec-badge">👀 观战席</span>
+          <button class="spec-mode-btn active" id="btn-spec-follow">👁️ 跟随选手</button>
+          <button class="spec-mode-btn" id="btn-spec-free">😃 自由漫游</button>
+        </div>
+
+        <!-- Right Controls: Spin Selector & Pull-Back Power Cue -->
+        <aside class="hud-right" id="hud-right">
+          <div class="spin-anchor">
+            <button class="spin-mini-btn" id="btn-spin" title="调整高低杆与左右加塞">
+              <div class="spin-mini-ball">
+                <div class="spin-mini-cross"></div>
+                <div class="spin-mini-dot" id="spin-mini-dot"></div>
+              </div>
+              <span class="spin-mini-label" id="spin-mini-label">中杆</span>
+            </button>
+
+            <!-- Expandable Precision Spin & Elevation (Masse) Pad -->
+            <div class="spin-popover hidden" id="spin-popover">
+              <div class="spin-pop-header">
+                <span>击球点 &amp; 扎杆（弧线球）</span>
+                <button class="spin-reset-btn" id="btn-spin-reset">全部重置</button>
+              </div>
+              <div class="spin-pad-wrap">
+                <span class="spin-dir top">高杆</span>
+                <span class="spin-dir bottom">低杆</span>
+                <span class="spin-dir left">左塞</span>
+                <span class="spin-dir right">右塞</span>
+                <div class="spin-pad" id="spin-pad">
+                  <div class="spin-pad-safe"></div>
+                  <div class="spin-pad-cross-h"></div>
+                  <div class="spin-pad-cross-v"></div>
+                  <div class="spin-pad-dot" id="spin-pad-dot"></div>
+                </div>
+              </div>
+              <div class="spin-readout" id="spin-readout">中心击球（定杆 / 自然滚动）</div>
+
+              <div class="elevation-section">
+                <div class="elevation-header">
+                  <span>球杆抬角（扎杆）</span>
+                  <span class="elevation-val" id="elevation-val">5° · 平杆</span>
+                </div>
+                <input
+                  type="range"
+                  id="elevation-slider"
+                  class="elevation-slider"
+                  min="5"
+                  max="65"
+                  step="1"
+                  value="5"
+                />
+                <div class="elevation-presets" id="elevation-presets">
+                  <button data-elev="5" class="active">5° 平杆</button>
+                  <button data-elev="30">30° 弧线</button>
+                  <button data-elev="55">55° 强扎</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Pull-back Power Cue Bar -->
+          <div class="power-widget" id="power-widget" title="向下拉杆蓄力，松手击球，滑回顶部取消">
+            <div class="power-pct" id="power-pct">拉杆</div>
+            <div class="power-track" id="power-track">
+              <div class="power-cancel-zone">取消</div>
+              <div class="power-fill" id="power-fill"></div>
+              <div class="power-memory-tick hidden" id="power-memory-tick" title="上次击球力度记忆刻度">
+                <span class="power-memory-label" id="power-memory-label">上次</span>
+              </div>
+              <div class="power-cue-handle" id="power-cue-handle">
+                <div class="cue-tip-mini"></div>
+                <div class="cue-shaft-mini"></div>
+                <div class="cue-wrap-mini"></div>
+              </div>
+            </div>
+            <button class="power-lock-btn" id="btn-power-lock" title="开启后拉杆锁定力度，方便微调后再点击击球 (L)">
+              <span id="power-lock-icon">🔓</span>
+              <span id="power-lock-label">直发</span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- Floating Locked-Power Fine-Tune & Shoot Bar -->
+        <div class="power-lock-bar hidden" id="power-lock-bar">
+          <button class="nudge-btn" id="btn-power-minus" title="减少 2% 力度">−2%</button>
+          <span class="locked-power-readout" id="locked-power-readout">锁定 50%</span>
+          <button class="nudge-btn" id="btn-power-plus" title="增加 2% 力度">+2%</button>
+          <button class="primary-btn shoot-lock-btn" id="btn-fire-locked">击球 (Space)</button>
+          <button class="secondary-btn cancel-lock-btn" id="btn-cancel-locked">取消</button>
+        </div>
+
+        <!-- Ball-In-Hand Banner -->
+        <div class="bih-banner hidden" id="bih-banner">
+          <span id="bih-text">在台面上拖动摆放母球</span>
+          <button class="primary-btn" id="btn-confirm-bih">确认摆球 (Enter)</button>
+        </div>
+
+        <!-- Subtle PC Control Hints -->
+        <footer class="hud-hints">
+          <span>左键拖拽：瞄准/环视</span>
+          <span>滚轮：缩放</span>
+          <span>右侧拉杆 / 空格：蓄力击球</span>
+          <span>F：第一人称走动</span>
+          <span>Q/E：扎杆/升降</span>
+          <span>C：俯视</span>
+        </footer>
+      </div>
+
+      <!-- Global Animated Shot Toast Callout -->
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- ==================== LAN MULTIPLAYER LOBBY MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="lan-modal">
+        <div class="modal-card lan-card">
+          <div class="modal-header">
+            <h2>📡 本地局域网联机</h2>
+            <button class="close-btn" id="btn-close-lan">✕</button>
+          </div>
+
+          <div class="lan-tabs">
+            <button class="lan-tab active" id="tab-lan-join">搜索 / 加入房间</button>
+            <button class="lan-tab" id="tab-lan-host">创建我的房间</button>
+          </div>
+
+          <!-- Join Panel -->
+          <div id="lan-join-panel" class="lan-panel">
+            <div class="lan-section-head">
+              <span class="lan-scan-status" id="lan-scan-status">正在搜索同一 Wi-Fi / 热点下的房间…</span>
+              <button class="spin-reset-btn" id="btn-lan-refresh">刷新</button>
+            </div>
+            <div class="lan-room-list" id="lan-room-list">
+              <div class="lan-empty">暂未发现附近房间，可让好友创建房间或直接输入 IP 加入</div>
+            </div>
+
+            <div class="lan-manual-box">
+              <label>手动输入房主局域网 IP 直连</label>
+              <div class="lan-manual-row">
+                <input
+                  id="lan-ip-input"
+                  class="lan-input"
+                  type="text"
+                  placeholder="例如 192.168.43.1 或 192.168.3.29:8765"
+                />
+                <button class="primary-btn" id="btn-lan-connect">连接加入</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Host Panel -->
+          <div id="lan-host-panel" class="lan-panel hidden">
+            <div id="lan-host-idle" class="lan-host-idle">
+              <p class="lan-tip">
+                在本机启动轻量局域网联机服务，好友连接<strong>同一个 Wi-Fi</strong>或连接<strong>你的手机热点</strong>即可自动搜索并加入对战，零流量消耗。
+              </p>
+              <button class="primary-btn lan-start-btn" id="btn-lan-create">立即创建局域网房间</button>
+            </div>
+
+            <div id="lan-host-active" class="lan-host-active hidden">
+              <div class="host-pulse-row">
+                <span class="pulse-dot"></span>
+                <span id="lan-host-room-name">房间已建立</span>
+              </div>
+              <div class="host-info-grid">
+                <div class="host-info-cell">
+                  <span class="host-info-label">房主直连 IP</span>
+                  <span class="host-info-val" id="lan-host-ip">--</span>
+                </div>
+                <div class="host-info-cell">
+                  <span class="host-info-label">房间识别码</span>
+                  <span class="host-info-val code" id="lan-host-code">----</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Room Lobby Roster (Shared by Host & Joined Guests to Choose Player vs Spectator!) -->
+          <div id="lan-room-lobby" class="lan-room-lobby hidden">
+            <div class="roster-grid">
+              <div class="roster-seat" id="roster-p0">
+                <span class="roster-role">🎱 选手 1</span>
+                <span class="roster-name" id="roster-p0-name">空位</span>
+              </div>
+              <div class="roster-seat" id="roster-p1">
+                <span class="roster-role">🎱 选手 2</span>
+                <span class="roster-name" id="roster-p1-name">空位</span>
+              </div>
+            </div>
+
+            <div class="roster-spec-box">
+              <div class="roster-spec-title">😃 观战席（进入后可切换自由移动视角，场内显示为悬浮 😃）</div>
+              <div class="roster-spec-list" id="roster-spec-list">暂无观战者</div>
+            </div>
+
+            <div class="role-switch-row">
+              <button class="secondary-btn" id="btn-choose-player">🎱 选为参赛选手</button>
+              <button class="secondary-btn" id="btn-choose-spectator">😃 切换为观战者</button>
+            </div>
+
+            <div class="lobby-action-row">
+              <button class="secondary-btn" id="btn-lan-leave-room">退出房间</button>
+              <button class="primary-btn" id="btn-lan-start-match">开始对战</button>
+            </div>
+          </div>
+
+          <div class="lan-error hidden" id="lan-error"></div>
+        </div>
+      </div>
+
+      <!-- ==================== SETTINGS & CUSTOMIZATION MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="settings-modal">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2>比赛设置与球馆装扮</h2>
+            <button class="close-btn" id="btn-close-settings">✕</button>
+          </div>
+
+          <div class="setting-group" id="setting-mode-group">
+            <label>游戏模式</label>
+            <div class="segmented" id="mode-selector">
+              <button data-mode="ai" class="active">人机对战</button>
+              <button data-mode="pvp">双人同屏</button>
+              <button data-mode="practice">自由练习</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>AI 难度</label>
+            <div class="segmented" id="diff-selector">
+              <button data-diff="easy">新手</button>
+              <button data-diff="normal" class="active">进阶</button>
+              <button data-diff="pro">大师</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>台呢材质与桌底氛围光</label>
+            <div class="segmented" id="felt-selector">
+              <button data-felt="tournament-blue" class="active">锦标赛蓝</button>
+              <button data-felt="classic-emerald">经典赛绿</button>
+              <button data-felt="royal-burgundy">皇家酒红</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>球杆款式</label>
+            <div class="segmented segmented-4" id="cue-selector">
+              <button data-cue="classic-maple" class="active">枫木经典</button>
+              <button data-cue="carbon-pro">碳纤维</button>
+              <button data-cue="royal-master">奢华大师</button>
+              <button data-cue="obsidian-violet">玄黑紫金</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>瞄准辅助档位</label>
+            <div class="segmented" id="aim-selector">
+              <button data-aim="full" class="active">完全</button>
+              <button data-aim="line-only">仅辅助线</button>
+              <button data-aim="off">无辅助</button>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button class="secondary-btn" id="btn-back-home">返回主页</button>
+            <button class="secondary-btn" id="btn-restart-match">重新开局</button>
+            <button class="primary-btn" id="btn-apply-close">确定</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== VICTORY / GAME OVER MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="gameover-modal">
+        <div class="modal-card gameover-card">
+          <div class="trophy-icon">🏆</div>
+          <h2 id="winner-title">你获胜了！</h2>
+          <p id="winner-reason" class="winner-reason"></p>
+          <div class="modal-footer">
+            <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
+            <button class="primary-btn" id="btn-play-again">再来一局</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

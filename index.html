@@ -2,473 +2,797 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Pro Billiards — 每一杆，皆如临赛场</title>
     <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      name="description"
+      content="Pro Billiards：基于 Three.js + TypeScript + Capacitor 打造的跨平台美式 8 球桌球游戏，内置 240Hz 真实物理引擎、桌底电动机械回球、第一人称广角漫游与免服务器局域网联机观战。"
     />
-    <title>Pro Billiards · 专业赛事台球</title>
     <link rel="icon" type="image/png" href="./favicon.png" />
+    <!-- Native Android Capacitor app opens directly into the 3D game without flash -->
+    <script>
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+        window.location.replace('./play.html');
+      }
+    </script>
   </head>
   <body>
-    <div id="app">
-      <!-- 3D WebGL Viewport (Live 3D Orbiting Table behind Home Menu + Full Gameplay) -->
-      <div id="canvas-container"></div>
+    <!-- Top Hairline Scroll Progress Bar -->
+    <div class="scroll-progress-track" aria-hidden="true">
+      <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
+    </div>
 
-      <!-- ==================== GORGEOUS 3D LANDING HOME SCREEN ==================== -->
-      <section id="home-overlay" class="home-overlay">
-        <div class="home-topbar">
-          <div class="nickname-box" title="修改你的昵称（联机时显示在对方计分牌上）">
-            <span class="nick-avatar">🎱</span>
-            <input
-              id="nickname-input"
-              class="nickname-input"
-              type="text"
-              maxlength="12"
-              value="球手"
-              placeholder="输入昵称"
-            />
-            <span class="nick-edit-hint">✎</span>
+    <!-- ==================== APPLE-STYLE FROSTED STICKY NAV ==================== -->
+    <header class="site-nav" id="site-nav">
+      <div class="nav-inner">
+        <a href="#hero" class="nav-brand">
+          <img src="./favicon.png" alt="Pro Billiards" class="nav-logo" />
+          <span class="nav-title">Pro Billiards</span>
+          <span class="nav-version">v1.0.0</span>
+        </a>
+
+        <nav class="nav-links" aria-label="主导航">
+          <a href="#cinema">核心突破</a>
+          <a href="#lab">交互实验室</a>
+          <a href="#bento">场馆与细节</a>
+          <a href="#lan">局域网联机</a>
+          <a href="#specs">技术规格</a>
+          <a href="#controls">操控指南</a>
+        </nav>
+
+        <div class="nav-actions">
+          <a href="./play.html" class="nav-btn nav-btn-ghost">在线试玩</a>
+          <a
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+            class="nav-btn nav-btn-primary"
+          >
+            免费下载
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- ==================== 1. FULL-BLEED 3D STUDIO HERO ==================== -->
+      <section class="hero-section" id="hero">
+        <canvas id="hero-canvas" class="hero-canvas" aria-hidden="true"></canvas>
+        <div class="hero-vignette" aria-hidden="true"></div>
+
+        <div class="hero-content">
+          <div class="hero-badge reveal-hero" style="--d: 0.05s">
+            <span class="badge-dot"></span>
+            <span>PRO BILLIARDS · ANDROID &amp; WEB 正式发布</span>
           </div>
 
-          <div class="home-top-actions">
-            <button class="home-chip-btn" id="btn-home-customize">🎨 球馆与球杆</button>
-            <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
+          <h1 class="hero-headline reveal-hero" style="--d: 0.16s">
+            <span class="text-titanium">Pro Billiards</span>
+          </h1>
+
+          <p class="hero-tagline reveal-hero" style="--d: 0.28s">
+            每一杆，皆如临赛场。
+          </p>
+
+          <p class="hero-sub reveal-hero" style="--d: 0.40s">
+            以 240Hz 亚毫秒物理引擎重塑掌上美式 8 球。从扎杆弧线球到桌底可见的电动机械回球系统，
+            从 64° 第一人称自由漫游到零服务器局域网联机与多人观战，把整座锦标赛球馆装进口袋。
+          </p>
+
+          <div class="hero-cta-row reveal-hero" style="--d: 0.52s">
+            <a href="./play.html" class="cta-btn cta-primary magnetic">
+              <span class="cta-shimmer" aria-hidden="true"></span>
+              <span class="cta-icon">▶</span>
+              <span>立即在线试玩</span>
+            </a>
+            <a
+              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+              class="cta-btn cta-secondary magnetic"
+            >
+              <span class="cta-icon">↓</span>
+              <span>下载 Android APK</span>
+              <span class="cta-meta">v1.0.0 · 4.0 MB</span>
+            </a>
+          </div>
+
+          <div class="hero-micro-links reveal-hero" style="--d: 0.64s">
+            <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases" target="_blank" rel="noopener">
+              查看全部 Release 版本 →
+            </a>
+            <span class="micro-sep">·</span>
+            <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards" target="_blank" rel="noopener">
+              GitHub 开源仓库 →
+            </a>
+            <span class="micro-sep">·</span>
+            <span>支持浏览器即点即玩，无需安装</span>
           </div>
         </div>
 
-        <div class="home-hero">
-          <div class="hero-kicker">WORLD TOURNAMENT EDITION</div>
-          <h1 class="hero-title">PRO 3D BILLIARDS</h1>
-          <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
-        </div>
+        <a href="#manifesto" class="scroll-cue" aria-label="向下滚动探索">
+          <span>向下滚动探索</span>
+          <div class="scroll-mouse"><div class="scroll-wheel"></div></div>
+        </a>
+      </section>
 
-        <div class="home-mode-grid">
-          <button class="mode-card" id="btn-play-ai">
-            <div class="mode-card-icon">🤖</div>
-            <div class="mode-card-body">
-              <div class="mode-card-title">人机对战</div>
-              <div class="mode-card-desc">三档智能 AI 陪练</div>
-            </div>
-            <span class="mode-card-tag" id="home-ai-tag">进阶</span>
-          </button>
+      <!-- ==================== 2. APPLE KINETIC SCROLL MANIFESTO ==================== -->
+      <section class="manifesto-section" id="manifesto">
+        <div class="container">
+          <p class="section-eyebrow reveal">DESIGNED FOR PURE FEEL</p>
+          <h2 class="manifesto-text" id="manifesto-text">
+            <span class="m-word">我们不想做一款</span>
+            <span class="m-word">只靠贴图敷衍的桌球小游戏。</span>
+            <span class="m-word">我们以真实 WPA 九英尺赛台为基准，</span>
+            <span class="m-word">用 240Hz 亚毫秒物理、</span>
+            <span class="m-word">可透视的桌底机械传动、</span>
+            <span class="m-word">能钻进桌底观察的自由漫游视角，</span>
+            <span class="m-word">以及手机直连的局域网多人对战，</span>
+            <span class="m-word accent-word">还原每一次清脆击球带来的纯粹掌控感。</span>
+          </h2>
 
-          <button class="mode-card mode-card-featured" id="btn-play-lan">
-            <div class="mode-card-icon">📡</div>
-            <div class="mode-card-body">
-              <div class="mode-card-title">局域网联机</div>
-              <div class="mode-card-desc">Wi-Fi / 手机热点直连</div>
+          <div class="metrics-strip">
+            <div class="metric-item reveal">
+              <div class="metric-num"><span class="count-up" data-target="240">0</span><span class="metric-unit">Hz</span></div>
+              <div class="metric-label">子步进刚体物理与影子预测</div>
             </div>
-            <span class="mode-card-tag tag-live">推荐</span>
-          </button>
-
-          <button class="mode-card" id="btn-play-pvp">
-            <div class="mode-card-icon">👥</div>
-            <div class="mode-card-body">
-              <div class="mode-card-title">双人同屏</div>
-              <div class="mode-card-desc">面对面轮流切磋</div>
+            <div class="metric-item reveal" style="--delay: 0.08s">
+              <div class="metric-num"><span class="count-up" data-target="64">0</span><span class="metric-unit">°</span></div>
+              <div class="metric-label">第一人称广角自由漫游视野</div>
             </div>
-          </button>
-
-          <button class="mode-card" id="btn-play-practice">
-            <div class="mode-card-icon">🎯</div>
-            <div class="mode-card-body">
-              <div class="mode-card-title">自由练习</div>
-              <div class="mode-card-desc">高低杆与扎杆特训</div>
+            <div class="metric-item reveal" style="--delay: 0.16s">
+              <div class="metric-num"><span class="count-up" data-target="135">0</span><span class="metric-unit">+</span></div>
+              <div class="metric-label">InstancedMesh 同屏赛场观众</div>
             </div>
-          </button>
+            <div class="metric-item reveal" style="--delay: 0.24s">
+              <div class="metric-num"><span class="count-up" data-target="0">0</span><span class="metric-unit">服务器</span></div>
+              <div class="metric-label">手机内置 WebSocket 局域网联机</div>
+            </div>
+          </div>
         </div>
       </section>
 
-      <!-- ==================== IN-GAME TOURNAMENT HUD ==================== -->
-      <div id="game-hud" class="hidden">
-        <!-- Top Tournament Broadcast Scoreboard -->
-        <header class="hud-top">
-          <div class="player-card-wrap">
-            <div class="player-card" id="p0-card">
-              <div class="player-meta">
-                <span class="turn-dot"></span>
-                <span class="player-name" id="p0-name">你</span>
-                <span class="group-badge" id="p0-group">开放球局</span>
-                <span class="streak-pill" id="p0-streak"></span>
+      <!-- ==================== 3. APPLE STICKY SCROLL-SCRUBBED CINEMA ==================== -->
+      <section class="cinema-wrapper" id="cinema">
+        <div class="cinema-sticky">
+          <div class="cinema-stage">
+            <div class="cinema-canvas-shell">
+              <canvas id="cinema-canvas" class="cinema-canvas"></canvas>
+              <div class="cinema-hud-tag" id="cinema-hud-tag">01 / 04 · 240Hz 物理内核</div>
+              <div class="cinema-progress-dots" id="cinema-dots">
+                <button class="c-dot active" data-beat="0" aria-label="物理内核"></button>
+                <button class="c-dot" data-beat="1" aria-label="扎杆弧线球"></button>
+                <button class="c-dot" data-beat="2" aria-label="机械回球系统"></button>
+                <button class="c-dot" data-beat="3" aria-label="局域网联机与观战"></button>
               </div>
-              <div class="ball-rack" id="p0-balls"></div>
             </div>
-            <div class="emote-bubble hidden" id="p0-emote"></div>
-          </div>
 
-          <div class="center-pill">
-            <div class="mode-title" id="mode-label">美式 8 球 · 人机对战</div>
-            <div class="turn-status" id="turn-status">准备开球</div>
-          </div>
-
-          <div class="player-card-wrap">
-            <div class="player-card player-card-right" id="p1-card">
-              <div class="player-meta">
-                <span class="streak-pill" id="p1-streak"></span>
-                <span class="group-badge" id="p1-group">开放球局</span>
-                <span class="player-name" id="p1-name">AI 对手</span>
-                <span class="turn-dot"></span>
+            <div class="cinema-copy-panel">
+              <div class="cinema-chapter active" data-chapter="0">
+                <div class="chapter-index">01 · PHYSICS ENGINE</div>
+                <h3 class="chapter-title">240Hz 真实旋球物理。<br />每一颗球，都有重量。</h3>
+                <p class="chapter-desc">
+                  引擎以每秒 240 次子步进实时求解球体滑动摩擦向纯滚动过渡的完整力学状态。高杆跟进、低杆拉回、
+                  左右加塞在撞击库边后的真实折角变化，以及 WPA 标准 142° 角袋 / 104° 中袋袋口弹跳，全部遵循真实刚体动力学。
+                </p>
+                <ul class="chapter-specs">
+                  <li><span>赛台尺寸</span><strong>2.54m × 1.27m（9 英尺赛事标准）</strong></li>
+                  <li><span>球体规格</span><strong>57.15mm 酚醛树脂球 · 红点母球清晰可见旋转</strong></li>
+                  <li><span>碰撞检测</span><strong>连续时间防穿透 + 袋口双棱角精确反弹</strong></li>
+                </ul>
               </div>
-              <div class="ball-rack" id="p1-balls"></div>
+
+              <div class="cinema-chapter" data-chapter="1">
+                <div class="chapter-index">02 · MASSE &amp; PRECISION</div>
+                <h3 class="chapter-title">5° 到 65° 扎杆弧线。<br />影子预测，指哪停哪。</h3>
+                <p class="chapter-desc">
+                  抬高球杆俯仰角并叠加左右强加塞，即可打出绕过障碍球的经典弧线球（Masse）。
+                  拉杆蓄力时，引擎实时运行 240Hz 影子物理推演，精准绘出母球停点环与目标球落点环，
+                  并提供「完全辅助 / 仅辅助线 / 无辅助」三挡自由切换。
+                </p>
+                <ul class="chapter-specs">
+                  <li><span>球杆俯仰</span><strong>5° 平杆至 65° 大角度扎杆实时联动 3D 模型</strong></li>
+                  <li><span>预测精度</span><strong>与真实击球共享同一套 240Hz 物理步进函数</strong></li>
+                  <li><span>控力记忆</span><strong>球杆下方 3D 力度条 + 上次击球黄金记忆刻度</strong></li>
+                </ul>
+              </div>
+
+              <div class="cinema-chapter" data-chapter="2">
+                <div class="chapter-index">03 · ELECTROMECHANICAL RETURN</div>
+                <h3 class="chapter-title">桌底可见机械回球。<br />看得见的工程美学。</h3>
+                <p class="chapter-desc">
+                  落袋的目标球不会凭空消失。每颗进袋球都会从 6 个袋底金属漏斗滑落，经由双轨不锈钢导轨汇入中央防滑传送带，
+                  在 7 组法兰滚筒、铜质皮带轮与散热鳍片伺服电机的驱动下，耗时 14–17 秒经由前部斜坡升降机，
+                  从镂空透明亚克力视窗中无穿模地稳稳滚入前部回球滑槽。
+                </p>
+                <ul class="chapter-specs">
+                  <li><span>全程耗时</span><strong>约 14–17 秒真实节奏机械运送动画</strong></li>
+                  <li><span>结构细节</span><strong>双轨导轨 · CNC 支架 · 传动皮带 · 状态 LED 电机</strong></li>
+                  <li><span>透视体验</span><strong>第一人称可随时蹲低钻入桌底近距离观看运转</strong></li>
+                </ul>
+              </div>
+
+              <div class="cinema-chapter" data-chapter="3">
+                <div class="chapter-index">04 · ZERO-SERVER LAN</div>
+                <h3 class="chapter-title">免服务器局域网联机。<br />打球，也能围观。</h3>
+                <p class="chapter-desc">
+                  Android 端内嵌纯 Java 编写的 RFC 6455 WebSocket 服务端与 UDP 广播搜房插件。
+                  无需外网服务器，同一 Wi-Fi 或手机热点下即刻建房开战。支持 2 名选手实时对战 + 多名观战者中途加入，
+                  选手与自由漫游观战者均以精致的悬浮 3D 笑脸实时同步走位。
+                </p>
+                <ul class="chapter-specs">
+                  <li><span>网络架构</span><strong>UDP 41234 自动搜房 + WebSocket 8765 毫秒同步</strong></li>
+                  <li><span>跨端互通</span><strong>手机建房后，同局域网 PC 浏览器亦可直接输入 IP 加入</strong></li>
+                  <li><span>双观战模式</span><strong>「跟随选手」第一视角 / 「自由漫游」悬浮 😃 环场走动</strong></li>
+                </ul>
+              </div>
             </div>
-            <div class="emote-bubble emote-bubble-right hidden" id="p1-emote"></div>
-          </div>
-
-          <div class="top-actions">
-            <button class="icon-btn" id="btn-emote-toggle" title="发送快捷互动短语">💬</button>
-            <button class="icon-btn" id="btn-mute" title="开关音效">🔊</button>
-            <button class="icon-btn" id="btn-settings" title="模式与设置">⚙️</button>
-          </div>
-        </header>
-
-        <!-- Quick Emote / Chat Popover -->
-        <div class="emote-picker hidden" id="emote-picker">
-          <button data-emote="👏 漂亮！">👏 漂亮！</button>
-          <button data-emote="🔥 太强了">🔥 太强了</button>
-          <button data-emote="😅 失误了">😅 失误了</button>
-          <button data-emote="🎯 秀走位">🎯 秀走位</button>
-          <button data-emote="👍 好球">👍 好球</button>
-          <button data-emote="🤝 再来一局">🤝 再来一局</button>
-        </div>
-
-        <!-- Dramatic Slow-Motion Highlight Badge -->
-        <div id="slowmo-badge" class="slowmo-badge hidden">✦ 高光特写</div>
-
-        <!-- Left Controls: Camera, Free-Roam Walk & Fine-Aim Wheel -->
-        <aside class="hud-left" id="hud-left">
-          <button class="tool-btn" id="btn-camera" title="切换 3D / 俯视全局视角 (C)">
-            <span class="tool-icon">🎥</span>
-            <span class="tool-label" id="camera-label">俯视</span>
-          </button>
-          <button class="tool-btn" id="btn-freeroam" title="第一人称离开球杆自由走动观察 (F)">
-            <span class="tool-icon" id="freeroam-icon">🚶</span>
-            <span class="tool-label" id="freeroam-label">走动</span>
-          </button>
-          <button class="tool-btn" id="btn-reset-cam" title="重置相机角度 (R)">
-            <span class="tool-icon">🎯</span>
-            <span class="tool-label">归位</span>
-          </button>
-
-          <div class="fine-aim-widget" id="fine-aim-wheel" title="上下拖动微调瞄准角度">
-            <div class="fine-aim-header">微调</div>
-            <div class="fine-aim-track" id="fine-aim-track">
-              <div class="fine-aim-ticks"></div>
-              <div class="fine-aim-thumb" id="fine-aim-thumb"></div>
-            </div>
-          </div>
-        </aside>
-
-        <!-- Virtual Walk Joystick (Bottom-Left) & Enlarged Up/Down Height Controls (Bottom-Right) -->
-        <div class="walk-controls hidden" id="walk-controls">
-          <div class="walk-joystick" id="walk-joystick">
-            <div class="walk-joy-ring"></div>
-            <div class="walk-joy-knob" id="walk-joy-knob"></div>
-            <span class="walk-joy-hint">移动</span>
           </div>
         </div>
+      </section>
 
-        <div class="walk-height-controls hidden" id="walk-height-controls">
-          <button class="walk-elev-btn" id="btn-walk-up" title="升高视角 (E)">
-            <span class="walk-elev-arrow">⬆</span>
-            <span class="walk-elev-text">升高</span>
-          </button>
-          <button class="walk-elev-btn" id="btn-walk-down" title="降低视角 / 穿行桌底 (Q)">
-            <span class="walk-elev-arrow">⬇</span>
-            <span class="walk-elev-text">降低</span>
-          </button>
-        </div>
+      <!-- ==================== 4. INTERACTIVE LAB (PHYSICS + THEME STUDIO) ==================== -->
+      <section class="lab-section" id="lab">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">INTERACTIVE PLAYGROUND</p>
+            <h2 class="section-title">不等进游戏，现在就亲手试一杆。</h2>
+            <p class="section-subtitle">
+              直接拖动下方母球打点、抬高扎杆角度或切换球桌主题与球杆皮肤，实时感受 Pro Billiards 的物理走位与视觉定制能力。
+            </p>
+          </div>
 
-        <!-- Floating Return-to-Cue Banner (for players in Free-Roam) -->
-        <div class="freeroam-banner hidden" id="freeroam-banner">
-          <span>🚶 第一人称走位观察 · 拖拽环视 / 摇杆或WASD移动</span>
-          <button class="primary-btn" id="btn-exit-freeroam">返回球杆 (F)</button>
-        </div>
-
-        <!-- Spectator View Mode Bar (for LAN Spectators) -->
-        <div class="spectator-bar hidden" id="spectator-bar">
-          <span class="spec-badge">👀 观战席</span>
-          <button class="spec-mode-btn active" id="btn-spec-follow">👁️ 跟随选手</button>
-          <button class="spec-mode-btn" id="btn-spec-free">😃 自由漫游</button>
-        </div>
-
-        <!-- Right Controls: Spin Selector & Pull-Back Power Cue -->
-        <aside class="hud-right" id="hud-right">
-          <div class="spin-anchor">
-            <button class="spin-mini-btn" id="btn-spin" title="调整高低杆与左右加塞">
-              <div class="spin-mini-ball">
-                <div class="spin-mini-cross"></div>
-                <div class="spin-mini-dot" id="spin-mini-dot"></div>
-              </div>
-              <span class="spin-mini-label" id="spin-mini-label">中杆</span>
-            </button>
-
-            <!-- Expandable Precision Spin & Elevation (Masse) Pad -->
-            <div class="spin-popover hidden" id="spin-popover">
-              <div class="spin-pop-header">
-                <span>击球点 &amp; 扎杆（弧线球）</span>
-                <button class="spin-reset-btn" id="btn-spin-reset">全部重置</button>
-              </div>
-              <div class="spin-pad-wrap">
-                <span class="spin-dir top">高杆</span>
-                <span class="spin-dir bottom">低杆</span>
-                <span class="spin-dir left">左塞</span>
-                <span class="spin-dir right">右塞</span>
-                <div class="spin-pad" id="spin-pad">
-                  <div class="spin-pad-safe"></div>
-                  <div class="spin-pad-cross-h"></div>
-                  <div class="spin-pad-cross-v"></div>
-                  <div class="spin-pad-dot" id="spin-pad-dot"></div>
+          <div class="lab-grid">
+            <!-- Left: Interactive Spin & Masse Physics Simulator -->
+            <div class="lab-card spotlight-card reveal">
+              <div class="lab-card-head">
+                <div>
+                  <span class="lab-pill">实时物理沙盘</span>
+                  <h3>打点加塞 &amp; 扎杆弧线模拟器</h3>
+                </div>
+                <div class="assist-switch" id="lab-assist-switch">
+                  <button class="active" data-assist="full">完全辅助</button>
+                  <button data-assist="line">仅辅助线</button>
+                  <button data-assist="off">无辅助</button>
                 </div>
               </div>
-              <div class="spin-readout" id="spin-readout">中心击球（定杆 / 自然滚动）</div>
 
-              <div class="elevation-section">
-                <div class="elevation-header">
-                  <span>球杆抬角（扎杆）</span>
-                  <span class="elevation-val" id="elevation-val">5° · 平杆</span>
+              <div class="sim-canvas-wrap">
+                <canvas id="lab-physics-canvas" width="720" height="360"></canvas>
+                <div class="sim-telemetry" id="sim-telemetry">
+                  中杆直推 · 扎杆 5° · 力度 68%
                 </div>
-                <input
-                  type="range"
-                  id="elevation-slider"
-                  class="elevation-slider"
-                  min="5"
-                  max="65"
-                  step="1"
-                  value="5"
-                />
-                <div class="elevation-presets" id="elevation-presets">
-                  <button data-elev="5" class="active">5° 平杆</button>
-                  <button data-elev="30">30° 弧线</button>
-                  <button data-elev="55">55° 强扎</button>
+              </div>
+
+              <div class="sim-controls-row">
+                <!-- Draggable Cue Ball Hit Point -->
+                <div class="sim-spin-box">
+                  <div class="sim-spin-pad" id="lab-spin-pad" title="拖动调整击球打点">
+                    <div class="sim-spin-cross-h"></div>
+                    <div class="sim-spin-cross-v"></div>
+                    <div class="sim-spin-dot" id="lab-spin-dot"></div>
+                  </div>
+                  <div class="sim-spin-meta">
+                    <span id="lab-spin-label">中杆 (0, 0)</span>
+                    <button type="button" class="mini-reset-btn" id="lab-spin-reset">重置中杆</button>
+                  </div>
+                </div>
+
+                <!-- Sliders & Action Buttons -->
+                <div class="sim-sliders">
+                  <label class="sim-slider-group">
+                    <div class="sim-slider-head">
+                      <span>扎杆俯仰角 (Elevation)</span>
+                      <strong id="lab-elev-val">5°</strong>
+                    </div>
+                    <input type="range" id="lab-elev-slider" min="5" max="65" value="5" />
+                  </label>
+
+                  <label class="sim-slider-group">
+                    <div class="sim-slider-head">
+                      <span>击球力度 (Power)</span>
+                      <strong id="lab-power-val">68%</strong>
+                    </div>
+                    <input type="range" id="lab-power-slider" min="15" max="100" value="68" />
+                  </label>
+
+                  <div class="sim-preset-row">
+                    <button type="button" class="sim-chip" data-preset="follow">高杆跟进</button>
+                    <button type="button" class="sim-chip" data-preset="draw">低杆定拉</button>
+                    <button type="button" class="sim-chip" data-preset="masse">紫色弧线绕球</button>
+                    <button type="button" class="sim-fire-btn" id="lab-fire-btn">▶ 模拟出杆</button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- Pull-back Power Cue Bar -->
-          <div class="power-widget" id="power-widget" title="向下拉杆蓄力，松手击球，滑回顶部取消">
-            <div class="power-pct" id="power-pct">拉杆</div>
-            <div class="power-track" id="power-track">
-              <div class="power-cancel-zone">取消</div>
-              <div class="power-fill" id="power-fill"></div>
-              <div class="power-memory-tick hidden" id="power-memory-tick" title="上次击球力度记忆刻度">
-                <span class="power-memory-label" id="power-memory-label">上次</span>
+            <!-- Right: Live Table Felt Theme & Cue Skin Studio -->
+            <div class="lab-card spotlight-card reveal" style="--delay: 0.1s">
+              <div class="lab-card-head">
+                <div>
+                  <span class="lab-pill gold">外观工坊</span>
+                  <h3>3 套赛事台呢 · 4 款高定球杆</h3>
+                </div>
               </div>
-              <div class="power-cue-handle" id="power-cue-handle">
-                <div class="cue-tip-mini"></div>
-                <div class="cue-shaft-mini"></div>
-                <div class="cue-wrap-mini"></div>
+
+              <div class="studio-preview-wrap">
+                <canvas id="lab-studio-canvas" width="600" height="340"></canvas>
+              </div>
+
+              <div class="studio-picker">
+                <div class="picker-label">切换锦标赛台呢与落地氛围灯带</div>
+                <div class="swatch-row" id="lab-felt-picker">
+                  <button type="button" class="swatch-btn active" data-felt="tournament-blue">
+                    <span class="swatch-dot" style="background: #2279c9; box-shadow: 0 0 12px #38bdf8"></span>
+                    <span>锦标赛蓝</span>
+                  </button>
+                  <button type="button" class="swatch-btn" data-felt="classic-emerald">
+                    <span class="swatch-dot" style="background: #147a4c; box-shadow: 0 0 12px #4ade80"></span>
+                    <span>经典祖母绿</span>
+                  </button>
+                  <button type="button" class="swatch-btn" data-felt="royal-burgundy">
+                    <span class="swatch-dot" style="background: #8b2038; box-shadow: 0 0 12px #fb7185"></span>
+                    <span>皇家勃艮第</span>
+                  </button>
+                </div>
+
+                <div class="picker-label" style="margin-top: 16px">切换 3D 物理材质球杆皮肤</div>
+                <div class="cue-skin-grid" id="lab-cue-picker">
+                  <button type="button" class="cue-chip active" data-cue="classic-maple">
+                    <strong>枫木经典杆</strong>
+                    <span>温润北美硬枫 · 黄金中轮</span>
+                  </button>
+                  <button type="button" class="cue-chip" data-cue="carbon-pro">
+                    <strong>碳纤维黑科技</strong>
+                    <span>斜纹编织前肢 · 低偏移竞技</span>
+                  </button>
+                  <button type="button" class="cue-chip" data-cue="royal-master">
+                    <strong>皇家镶嵌大师</strong>
+                    <span>胡桃木亮漆 · 奢华金饰环</span>
+                  </button>
+                  <button type="button" class="cue-chip" data-cue="obsidian-violet">
+                    <strong>黑曜幻紫</strong>
+                    <span>深邃哑光黑曜 · 霓虹紫流光</span>
+                  </button>
+                </div>
               </div>
             </div>
-            <button class="power-lock-btn" id="btn-power-lock" title="开启后拉杆锁定力度，方便微调后再点击击球 (L)">
-              <span id="power-lock-icon">🔓</span>
-              <span id="power-lock-label">直发</span>
-            </button>
           </div>
-        </aside>
-
-        <!-- Floating Locked-Power Fine-Tune & Shoot Bar -->
-        <div class="power-lock-bar hidden" id="power-lock-bar">
-          <button class="nudge-btn" id="btn-power-minus" title="减少 2% 力度">−2%</button>
-          <span class="locked-power-readout" id="locked-power-readout">锁定 50%</span>
-          <button class="nudge-btn" id="btn-power-plus" title="增加 2% 力度">+2%</button>
-          <button class="primary-btn shoot-lock-btn" id="btn-fire-locked">击球 (Space)</button>
-          <button class="secondary-btn cancel-lock-btn" id="btn-cancel-locked">取消</button>
         </div>
+      </section>
 
-        <!-- Ball-In-Hand Banner -->
-        <div class="bih-banner hidden" id="bih-banner">
-          <span id="bih-text">在台面上拖动摆放母球</span>
-          <button class="primary-btn" id="btn-confirm-bih">确认摆球 (Enter)</button>
-        </div>
-
-        <!-- Subtle PC Control Hints -->
-        <footer class="hud-hints">
-          <span>左键拖拽：瞄准/环视</span>
-          <span>滚轮：缩放</span>
-          <span>右侧拉杆 / 空格：蓄力击球</span>
-          <span>F：第一人称走动</span>
-          <span>Q/E：扎杆/升降</span>
-          <span>C：俯视</span>
-        </footer>
-      </div>
-
-      <!-- Global Animated Shot Toast Callout -->
-      <div id="toast-container" class="toast-container"></div>
-
-      <!-- ==================== LAN MULTIPLAYER LOBBY MODAL ==================== -->
-      <div class="modal-backdrop hidden" id="lan-modal">
-        <div class="modal-card lan-card">
-          <div class="modal-header">
-            <h2>📡 本地局域网联机</h2>
-            <button class="close-btn" id="btn-close-lan">✕</button>
+      <!-- ==================== 5. APPLE BENTO GRID — DEEP DETAILS ==================== -->
+      <section class="bento-section" id="bento">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">CRAFTED TO THE MILLIMETER</p>
+            <h2 class="section-title">每一个不起眼的角落，都被认真打磨。</h2>
+            <p class="section-subtitle">
+              从头顶照明光比到脚下桌腿柱体，从手机摆球不挡手指到连进五声音阶音效，每一处细节都在为流畅的竞技体验服务。
+            </p>
           </div>
 
-          <div class="lan-tabs">
-            <button class="lan-tab active" id="tab-lan-join">搜索 / 加入房间</button>
-            <button class="lan-tab" id="tab-lan-host">创建我的房间</button>
-          </div>
-
-          <!-- Join Panel -->
-          <div id="lan-join-panel" class="lan-panel">
-            <div class="lan-section-head">
-              <span class="lan-scan-status" id="lan-scan-status">正在搜索同一 Wi-Fi / 热点下的房间…</span>
-              <button class="spin-reset-btn" id="btn-lan-refresh">刷新</button>
-            </div>
-            <div class="lan-room-list" id="lan-room-list">
-              <div class="lan-empty">暂未发现附近房间，可让好友创建房间或直接输入 IP 加入</div>
-            </div>
-
-            <div class="lan-manual-box">
-              <label>手动输入房主局域网 IP 直连</label>
-              <div class="lan-manual-row">
-                <input
-                  id="lan-ip-input"
-                  class="lan-input"
-                  type="text"
-                  placeholder="例如 192.168.43.1 或 192.168.3.29:8765"
-                />
-                <button class="primary-btn" id="btn-lan-connect">连接加入</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Host Panel -->
-          <div id="lan-host-panel" class="lan-panel hidden">
-            <div id="lan-host-idle" class="lan-host-idle">
-              <p class="lan-tip">
-                在本机启动轻量局域网联机服务，好友连接<strong>同一个 Wi-Fi</strong>或连接<strong>你的手机热点</strong>即可自动搜索并加入对战，零流量消耗。
+          <div class="bento-grid">
+            <!-- Large Featured Card 1 -->
+            <article class="bento-card bento-span-2 spotlight-card reveal">
+              <div class="bento-badge">第一人称自由漫游</div>
+              <h3>64° 广角环场走位。<br />升至高空俯瞰，或直接钻进桌底。</h3>
+              <p>
+                切入第一人称后，相机 FOV 自动平滑扩展至 64° 广角，可自由绕行球桌、裁判背后与休息椅区域；
+                高度支持 <strong>-0.68m 至 +2.35m</strong> 超大范围无级升降——放低视线即可从球桌正下方穿行，
+                零距离围观桌底传送带运球的全过程。
               </p>
-              <button class="primary-btn lan-start-btn" id="btn-lan-create">立即创建局域网房间</button>
+              <div class="bento-tags">
+                <span>64° 广角 FOV</span>
+                <span>-0.68m ~ +2.35m 升降</span>
+                <span>桌底可穿行</span>
+                <span>双拇指人体工学布局</span>
+              </div>
+            </article>
+
+            <!-- Card 2 -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.06s">
+              <div class="bento-icon">🧑‍⚖️</div>
+              <h3>高精 3D 裁判与 135 人观众席</h3>
+              <p>
+                定制黑马甲、缎面翻领、领结、金色怀表链与白手套的仿真裁判全程盯球，在进球、犯规与绝杀时做出标准手势；
+                三层阶梯观众席以 4 次 InstancedMesh 渲染 135 名观众，随精彩进球齐声欢呼。
+              </p>
+            </article>
+
+            <!-- Card 3 -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.12s">
+              <div class="bento-icon">🎯</div>
+              <h3>触控板式防遮挡摆球</h3>
+              <p>
+                摒弃“手指直接压在白球上”的反人类摆球方式：手机端采用相对位移触控板手感，手指在任意区域滑动即可精准微调母球，
+                配自适应精密增益与红/绿 3D 对齐十字准星，落点清晰无遮挡。
+              </p>
+            </article>
+
+            <!-- Card 4 -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.04s">
+              <div class="bento-icon">🔒</div>
+              <h3>锁力微调 &amp; 黄金记忆刻度</h3>
+              <p>
+                支持「自由拉杆即松即打」与「锁力精细微调」一键切换；蓄力时 3D 球杆下方同步浮现渐变力度条，
+                并用金色记忆线标出上一杆力度，让你轻松复现精细控力走位。
+              </p>
+            </article>
+
+            <!-- Card 5 -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.10s">
+              <div class="bento-icon">🎬</div>
+              <h3>克制的 0.62s 赛事慢动作特写</h3>
+              <p>
+                绝不打断日常连续清台节奏：仅在 <strong>黑 8 绝杀</strong> 或 <strong>母球洗袋</strong> 这两个决定胜负的关键瞬间，
+                自动触发 0.30× 慢动作与袋口特写镜头，仪式感拉满而不拖沓。
+              </p>
+            </article>
+
+            <!-- Card 6 -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.16s">
+              <div class="bento-icon">🔊</div>
+              <h3>零音频素材的 Web Audio 干声合成</h3>
+              <p>
+                不加载任何 MP3/WAV 文件，纯靠 Web Audio API 根据撞击速度实时物理合成清脆酚醛球撞击声、库边闷响、
+                球体落袋与连进五声音阶升调提示音，响应零延迟且包体极度轻巧。
+              </p>
+            </article>
+
+            <!-- Large Featured Card 7 -->
+            <article class="bento-card bento-span-2 spotlight-card reveal" style="--delay: 0.08s">
+              <div class="bento-badge gold">动态场馆细节</div>
+              <h3>双面 LED 实时计分大屏 + 精致选手与观战者 3D 笑脸</h3>
+              <p>
+                赛场两端高悬实时同步的 3D LED 计分大屏，动态显示双方昵称、全色/花色归属、剩余球数与当前回合。
+                比赛中，等待击球的对手安坐于正对球桌的休息椅上；出杆时，其精致小巧的 3D 笑脸自然贴合球杆上方，
+                切入自由活动时平滑飞离环场漫游，而你在第一人称视角下绝不会被自己的模型遮挡。
+              </p>
+              <div class="bento-tags">
+                <span>动态 Canvas LED 大屏</span>
+                <span>选手休息椅与毛巾水瓶</span>
+                <span>第一人称己方自动隐藏</span>
+                <span>真切孔圆袋石板与皮革袋口</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 6. LAN MULTIPLAYER & SPECTATOR ARCHITECTURE ==================== -->
+      <section class="lan-section" id="lan">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">SERVERLESS LAN MULTIPLAYER</p>
+            <h2 class="section-title">没网也能联机，同个热点就能开黑。</h2>
+            <p class="section-subtitle">
+              原生 Android 端内置轻量级 RFC 6455 WebSocket 服务端与 UDP 局域网广播发现，彻底摆脱外网延迟与服务器维护成本。
+            </p>
+          </div>
+
+          <div class="lan-steps-grid">
+            <div class="lan-step-card spotlight-card reveal">
+              <div class="lan-step-num">01</div>
+              <h3>房主一键建房</h3>
+              <p>
+                Android 手机点击「创建局域网房间」，原生插件立即在 <code>8765</code> 端口启动 WebSocket 服务器，
+                并向局域网 <code>41234</code> 端口持续发送房间广播包，生成专属 4 位房间码与本机 IP。
+              </p>
+            </div>
+            <div class="lan-step-card spotlight-card reveal" style="--delay: 0.08s">
+              <div class="lan-step-num">02</div>
+              <h3>1 秒搜房 / 跨端直连</h3>
+              <p>
+                同一 Wi-Fi 或热点下的其他安卓手机自动刷新房间列表，点一下即可秒连；
+                也可以在<strong>电脑浏览器</strong>打开在线版输入房主 IP 直接跨端加入同一桌对战或观战！
+              </p>
+            </div>
+            <div class="lan-step-card spotlight-card reveal" style="--delay: 0.16s">
+              <div class="lan-step-num">03</div>
+              <h3>自由选座与实时同步</h3>
+              <p>
+                进入房间大厅可自由切换「选手 1 / 选手 2 / 观战者」。开赛后实时同步瞄准角度、加塞打点、扎杆、
+                拉杆力度与摆球，每杆结束后下发权威 16 球坐标校验，杜绝浮点漂移。
+              </p>
+            </div>
+            <div class="lan-step-card spotlight-card reveal" style="--delay: 0.24s">
+              <div class="lan-step-num">04</div>
+              <h3>观战双视角 &amp; 表情互动</h3>
+              <p>
+                观战者支持中途进出而不中断比赛，随时切换「👁️ 跟随选手」或「😃 自由漫游」——自由漫游时，
+                你的位置将以 15Hz 同步为悬浮 3D 笑脸，还能随时发送快捷气泡表情为好友加油喝彩。
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 7. COMPREHENSIVE TECH SPECS ==================== -->
+      <section class="specs-section" id="specs">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">TECHNICAL SPECIFICATIONS</p>
+            <h2 class="section-title">硬核技术规格一览</h2>
+            <p class="section-subtitle">
+              透明公开的工程参数，从物理步长到原生打包细节一目了然。
+            </p>
+          </div>
+
+          <div class="specs-table reveal">
+            <div class="spec-row">
+              <div class="spec-cat">物理引擎与规则</div>
+              <div class="spec-detail">
+                <ul>
+                  <li><strong>步进频率：</strong>240Hz 固定子步进（Fixed Sub-stepping），与瞄准影子预测引擎完全同源</li>
+                  <li><strong>赛台标准：</strong>WPA 9 英尺锦标赛标准台面（2.54m × 1.27m），标准球径 57.15mm</li>
+                  <li><strong>完整 8 球规则：</strong>开球线限制、开球定色、连进续杆、犯规手中球、母球洗袋与黑 8 胜负判罚</li>
+                  <li><strong>旋球与扎杆：</strong>支持高杆 / 低杆 / 左右加塞（English）/ 5°–65° 扎杆弧线（Masse）</li>
+                  <li><strong>单人模式：</strong>三档智能 AI 对战（新手 / 进阶 / 大师）、双人同屏对战、自由练习模式</li>
+                </ul>
+              </div>
             </div>
 
-            <div id="lan-host-active" class="lan-host-active hidden">
-              <div class="host-pulse-row">
-                <span class="pulse-dot"></span>
-                <span id="lan-host-room-name">房间已建立</span>
+            <div class="spec-row">
+              <div class="spec-cat">图形渲染与美术</div>
+              <div class="spec-detail">
+                <ul>
+                  <li><strong>渲染内核：</strong>Three.js r169 WebGL2 · ACES Filmic 色调映射 · PCFSoft 实时软阴影</li>
+                  <li><strong>程序化 PBR 材质：</strong>PMREM 动态场馆反射贴图、高光清漆球体、编织台呢、胡桃木与斜纹碳纤维</li>
+                  <li><strong>实体结构：</strong>真圆洞切孔石板台面、斜切库边胶条、金属弯角护口、镂空透明亚克力回球窗口</li>
+                  <li><strong>性能开销：</strong>全部纹理与音效均由代码实时程序化生成，整包体积仅约 <strong>4.0 MB</strong></li>
+                </ul>
               </div>
-              <div class="host-info-grid">
-                <div class="host-info-cell">
-                  <span class="host-info-label">房主直连 IP</span>
-                  <span class="host-info-val" id="lan-host-ip">--</span>
+            </div>
+
+            <div class="spec-row">
+              <div class="spec-cat">原生 Android 与联机</div>
+              <div class="spec-detail">
+                <ul>
+                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（桌面名称：<code>Pro Billiards</code>）</li>
+                  <li><strong>原生框架：</strong>Capacitor 6 + 自定义 Java 原生插件 <code>LanMultiplayerPlugin</code></li>
+                  <li><strong>网络协议：</strong>纯 Java RFC 6455 WebSocket 服务端（TCP 8765）+ UDP 局域网广播发现（UDP 41234）</li>
+                  <li><strong>移动端适配：</strong>自动横屏沉浸全屏、刘海屏安全区适配、屏幕常亮防息屏、Haptics 震动触觉反馈</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="spec-row">
+              <div class="spec-cat">系统与环境要求</div>
+              <div class="spec-detail">
+                <ul>
+                  <li><strong>Android 客户端：</strong>Android 7.0（API 24）及以上，支持 WebGL 硬件加速</li>
+                  <li><strong>Web 在线试玩：</strong>Chrome / Edge / Safari / Firefox 现代桌面或移动浏览器，无需插件</li>
+                  <li><strong>开源许可：</strong>代码完整托管于 GitHub（<code>SHIIIN0MIYA/Pro-Billiards</code>），欢迎 Star 与二次开发</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 8. CONTROLS GUIDE + FAQ + CHANGELOG ==================== -->
+      <section class="controls-section" id="controls">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">CONTROLS &amp; FAQ</p>
+            <h2 class="section-title">几秒上手，掌控全场。</h2>
+          </div>
+
+          <!-- Controls Tabs -->
+          <div class="controls-card spotlight-card reveal">
+            <div class="controls-tabs" id="controls-tabs">
+              <button type="button" class="active" data-tab="mobile">📱 Android / 移动端触控</button>
+              <button type="button" class="tab-btn" data-tab="pc">🖥️ PC 键鼠快捷键</button>
+            </div>
+
+            <div class="controls-pane active" data-pane="mobile">
+              <div class="key-grid">
+                <div class="key-item"><kbd>单指左右滑</kbd><span>水平旋转球杆瞄准，上下滑调节观察俯仰角</span></div>
+                <div class="key-item"><kbd>左侧微调滑块</kbd><span>超精细 0.1° 级球杆方向微调，薄球利器</span></div>
+                <div class="key-item"><kbd>右侧拉杆槽</kbd><span>向下拉动蓄力，松手击球；开启「锁力」可微调后点确认出杆</span></div>
+                <div class="key-item"><kbd>打点球图标</kbd><span>打开加塞面板调节高低杆、左右塞与 5°–65° 扎杆角度</span></div>
+                <div class="key-item"><kbd>自由摆球</kbd><span>触控板式任意空白处滑动微调母球位置，不挡视线，点击确认落位</span></div>
+                <div class="key-item"><kbd>自由走动模式</kbd><span>左手摇杆移动、右手单指拖拽环视、右下大按钮升高 / 降低（可钻桌底）</span></div>
+              </div>
+            </div>
+
+            <div class="controls-pane" data-pane="pc">
+              <div class="key-grid">
+                <div class="key-item"><kbd>左键拖拽 / 滚轮</kbd><span>旋转球杆瞄准、上下俯仰视角与镜头远近缩放</span></div>
+                <div class="key-item"><kbd>A / D · ← / →</kbd><span>精确旋转瞄准方向（按住 <kbd>Shift</kbd> 进入超微调模式）</span></div>
+                <div class="key-item"><kbd>Space 空格键</kbd><span>按住往复蓄力，松开击球（锁力模式下点击确认击球）</span></div>
+                <div class="key-item"><kbd>Q / E</kbd><span>瞄准时调节扎杆俯仰角（5°–65°）；自由漫游时控制下降 / 上升</span></div>
+                <div class="key-item"><kbd>F</kbd><span>一键切换「第一人称自由走动」与「返回球杆视角」</span></div>
+                <div class="key-item"><kbd>C / R / L</kbd><span><kbd>C</kbd> 切换俯视 · <kbd>R</kbd> 视角归位 · <kbd>L</kbd> 开关锁力微调模式</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- FAQ Accordion -->
+          <div class="faq-block reveal" id="faq">
+            <h3 class="sub-block-title">常见问题解答</h3>
+            <div class="faq-list">
+              <details class="faq-item" open>
+                <summary>手机建房后，局域网列表里搜不到房间怎么办？</summary>
+                <p>
+                  请先确认所有设备连接在同一个 Wi-Fi 或同一台手机的热点下（部分公司/校园 Wi-Fi 会开启 AP 隔离拦截 UDP 广播）。
+                  如果广播被路由器拦截，直接在加入界面点击「手动输入 IP」，输入房主屏幕显示的局域网 IP（如 <code>192.168.1.10:8765</code>）即可秒连。
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>电脑浏览器在线试玩版可以和安卓手机联机吗？</summary>
+                <p>
+                  可以！只要手机端作为房主创建房间，同局域网内的电脑浏览器打开本官网的「在线试玩」，选择「局域网联机 → 手动输入房主 IP」即可直接跨端连入同一场对局，当选手或当观战者都可以。
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>怎么才能钻到球桌底下去看机械回球传送带？</summary>
+                <p>
+                  进入任意对局后，点击左侧栏的「走动」（PC 按 <code>F</code>）进入第一人称自由漫游模式，然后长按右下角的「⬇ 降低」（PC 按 <code>Q</code>）将视线降低到桌面高度以下，再用摇杆或 <code>WASD</code> 即可径直从球桌下方穿行，近距离观察 6 袋口导轨与电动传送带运转！
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>如何打出绕过障碍球的弧线球（Masse）？</summary>
+                <p>
+                  点击右侧母球打点图标打开加塞面板，将红点拖向最左或最右（强加塞），再把「扎杆俯仰角」滑块拉升至 25°–65°；
+                  此时瞄准线会变为标志性的紫色弧线，直接实时预测绕球拐弯路径！
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>为什么完整 3D 游戏安装包只有 4 MB 左右？</summary>
+                <p>
+                  Pro Billiards 所有球体编号纹理、台呢微纤维、胡桃木纹、碳纤维、动态 LED 大屏、环境反射贴图与全部碰撞音效，
+                  均通过算法在启动瞬间程序化实时生成，没有冗余的大体积视频与静态资源包，因此兼具高质感与极速下载体验。
+                </p>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 9. MONUMENTAL DOWNLOAD & ONLINE PLAY CTA ==================== -->
+      <section class="download-section" id="download">
+        <div class="container">
+          <div class="download-banner reveal">
+            <p class="section-eyebrow">READY TO BREAK</p>
+            <h2 class="download-title">现在开球。</h2>
+            <p class="download-sub">
+              选择最适合你的方式——在浏览器零门槛直接试玩，或下载原生 Android APK 与好友开启局域网热战。
+            </p>
+
+            <div class="download-cards">
+              <div class="dl-card dl-card-web spotlight-card">
+                <div class="dl-card-top">
+                  <span class="dl-badge">WEB · INSTANT PLAY</span>
+                  <span class="dl-tag">免安装</span>
                 </div>
-                <div class="host-info-cell">
-                  <span class="host-info-label">房间识别码</span>
-                  <span class="host-info-val code" id="lan-host-code">----</span>
+                <h3>在线网页版试玩</h3>
+                <p>
+                  完整 3D 物理引擎、人机对战、双人同屏、自由练习与第一人称漫游，支持键鼠与触屏，打开即玩。
+                </p>
+                <ul class="dl-bullets">
+                  <li>无需下载，秒速加载</li>
+                  <li>支持输入手机房主 IP 跨端加入局域网对局</li>
+                  <li>完整体验 3 套球桌与 4 款球杆皮肤</li>
+                </ul>
+                <a href="./play.html" class="cta-btn cta-primary full-width">
+                  <span class="cta-shimmer" aria-hidden="true"></span>
+                  <span>▶ 立即进入在线试玩</span>
+                </a>
+              </div>
+
+              <div class="dl-card dl-card-apk spotlight-card">
+                <div class="dl-card-top">
+                  <span class="dl-badge gold">ANDROID · NATIVE APK</span>
+                  <span class="dl-tag">v1.0.0</span>
+                </div>
+                <h3>Android 原生客户端</h3>
+                <p>
+                  包含内置 Java 局域网建房服务端、UDP 自动搜房、原生震动反馈与沉浸式全屏横屏操控。
+                </p>
+                <ul class="dl-bullets">
+                  <li>安装包名：<code>Billiards-v1.0.0.apk</code>（约 4.0 MB）</li>
+                  <li>应用 ID：<code>com.probilliards.pool</code></li>
+                  <li>系统要求：Android 7.0+（API 24+）</li>
+                </ul>
+                <div class="dl-btn-group">
+                  <a
+                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+                    class="cta-btn cta-gold full-width"
+                  >
+                    <span>↓ 直接下载 Billiards-v1.0.0.apk</span>
+                  </a>
+                  <a
+                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases"
+                    target="_blank"
+                    rel="noopener"
+                    class="dl-fallback-link"
+                  >
+                    前往 GitHub Releases 页面查看历史版本 →
+                  </a>
                 </div>
               </div>
             </div>
           </div>
+        </div>
+      </section>
+    </main>
 
-          <!-- Interactive Room Lobby Roster (Shared by Host & Joined Guests to Choose Player vs Spectator!) -->
-          <div id="lan-room-lobby" class="lan-room-lobby hidden">
-            <div class="roster-grid">
-              <div class="roster-seat" id="roster-p0">
-                <span class="roster-role">🎱 选手 1</span>
-                <span class="roster-name" id="roster-p0-name">空位</span>
+    <!-- ==================== 10. APPLE-STYLE MINIMALIST FOOTER ==================== -->
+    <footer class="site-footer" id="contact">
+      <div class="container">
+        <div class="footer-top">
+          <div class="footer-brand-col">
+            <div class="footer-brand-row">
+              <img src="./favicon.png" alt="Pro Billiards" class="footer-logo" />
+              <div>
+                <div class="footer-brand-name">Pro Billiards</div>
+                <div class="footer-brand-sub">跨平台 3D 美式 8 球 · v1.0.0</div>
               </div>
-              <div class="roster-seat" id="roster-p1">
-                <span class="roster-role">🎱 选手 2</span>
-                <span class="roster-name" id="roster-p1-name">空位</span>
-              </div>
             </div>
-
-            <div class="roster-spec-box">
-              <div class="roster-spec-title">😃 观战席（进入后可切换自由移动视角，场内显示为悬浮 😃）</div>
-              <div class="roster-spec-list" id="roster-spec-list">暂无观战者</div>
-            </div>
-
-            <div class="role-switch-row">
-              <button class="secondary-btn" id="btn-choose-player">🎱 选为参赛选手</button>
-              <button class="secondary-btn" id="btn-choose-spectator">😃 切换为观战者</button>
-            </div>
-
-            <div class="lobby-action-row">
-              <button class="secondary-btn" id="btn-lan-leave-room">退出房间</button>
-              <button class="primary-btn" id="btn-lan-start-match">开始对战</button>
-            </div>
+            <p class="footer-bio">
+              基于 Three.js、TypeScript 与 Capacitor 打造。欢迎体验、提交建议或参与开源共建。
+            </p>
           </div>
 
-          <div class="lan-error hidden" id="lan-error"></div>
+          <div class="footer-links-col">
+            <h4>快速入口</h4>
+            <ul>
+              <li><a href="./play.html">在线试玩</a></li>
+              <li>
+                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk">
+                  下载 v1.0.0 APK
+                </a>
+              </li>
+              <li><a href="#lab">物理与皮肤实验室</a></li>
+              <li><a href="#specs">技术规格参数</a></li>
+              <li><a href="#controls">操控指南与 FAQ</a></li>
+            </ul>
+          </div>
+
+          <div class="footer-links-col">
+            <h4>联系作者与开源主页</h4>
+            <ul class="contact-list">
+              <li>
+                <span class="contact-label">电子邮箱</span>
+                <div class="contact-action-row">
+                  <a href="mailto:crescentx@gmail.com" class="contact-link">crescentx@gmail.com</a>
+                  <button type="button" class="copy-email-btn" id="btn-copy-email" data-email="crescentx@gmail.com">
+                    复制
+                  </button>
+                </div>
+              </li>
+              <li>
+                <span class="contact-label">GitHub 个人主页</span>
+                <a href="https://github.com/SHIIIN0MIYA" target="_blank" rel="noopener" class="contact-link">
+                  github.com/SHIIIN0MIYA ↗
+                </a>
+              </li>
+              <li>
+                <span class="contact-label">项目开源仓库</span>
+                <a
+                  href="https://github.com/SHIIIN0MIYA/Pro-Billiards"
+                  target="_blank"
+                  rel="noopener"
+                  class="contact-link"
+                >
+                  github.com/SHIIIN0MIYA/Pro-Billiards ↗
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
-      </div>
 
-      <!-- ==================== SETTINGS & CUSTOMIZATION MODAL ==================== -->
-      <div class="modal-backdrop hidden" id="settings-modal">
-        <div class="modal-card">
-          <div class="modal-header">
-            <h2>比赛设置与球馆装扮</h2>
-            <button class="close-btn" id="btn-close-settings">✕</button>
-          </div>
-
-          <div class="setting-group" id="setting-mode-group">
-            <label>游戏模式</label>
-            <div class="segmented" id="mode-selector">
-              <button data-mode="ai" class="active">人机对战</button>
-              <button data-mode="pvp">双人同屏</button>
-              <button data-mode="practice">自由练习</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>AI 难度</label>
-            <div class="segmented" id="diff-selector">
-              <button data-diff="easy">新手</button>
-              <button data-diff="normal" class="active">进阶</button>
-              <button data-diff="pro">大师</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>台呢材质与桌底氛围光</label>
-            <div class="segmented" id="felt-selector">
-              <button data-felt="tournament-blue" class="active">锦标赛蓝</button>
-              <button data-felt="classic-emerald">经典赛绿</button>
-              <button data-felt="royal-burgundy">皇家酒红</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>球杆款式</label>
-            <div class="segmented segmented-4" id="cue-selector">
-              <button data-cue="classic-maple" class="active">枫木经典</button>
-              <button data-cue="carbon-pro">碳纤维</button>
-              <button data-cue="royal-master">奢华大师</button>
-              <button data-cue="obsidian-violet">玄黑紫金</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>瞄准辅助档位</label>
-            <div class="segmented" id="aim-selector">
-              <button data-aim="full" class="active">完全</button>
-              <button data-aim="line-only">仅辅助线</button>
-              <button data-aim="off">无辅助</button>
-            </div>
-          </div>
-
-          <div class="modal-footer">
-            <button class="secondary-btn" id="btn-back-home">返回主页</button>
-            <button class="secondary-btn" id="btn-restart-match">重新开局</button>
-            <button class="primary-btn" id="btn-apply-close">确定</button>
+        <div class="footer-bottom">
+          <div>Copyright © 2026 SHIIIN0MIYA · Pro Billiards. All rights reserved.</div>
+          <div class="footer-bottom-links">
+            <a href="mailto:crescentx@gmail.com">crescentx@gmail.com</a>
+            <span>·</span>
+            <a href="https://github.com/SHIIIN0MIYA" target="_blank" rel="noopener">GitHub</a>
+            <span>·</span>
+            <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/issues" target="_blank" rel="noopener">问题反馈</a>
           </div>
         </div>
       </div>
+    </footer>
 
-      <!-- ==================== VICTORY / GAME OVER MODAL ==================== -->
-      <div class="modal-backdrop hidden" id="gameover-modal">
-        <div class="modal-card gameover-card">
-          <div class="trophy-icon">🏆</div>
-          <h2 id="winner-title">你获胜了！</h2>
-          <p id="winner-reason" class="winner-reason"></p>
-          <div class="modal-footer">
-            <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
-            <button class="primary-btn" id="btn-play-again">再来一局</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/site/site.ts"></script>
   </body>
 </html>
