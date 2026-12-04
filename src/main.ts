@@ -1,0 +1,1165 @@
+import './styles.css';
+import { BALL_SPECS, CueSkin, FeltTheme } from './game/constants';
+import { AimGuideMode } from './game/graphics/PoolScene';
+import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
+import { HudSnapshot, PoolGame } from './game/PoolGame';
+import { AIDifficulty, GameMode } from './game/rules/EightBallRules';
+
+const container = document.getElementById('canvas-container')!;
+
+// Home Screen refs
+const homeOverlay = document.getElementById('home-overlay')!;
+const gameHud = document.getElementById('game-hud')!;
+const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
+const homeAiTag = document.getElementById('home-ai-tag')!;
+const btnHomeCustomize = document.getElementById('btn-home-customize')!;
+const btnHomeMute = document.getElementById('btn-home-mute')!;
+const btnPlayAi = document.getElementById('btn-play-ai')!;
+const btnPlayLan = document.getElementById('btn-play-lan')!;
+const btnPlayPvp = document.getElementById('btn-play-pvp')!;
+const btnPlayPractice = document.getElementById('btn-play-practice')!;
+
+// HUD refs
+const p0Card = document.getElementById('p0-card')!;
+const p1Card = document.getElementById('p1-card')!;
+const p0Name = document.getElementById('p0-name')!;
+const p1Name = document.getElementById('p1-name')!;
+const p0Group = document.getElementById('p0-group')!;
+const p1Group = document.getElementById('p1-group')!;
+const p0Streak = document.getElementById('p0-streak')!;
+const p1Streak = document.getElementById('p1-streak')!;
+const p0Balls = document.getElementById('p0-balls')!;
+const p1Balls = document.getElementById('p1-balls')!;
+const p0Emote = document.getElementById('p0-emote')!;
+const p1Emote = document.getElementById('p1-emote')!;
+const modeLabel = document.getElementById('mode-label')!;
+const turnStatus = document.getElementById('turn-status')!;
+
+const btnEmoteToggle = document.getElementById('btn-emote-toggle')!;
+const emotePicker = document.getElementById('emote-picker')!;
+const btnMute = document.getElementById('btn-mute')!;
+const btnSettings = document.getElementById('btn-settings')!;
+const hudLeft = document.getElementById('hud-left')!;
+const hudRight = document.getElementById('hud-right')!;
+const btnCamera = document.getElementById('btn-camera')!;
+const cameraLabel = document.getElementById('camera-label')!;
+const btnFreeroam = document.getElementById('btn-freeroam')!;
+const freeroamIcon = document.getElementById('freeroam-icon')!;
+const freeroamLabel = document.getElementById('freeroam-label')!;
+const btnResetCam = document.getElementById('btn-reset-cam')!;
+
+const walkControls = document.getElementById('walk-controls')!;
+const walkHeightControls = document.getElementById('walk-height-controls')!;
+const walkJoystick = document.getElementById('walk-joystick')!;
+const walkJoyKnob = document.getElementById('walk-joy-knob')!;
+const btnWalkUp = document.getElementById('btn-walk-up')!;
+const btnWalkDown = document.getElementById('btn-walk-down')!;
+const freeroamBanner = document.getElementById('freeroam-banner')!;
+const btnExitFreeroam = document.getElementById('btn-exit-freeroam')!;
+
+const spectatorBar = document.getElementById('spectator-bar')!;
+const btnSpecFollow = document.getElementById('btn-spec-follow')!;
+const btnSpecFree = document.getElementById('btn-spec-free')!;
+
+const fineAimWidget = document.getElementById('fine-aim-wheel')!;
+const fineAimTrack = document.getElementById('fine-aim-track')!;
+const fineAimThumb = document.getElementById('fine-aim-thumb')!;
+const fineAimTicks = fineAimTrack.querySelector('.fine-aim-ticks') as HTMLElement;
+
+const btnSpin = document.getElementById('btn-spin')!;
+const spinPopover = document.getElementById('spin-popover')!;
+const spinPad = document.getElementById('spin-pad')!;
+const spinPadDot = document.getElementById('spin-pad-dot')!;
+const spinMiniDot = document.getElementById('spin-mini-dot')!;
+const spinMiniLabel = document.getElementById('spin-mini-label')!;
+const spinReadout = document.getElementById('spin-readout')!;
+const btnSpinReset = document.getElementById('btn-spin-reset')!;
+const elevationSlider = document.getElementById('elevation-slider') as HTMLInputElement;
+const elevationVal = document.getElementById('elevation-val')!;
+const elevationPresets = document.getElementById('elevation-presets')!;
+
+const powerTrack = document.getElementById('power-track')!;
+const powerFill = document.getElementById('power-fill')!;
+const powerCueHandle = document.getElementById('power-cue-handle')!;
+const powerPct = document.getElementById('power-pct')!;
+const powerMemoryTick = document.getElementById('power-memory-tick')!;
+const powerMemoryLabel = document.getElementById('power-memory-label')!;
+const btnPowerLock = document.getElementById('btn-power-lock')!;
+const powerLockIcon = document.getElementById('power-lock-icon')!;
+const powerLockLabel = document.getElementById('power-lock-label')!;
+
+const powerLockBar = document.getElementById('power-lock-bar')!;
+const lockedPowerReadout = document.getElementById('locked-power-readout')!;
+const btnPowerMinus = document.getElementById('btn-power-minus')!;
+const btnPowerPlus = document.getElementById('btn-power-plus')!;
+const btnFireLocked = document.getElementById('btn-fire-locked')!;
+const btnCancelLocked = document.getElementById('btn-cancel-locked')!;
+
+const bihBanner = document.getElementById('bih-banner')!;
+const bihText = document.getElementById('bih-text')!;
+const btnConfirmBih = document.getElementById('btn-confirm-bih')!;
+
+const toastContainer = document.getElementById('toast-container')!;
+const slowmoBadge = document.getElementById('slowmo-badge')!;
+
+// LAN Lobby Modal refs
+const lanModal = document.getElementById('lan-modal')!;
+const btnCloseLan = document.getElementById('btn-close-lan')!;
+const tabLanJoin = document.getElementById('tab-lan-join')!;
+const tabLanHost = document.getElementById('tab-lan-host')!;
+const lanJoinPanel = document.getElementById('lan-join-panel')!;
+const lanHostPanel = document.getElementById('lan-host-panel')!;
+const lanScanStatus = document.getElementById('lan-scan-status')!;
+const btnLanRefresh = document.getElementById('btn-lan-refresh')!;
+const lanRoomList = document.getElementById('lan-room-list')!;
+const lanIpInput = document.getElementById('lan-ip-input') as HTMLInputElement;
+const btnLanConnect = document.getElementById('btn-lan-connect')!;
+const lanHostIdle = document.getElementById('lan-host-idle')!;
+const lanHostActive = document.getElementById('lan-host-active')!;
+const btnLanCreate = document.getElementById('btn-lan-create')!;
+const lanHostRoomName = document.getElementById('lan-host-room-name')!;
+const lanHostIp = document.getElementById('lan-host-ip')!;
+const lanHostCode = document.getElementById('lan-host-code')!;
+const lanRoomLobby = document.getElementById('lan-room-lobby')!;
+const rosterP0 = document.getElementById('roster-p0')!;
+const rosterP1 = document.getElementById('roster-p1')!;
+const rosterP0Name = document.getElementById('roster-p0-name')!;
+const rosterP1Name = document.getElementById('roster-p1-name')!;
+const rosterSpecList = document.getElementById('roster-spec-list')!;
+const btnChoosePlayer = document.getElementById('btn-choose-player')!;
+const btnChooseSpectator = document.getElementById('btn-choose-spectator')!;
+const btnLanLeaveRoom = document.getElementById('btn-lan-leave-room')!;
+const btnLanStartMatch = document.getElementById('btn-lan-start-match') as HTMLButtonElement;
+const lanError = document.getElementById('lan-error')!;
+
+// Settings & Gameover Modal refs
+const settingsModal = document.getElementById('settings-modal')!;
+const settingModeGroup = document.getElementById('setting-mode-group')!;
+const btnCloseSettings = document.getElementById('btn-close-settings')!;
+const btnApplyClose = document.getElementById('btn-apply-close')!;
+const btnRestartMatch = document.getElementById('btn-restart-match')!;
+const btnBackHome = document.getElementById('btn-back-home')!;
+
+const gameoverModal = document.getElementById('gameover-modal')!;
+const winnerTitle = document.getElementById('winner-title')!;
+const winnerReason = document.getElementById('winner-reason')!;
+const btnPlayAgain = document.getElementById('btn-play-again')!;
+const btnGameoverHome = document.getElementById('btn-gameover-home')!;
+
+const emoteTimers: [number, number] = [0, 0];
+
+function showToast(message: string, variant: 'info' | 'good' | 'foul' | 'win' = 'info'): void {
+  const el = document.createElement('div');
+  el.className = `toast ${variant}`;
+  el.textContent = message;
+  toastContainer.innerHTML = '';
+  toastContainer.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 320);
+  }, 2600);
+}
+
+function showEmoteBubble(playerIndex: number, text: string): void {
+  const el = playerIndex === 1 ? p1Emote : p0Emote;
+  const idx = playerIndex === 1 ? 1 : 0;
+  if (emoteTimers[idx]) window.clearTimeout(emoteTimers[idx]);
+  el.textContent = text;
+  el.classList.remove('hidden');
+  emoteTimers[idx] = window.setTimeout(() => {
+    el.classList.add('hidden');
+  }, 2600);
+}
+
+function renderMiniBalls(
+  containerEl: HTMLElement,
+  group: 'solid' | 'stripe' | null,
+  remainingSolids: number[],
+  remainingStripes: number[],
+  eightAlive: boolean
+): void {
+  if (!group) {
+    containerEl.innerHTML = `<span style="font-size:11px;color:#64748b">待定花色 · 任意进袋确定</span>`;
+    return;
+  }
+
+  const ids = group === 'solid' ? [1, 2, 3, 4, 5, 6, 7] : [9, 10, 11, 12, 13, 14, 15];
+  const aliveSet = new Set(group === 'solid' ? remainingSolids : remainingStripes);
+  const allCleared = aliveSet.size === 0;
+
+  let html = '';
+  for (const id of ids) {
+    const spec = BALL_SPECS[id];
+    const potted = !aliveSet.has(id);
+    const isStripe = spec.group === 'stripe';
+    html += `<span class="mini-ball ${isStripe ? 'stripe' : ''} ${potted ? 'potted' : ''}" style="background:${spec.color};--ball-color:${spec.color}"><span class="mini-ball-num">${id}</span></span>`;
+  }
+
+  if (allCleared && eightAlive) {
+    html += `<span class="mini-ball" style="background:#141518;box-shadow:0 0 10px #facc15"><span class="mini-ball-num">8</span></span>`;
+  }
+  containerEl.innerHTML = html;
+}
+
+function describeSpin(sx: number, sy: number): { short: string; full: string } {
+  const parts: string[] = [];
+  if (sy > 0.16) parts.push('高杆');
+  else if (sy < -0.16) parts.push('低杆');
+  if (sx < -0.16) parts.push('左塞');
+  else if (sx > 0.16) parts.push('右塞');
+
+  if (parts.length === 0) {
+    return { short: '中杆', full: '中心击球（定杆 / 自然滚动）' };
+  }
+  return {
+    short: parts.join('+'),
+    full: `${parts.join(' + ')}（偏移 ${Math.round(Math.hypot(sx, sy) * 100)}%）`,
+  };
+}
+
+function syncSegmented(id: string, attr: string, activeValue: string): void {
+  const wrap = document.getElementById(id);
+  if (!wrap) return;
+  wrap.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset[attr] === activeValue);
+  });
+}
+
+function updateHud(snap: HudSnapshot): void {
+  // Toggle Home Landing Overlay vs In-Game HUD
+  homeOverlay.classList.toggle('hidden', !snap.inMenu);
+  gameHud.classList.toggle('hidden', snap.inMenu);
+
+  const diffLabel = snap.difficulty === 'easy' ? '新手' : snap.difficulty === 'pro' ? '大师' : '进阶';
+  homeAiTag.textContent = diffLabel;
+  btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
+  btnMute.textContent = snap.muted ? '🔇' : '🔊';
+
+  // Hide mode switching inside settings while in LAN match or while customizing on Home screen
+  settingModeGroup.classList.toggle('hidden', snap.inMenu || snap.mode === 'lan');
+  btnRestartMatch.classList.toggle('hidden', snap.inMenu);
+  btnBackHome.classList.toggle('hidden', snap.inMenu);
+
+  // Sync settings segmented buttons
+  syncSegmented('mode-selector', 'mode', snap.mode);
+  syncSegmented('diff-selector', 'diff', snap.difficulty);
+  syncSegmented('felt-selector', 'felt', snap.feltTheme);
+  syncSegmented('cue-selector', 'cue', snap.cueSkin);
+  syncSegmented('aim-selector', 'aim', snap.aimGuideMode);
+
+  if (snap.inMenu) {
+    gameoverModal.classList.add('hidden');
+    return;
+  }
+
+  // Player cards
+  p0Name.textContent = snap.playerNames[0];
+  p1Name.textContent = snap.playerNames[1];
+
+  const isPractice = snap.mode === 'practice';
+  p1Card.parentElement?.classList.toggle('hidden', isPractice);
+  btnEmoteToggle.classList.toggle('hidden', isPractice);
+  p0Card.classList.toggle('active', snap.currentPlayer === 0 && snap.phase !== 'game-over');
+  p1Card.classList.toggle('active', snap.currentPlayer === 1 && snap.phase !== 'game-over');
+
+  const formatGroup = (g: 'solid' | 'stripe' | null) =>
+    g === 'solid' ? '全色 1-7' : g === 'stripe' ? '花色 9-15' : '开放球局';
+
+  p0Group.textContent = isPractice ? '自由击球' : formatGroup(snap.playerGroups[0]);
+  p1Group.textContent = formatGroup(snap.playerGroups[1]);
+
+  p0Streak.textContent = snap.streaks[0] >= 2 ? `🔥 x${snap.streaks[0]}` : '';
+  p1Streak.textContent = snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
+
+  if (isPractice) {
+    const remainingTotal =
+      snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
+    p0Balls.innerHTML = `<span style="font-size:12px;color:#94a3b8">台面剩余目标球：${remainingTotal} 颗</span>`;
+  } else {
+    renderMiniBalls(p0Balls, snap.playerGroups[0], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
+    renderMiniBalls(p1Balls, snap.playerGroups[1], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
+  }
+
+  // Center pill
+  modeLabel.textContent =
+    snap.mode === 'ai'
+      ? `美式 8 球 · 人机 (${diffLabel})`
+      : snap.mode === 'lan'
+        ? '📡 局域网实时对战'
+        : snap.mode === 'pvp'
+          ? '美式 8 球 · 双人同屏'
+          : '自由练习模式';
+
+  if (snap.phase === 'game-over') {
+    turnStatus.textContent = '比赛结束';
+  } else if (snap.phase === 'shooting') {
+    turnStatus.textContent = '球体滚动中…';
+  } else if (snap.phase === 'ai-thinking') {
+    turnStatus.textContent = 'AI 瞄准思考中…';
+  } else if (snap.phase === 'remote-turn') {
+    turnStatus.textContent = `等待 ${snap.playerNames[snap.currentPlayer]} 出杆…`;
+  } else if (snap.phase === 'ball-in-hand') {
+    turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 摆放自由球`;
+  } else if (snap.isBreakShot) {
+    turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 开球`;
+  } else {
+    turnStatus.textContent = `轮到 ${snap.playerNames[snap.currentPlayer]}`;
+  }
+
+  // Camera, First-Person Walk & Spectator UI state
+  const isFreeRoam = snap.cameraMode === 'freeroam';
+  btnCamera.classList.toggle('active', snap.cameraMode === 'topdown');
+  cameraLabel.textContent = snap.cameraMode === 'topdown' ? '3D视角' : '俯视';
+
+  btnFreeroam.classList.toggle('active', isFreeRoam);
+  freeroamIcon.textContent = isFreeRoam ? '🎯' : '🚶';
+  freeroamLabel.textContent = isFreeRoam ? '回球杆' : '走动';
+
+  // Hide shooting controls while spectating OR while walking around in first-person free-roam
+  hudRight.classList.toggle('hidden', snap.isSpectator || isFreeRoam);
+  hudLeft.classList.toggle('hidden', snap.isSpectator);
+  fineAimWidget.classList.toggle('hidden', snap.isSpectator || isFreeRoam);
+
+  walkControls.classList.toggle('hidden', !isFreeRoam || snap.phase === 'ball-in-hand');
+  walkHeightControls.classList.toggle('hidden', !isFreeRoam || snap.phase === 'ball-in-hand');
+  freeroamBanner.classList.toggle('hidden', snap.isSpectator || !isFreeRoam || snap.phase === 'ball-in-hand');
+  spectatorBar.classList.toggle('hidden', !snap.isSpectator);
+  if (snap.isSpectator) {
+    btnSpecFollow.classList.toggle('active', snap.spectatorViewMode === 'follow');
+    btnSpecFree.classList.toggle('active', snap.spectatorViewMode === 'freeroam');
+  }
+
+  // Spin dots & Elevation readout
+  const miniPctX = 50 + snap.spinX * 38;
+  const miniPctY = 50 - snap.spinY * 38;
+  spinMiniDot.style.left = `${miniPctX}%`;
+  spinMiniDot.style.top = `${miniPctY}%`;
+  spinPadDot.style.left = `${50 + snap.spinX * 42}%`;
+  spinPadDot.style.top = `${50 - snap.spinY * 42}%`;
+  const desc = describeSpin(snap.spinX, snap.spinY);
+  const isElevated = snap.elevationDeg > 10;
+  btnSpin.classList.toggle('elevated', isElevated);
+  spinMiniLabel.textContent = isElevated ? `${desc.short}·${snap.elevationDeg}°` : desc.short;
+  spinReadout.textContent = desc.full;
+
+  elevationSlider.value = String(snap.elevationDeg);
+  const elevTag =
+    snap.elevationDeg >= 45 ? '强弧线扎杆' : snap.elevationDeg >= 20 ? '弧线扎杆' : '平杆';
+  elevationVal.textContent = `${snap.elevationDeg}° · ${elevTag}`;
+  elevationPresets.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.elev) === snap.elevationDeg);
+  });
+
+  // Power bar visual sync + last-shot memory tick + power-lock controls
+  const pPct = Math.round(snap.power * 100);
+  const trackH = powerTrack.clientHeight || 236;
+  const maxTravel = Math.max(60, trackH - 104);
+  powerFill.style.height = `${pPct}%`;
+  powerCueHandle.style.top = `${24 + snap.power * maxTravel}px`;
+  powerPct.textContent = snap.power > 0.01 ? (snap.power < 0.04 ? '取消' : `${pPct}%`) : '拉杆';
+
+  if (snap.lastShotPower !== null) {
+    const lastPct = Math.round(snap.lastShotPower * 100);
+    powerMemoryTick.classList.remove('hidden');
+    powerMemoryTick.style.top = `${lastPct}%`;
+    powerMemoryLabel.textContent = `上次${lastPct}%`;
+  } else {
+    powerMemoryTick.classList.add('hidden');
+  }
+
+  btnPowerLock.classList.toggle('active', snap.powerLockMode);
+  powerLockIcon.textContent = snap.powerLockMode ? '🔒' : '🔓';
+  powerLockLabel.textContent = snap.powerLockMode ? '锁力' : '直发';
+
+  const showLockBar = snap.powerLockMode && snap.phase === 'aiming' && snap.power >= 0.04;
+  powerLockBar.classList.toggle('hidden', !showLockBar);
+  if (showLockBar) {
+    lockedPowerReadout.textContent = `锁定 ${pPct}%`;
+  }
+
+  // Ball-in-hand banner
+  bihBanner.classList.toggle('hidden', snap.phase !== 'ball-in-hand');
+  if (snap.phase === 'ball-in-hand') {
+    bihText.textContent = snap.behindHeadString
+      ? '开球线后自由球：在屏幕任意处滑动摆球（慢滑更精细）'
+      : '全桌自由球：在屏幕任意处滑动摆球（慢滑更精细）';
+    (btnConfirmBih as HTMLButtonElement).disabled = !snap.placementValid;
+    btnConfirmBih.style.opacity = snap.placementValid ? '1' : '0.45';
+  }
+
+  // Slow-motion highlight badge
+  if (snap.slowMoLabel) {
+    slowmoBadge.textContent = snap.slowMoLabel;
+    slowmoBadge.classList.remove('hidden');
+  } else {
+    slowmoBadge.classList.add('hidden');
+  }
+
+  // Victory modal
+  if (snap.phase === 'game-over' && snap.winner !== null) {
+    gameoverModal.classList.remove('hidden');
+    winnerTitle.textContent = `${snap.playerNames[snap.winner]} 获胜！`;
+    winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
+  } else {
+    gameoverModal.classList.add('hidden');
+  }
+}
+
+// Instantiate the game
+const game = new PoolGame(container, {
+  onHudUpdate: updateHud,
+  onToast: showToast,
+  onEmote: showEmoteBubble,
+});
+
+nicknameInput.value = game.playerNickname;
+nicknameInput.addEventListener('change', () => {
+  game.setPlayerNickname(nicknameInput.value);
+  nicknameInput.value = game.playerNickname;
+});
+nicknameInput.addEventListener('blur', () => {
+  game.setPlayerNickname(nicknameInput.value);
+  nicknameInput.value = game.playerNickname;
+});
+
+// ==================== LAN MULTIPLAYER LOBBY & ROLE ROSTER LOGIC ====================
+let roomMembers: LanRoomMember[] = [];
+let lanMatchStarted = false;
+
+function broadcastRosterFromHost(): void {
+  if (lanClient.role !== 'host') return;
+  lanClient.send({
+    type: 'room-roster',
+    members: roomMembers,
+    matchStarted: lanMatchStarted,
+  });
+  renderRoomRoster();
+}
+
+function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): void {
+  const member = roomMembers.find((m) => m.clientId === clientId);
+  if (!member) return;
+  if (desired === 'spectator') {
+    member.role = 'spectator';
+  } else {
+    const p0Taken = roomMembers.some((m) => m.role === 'player0' && m.clientId !== clientId);
+    const p1Taken = roomMembers.some((m) => m.role === 'player1' && m.clientId !== clientId);
+    if (!p0Taken) {
+      member.role = 'player0';
+    } else if (!p1Taken) {
+      member.role = 'player1';
+    } else {
+      member.role = 'spectator';
+    }
+  }
+}
+
+function renderRoomRoster(): void {
+  const p0 = roomMembers.find((m) => m.role === 'player0');
+  const p1 = roomMembers.find((m) => m.role === 'player1');
+  const specs = roomMembers.filter((m) => m.role === 'spectator');
+
+  rosterP0.classList.toggle('filled', Boolean(p0));
+  rosterP1.classList.toggle('filled', Boolean(p1));
+  rosterP0Name.textContent = p0
+    ? `${p0.name}${p0.clientId === lanClient.clientId ? ' (我)' : ''}`
+    : '等待选手入座…';
+  rosterP1Name.textContent = p1
+    ? `${p1.name}${p1.clientId === lanClient.clientId ? ' (我)' : ''}`
+    : '等待选手入座…';
+
+  if (specs.length === 0) {
+    rosterSpecList.textContent = '暂无观战者';
+  } else {
+    rosterSpecList.innerHTML = specs
+      .map(
+        (s) =>
+          `<span class="spec-pill">😃 ${escapeHtml(s.name)}${s.clientId === lanClient.clientId ? ' (我)' : ''}</span>`
+      )
+      .join('');
+  }
+
+  const isHost = lanClient.role === 'host';
+  btnLanStartMatch.classList.toggle('hidden', !isHost);
+  if (isHost) {
+    const ready = Boolean(p0 && p1);
+    btnLanStartMatch.disabled = !ready;
+    btnLanStartMatch.style.opacity = ready ? '1' : '0.45';
+    btnLanStartMatch.textContent = ready ? '开始对战' : '需 2 名选手入座';
+  }
+}
+
+const lanClient = new LanClient({
+  onRoomsUpdated: (rooms) => renderLanRoomList(rooms),
+  onMessage: (msg: LanMessage) => {
+    // 1. Host manages multi-client room roster & late-joining spectators!
+    if (msg.type === 'hello') {
+      if (lanClient.role === 'host' && msg.clientId !== lanClient.clientId) {
+        if (!roomMembers.some((m) => m.clientId === msg.clientId)) {
+          // If match already started, new joiner enters as spectator immediately!
+          if (lanMatchStarted) {
+            roomMembers.push({ clientId: msg.clientId, name: msg.name || '观战者', role: 'spectator' });
+            broadcastRosterFromHost();
+            lanClient.send(game.createMidgameSyncPacket());
+            showToast(`😃 ${msg.name || '好友'} 进入房间观战！`, 'info');
+            return;
+          }
+          const p0Taken = roomMembers.some((m) => m.role === 'player0');
+          const p1Taken = roomMembers.some((m) => m.role === 'player1');
+          const autoRole = !p0Taken ? 'player0' : !p1Taken ? 'player1' : 'spectator';
+          roomMembers.push({ clientId: msg.clientId, name: msg.name || '玩家', role: autoRole });
+          broadcastRosterFromHost();
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'select-role') {
+      if (lanClient.role === 'host') {
+        assignDesiredRole(msg.clientId, msg.desired);
+        broadcastRosterFromHost();
+      }
+      return;
+    }
+
+    if (msg.type === 'room-roster') {
+      roomMembers = msg.members;
+      lanMatchStarted = msg.matchStarted;
+      lanRoomLobby.classList.remove('hidden');
+      renderRoomRoster();
+      return;
+    }
+
+    if (msg.type === 'start-match') {
+      lanMatchStarted = true;
+      const mySeat =
+        msg.p0ClientId === lanClient.clientId
+          ? 'player0'
+          : msg.p1ClientId === lanClient.clientId
+            ? 'player1'
+            : 'spectator';
+      closeLanLobby(false);
+      game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId);
+      return;
+    }
+
+    if (msg.type === 'midgame-sync') {
+      if (game.inMenu) {
+        lanMatchStarted = true;
+        closeLanLobby(false);
+        game.joinLanMidgameAsSpectator(msg, lanClient);
+      }
+      return;
+    }
+
+    if (msg.type === 'peer-left' && lanClient.role === 'host' && msg.clientId) {
+      roomMembers = roomMembers.filter((m) => m.clientId !== msg.clientId);
+      broadcastRosterFromHost();
+    }
+
+    game.handleLanMessage(msg);
+  },
+  onStatusChange: (status, detail) => {
+    if (status === 'disconnected' && !game.inMenu && game.rules.mode === 'lan') {
+      lanMatchStarted = false;
+      roomMembers = [];
+      showToast(detail || '局域网连接已断开', 'foul');
+      game.returnToMenu();
+    }
+  },
+});
+
+function showLanError(msg: string | null): void {
+  if (!msg) {
+    lanError.classList.add('hidden');
+    lanError.textContent = '';
+  } else {
+    lanError.textContent = msg;
+    lanError.classList.remove('hidden');
+  }
+}
+
+function renderLanRoomList(rooms: DiscoveredRoom[]): void {
+  if (rooms.length === 0) {
+    lanRoomList.innerHTML = `<div class="lan-empty">${
+      lanClient.isNative
+        ? '暂未发现附近房间，可让好友创建房间或直接输入 IP 加入'
+        : '电脑浏览器暂不支持 UDP 自动搜索，可直接输入安卓房主的局域网 IP 加入'
+    }</div>`;
+    return;
+  }
+
+  lanRoomList.innerHTML = rooms
+    .map(
+      (r) => `
+      <div class="lan-room-item">
+        <div>
+          <div class="lan-room-title">🎱 ${escapeHtml(r.roomName)}</div>
+          <div class="lan-room-meta">${escapeHtml(r.ip)}:${r.port} · 识别码 #${escapeHtml(r.roomCode)}</div>
+        </div>
+        <button class="primary-btn" data-join-addr="${escapeHtml(r.ip)}:${r.port}">加入</button>
+      </div>`
+    )
+    .join('');
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+}
+
+function openLanLobby(): void {
+  showLanError(null);
+  lanModal.classList.remove('hidden');
+  switchLanTab('join');
+  lanClient.startDiscovery().catch(() => {});
+  lanScanStatus.textContent = lanClient.isNative
+    ? '正在自动搜索同一 Wi-Fi / 热点下的房间…'
+    : '浏览器模式：请输入安卓房主显示的局域网 IP';
+}
+
+function closeLanLobby(disconnectIfWaiting: boolean): void {
+  lanModal.classList.add('hidden');
+  lanClient.stopDiscovery().catch(() => {});
+  if (disconnectIfWaiting && game.inMenu) {
+    lanMatchStarted = false;
+    roomMembers = [];
+    lanClient.disconnect().catch(() => {});
+    lanHostIdle.classList.remove('hidden');
+    lanHostActive.classList.add('hidden');
+    lanRoomLobby.classList.add('hidden');
+  }
+}
+
+function switchLanTab(tab: 'join' | 'host'): void {
+  showLanError(null);
+  tabLanJoin.classList.toggle('active', tab === 'join');
+  tabLanHost.classList.toggle('active', tab === 'host');
+  lanJoinPanel.classList.toggle('hidden', tab !== 'join');
+  lanHostPanel.classList.toggle('hidden', tab !== 'host');
+}
+
+tabLanJoin.addEventListener('click', () => switchLanTab('join'));
+tabLanHost.addEventListener('click', () => switchLanTab('host'));
+btnCloseLan.addEventListener('click', () => closeLanLobby(true));
+btnLanRefresh.addEventListener('click', () => {
+  showLanError(null);
+  lanClient.startDiscovery().catch(() => {});
+  showToast('正在刷新附近局域网房间…', 'info');
+});
+
+lanRoomList.addEventListener('click', async (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-join-addr]') as HTMLButtonElement | null;
+  if (!btn?.dataset.joinAddr) return;
+  showLanError(null);
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  try {
+    await lanClient.joinRoom(btn.dataset.joinAddr, game.playerNickname);
+    lanRoomLobby.classList.remove('hidden');
+    btn.textContent = '已连接';
+  } catch (err) {
+    showLanError(err instanceof Error ? err.message : '连接房间失败');
+    btn.disabled = false;
+    btn.textContent = '加入';
+  }
+});
+
+btnLanConnect.addEventListener('click', async () => {
+  showLanError(null);
+  const addr = lanIpInput.value.trim();
+  if (!addr) {
+    showLanError('请先输入房主的局域网 IP 地址（例如 192.168.43.1）');
+    return;
+  }
+  (btnLanConnect as HTMLButtonElement).disabled = true;
+  btnLanConnect.textContent = '连接中…';
+  try {
+    await lanClient.joinRoom(addr, game.playerNickname);
+    lanRoomLobby.classList.remove('hidden');
+  } catch (err) {
+    showLanError(err instanceof Error ? err.message : '连接失败');
+  } finally {
+    (btnLanConnect as HTMLButtonElement).disabled = false;
+    btnLanConnect.textContent = '连接加入';
+  }
+});
+
+btnLanCreate.addEventListener('click', async () => {
+  showLanError(null);
+  (btnLanCreate as HTMLButtonElement).disabled = true;
+  try {
+    const info = await lanClient.createHostRoom(game.playerNickname);
+    lanMatchStarted = false;
+    roomMembers = [{ clientId: lanClient.clientId, name: game.playerNickname, role: 'player0' }];
+    lanHostRoomName.textContent = `${info.roomName} · 等待好友加入…`;
+    lanHostIp.textContent = `${info.ip}:${info.port}`;
+    lanHostCode.textContent = `#${info.roomCode}`;
+    lanHostIdle.classList.add('hidden');
+    lanHostActive.classList.remove('hidden');
+    lanRoomLobby.classList.remove('hidden');
+    renderRoomRoster();
+  } catch (err) {
+    showLanError(err instanceof Error ? err.message : '创建房间失败');
+  } finally {
+    (btnLanCreate as HTMLButtonElement).disabled = false;
+  }
+});
+
+btnChoosePlayer.addEventListener('click', () => {
+  if (lanClient.role === 'host') {
+    assignDesiredRole(lanClient.clientId, 'player');
+    broadcastRosterFromHost();
+  } else {
+    lanClient.send({ type: 'select-role', clientId: lanClient.clientId, desired: 'player' });
+  }
+});
+
+btnChooseSpectator.addEventListener('click', () => {
+  if (lanClient.role === 'host') {
+    assignDesiredRole(lanClient.clientId, 'spectator');
+    broadcastRosterFromHost();
+  } else {
+    lanClient.send({ type: 'select-role', clientId: lanClient.clientId, desired: 'spectator' });
+  }
+});
+
+btnLanStartMatch.addEventListener('click', () => {
+  if (lanClient.role !== 'host') return;
+  const p0 = roomMembers.find((m) => m.role === 'player0');
+  const p1 = roomMembers.find((m) => m.role === 'player1');
+  if (!p0 || !p1) {
+    showLanError('需要选手 1 和选手 2 均已入座才能开始比赛！');
+    return;
+  }
+  lanMatchStarted = true;
+  broadcastRosterFromHost();
+  lanClient.send({
+    type: 'start-match',
+    p0ClientId: p0.clientId,
+    p1ClientId: p1.clientId,
+    hostName: p0.name,
+    guestName: p1.name,
+  });
+  const mySeat =
+    p0.clientId === lanClient.clientId
+      ? 'player0'
+      : p1.clientId === lanClient.clientId
+        ? 'player1'
+        : 'spectator';
+  closeLanLobby(false);
+  game.startLanMatch(mySeat, p0.name, p1.name, lanClient, p0.clientId, p1.clientId);
+});
+
+btnLanLeaveRoom.addEventListener('click', async () => {
+  lanMatchStarted = false;
+  roomMembers = [];
+  await lanClient.disconnect();
+  lanHostIdle.classList.remove('hidden');
+  lanHostActive.classList.add('hidden');
+  lanRoomLobby.classList.add('hidden');
+  showLanError(null);
+});
+
+// ==================== HOME SCREEN ACTIONS ====================
+btnPlayAi.addEventListener('click', () => {
+  game.sound.unlock();
+  game.startNewMatch('ai', game.ai.difficulty);
+});
+btnPlayLan.addEventListener('click', () => {
+  game.sound.unlock();
+  openLanLobby();
+});
+btnPlayPvp.addEventListener('click', () => {
+  game.sound.unlock();
+  game.startNewMatch('pvp');
+});
+btnPlayPractice.addEventListener('click', () => {
+  game.sound.unlock();
+  game.startNewMatch('practice');
+});
+btnHomeCustomize.addEventListener('click', () => {
+  settingsModal.classList.remove('hidden');
+});
+btnHomeMute.addEventListener('click', () => game.toggleMute());
+
+// ==================== CANVAS POINTER CONTROLS ====================
+const activePointers = new Map<number, { x: number; y: number }>();
+let lastPinchDist = 0;
+let lastBihWorldPt: { x: number; z: number } | null = null;
+const canvasEl = game.scene.renderer.domElement;
+
+canvasEl.addEventListener('pointerdown', (e) => {
+  if (game.inMenu) return;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  game.sound.unlock();
+  spinPopover.classList.add('hidden');
+  emotePicker.classList.add('hidden');
+
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvasEl.setPointerCapture(e.pointerId);
+
+  if (activePointers.size === 2) {
+    const pts = Array.from(activePointers.values());
+    lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    return;
+  }
+
+  if (game.phase === 'ball-in-hand') {
+    // Trackpad-style relative placement: DO NOT jump the cue ball under the finger!
+    // Simply record where the finger started on the table plane.
+    lastBihWorldPt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+  } else if (game.phase === 'aiming' && game.scene.cameraMode === 'topdown') {
+    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+    if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+  }
+});
+
+canvasEl.addEventListener('pointermove', (e) => {
+  const prev = activePointers.get(e.pointerId);
+  if (!prev || game.inMenu) return;
+  const dx = e.clientX - prev.x;
+  const dy = e.clientY - prev.y;
+  prev.x = e.clientX;
+  prev.y = e.clientY;
+
+  if (activePointers.size >= 2) {
+    const pts = Array.from(activePointers.values());
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (lastPinchDist > 0) {
+      game.adjustCameraZoom((lastPinchDist - dist) * 0.0045);
+    }
+    lastPinchDist = dist;
+    return;
+  }
+
+  if (game.phase === 'ball-in-hand') {
+    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+    if (pt && lastBihWorldPt) {
+      const rawDx = pt.x - lastBihWorldPt.x;
+      const rawDz = pt.z - lastBihWorldPt.z;
+      const stepDist = Math.hypot(rawDx, rawDz);
+      // Adaptive trackpad precision curve: slow micro-slides = 0.45x precision, brisk swipes = 1.15x speed!
+      const speedNorm = Math.min(1, stepDist / 0.032);
+      const gain = e.shiftKey ? 0.25 : 0.45 + speedNorm * 0.70;
+      game.moveBallInHandByDelta(rawDx * gain, rawDz * gain);
+    }
+    lastBihWorldPt = pt;
+    return;
+  }
+
+  if (game.scene.cameraMode === 'freeroam') {
+    // First-person 360° look around
+    game.rotateFreeRoam(dx * 0.0052, -dy * 0.0042);
+    return;
+  }
+
+  if (game.scene.cameraMode === 'topdown') {
+    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+    if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    return;
+  }
+
+  const sens = e.shiftKey ? 0.0012 : 0.0046;
+  game.adjustAimAngle(dx * sens);
+  game.adjustCameraElevation(dy * 0.0036);
+});
+
+const releaseCanvasPointer = (e: PointerEvent) => {
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) lastPinchDist = 0;
+  if (activePointers.size === 0) lastBihWorldPt = null;
+  if (canvasEl.hasPointerCapture(e.pointerId)) {
+    canvasEl.releasePointerCapture(e.pointerId);
+  }
+};
+
+canvasEl.addEventListener('pointerup', releaseCanvasPointer);
+canvasEl.addEventListener('pointercancel', releaseCanvasPointer);
+
+canvasEl.addEventListener(
+  'wheel',
+  (e) => {
+    if (game.inMenu) return;
+    e.preventDefault();
+    game.adjustCameraZoom(e.deltaY * 0.0012);
+  },
+  { passive: false }
+);
+
+// ==================== FINE AIM WHEEL ====================
+let fineDragging = false;
+let fineLastY = 0;
+let tickOffset = 0;
+
+fineAimTrack.addEventListener('pointerdown', (e) => {
+  fineDragging = true;
+  fineLastY = e.clientY;
+  fineAimTrack.setPointerCapture(e.pointerId);
+});
+
+fineAimTrack.addEventListener('pointermove', (e) => {
+  if (!fineDragging) return;
+  const dy = e.clientY - fineLastY;
+  fineLastY = e.clientY;
+  game.adjustAimAngle(dy * 0.0011);
+  tickOffset = (tickOffset + dy) % 12;
+  fineAimTicks.style.backgroundPosition = `center ${tickOffset}px`;
+  const clampedThumb = Math.max(-55, Math.min(55, dy * 3.5));
+  fineAimThumb.style.transform = `translateY(calc(-50% + ${clampedThumb * 0.25}px))`;
+});
+
+const stopFineAim = (e: PointerEvent) => {
+  fineDragging = false;
+  fineAimThumb.style.transform = 'translateY(-50%)';
+  if (fineAimTrack.hasPointerCapture(e.pointerId)) {
+    fineAimTrack.releasePointerCapture(e.pointerId);
+  }
+};
+fineAimTrack.addEventListener('pointerup', stopFineAim);
+fineAimTrack.addEventListener('pointercancel', stopFineAim);
+
+// ==================== PULL-BACK CUE POWER BAR ====================
+let powerDragging = false;
+let powerStartY = 0;
+
+powerTrack.addEventListener('pointerdown', (e) => {
+  if (!game.isHumanTurn() || game.phase !== 'aiming') return;
+  game.sound.unlock();
+  spinPopover.classList.add('hidden');
+  emotePicker.classList.add('hidden');
+  powerDragging = true;
+  powerStartY = e.clientY;
+  powerTrack.setPointerCapture(e.pointerId);
+  game.setChargingPower(0.05);
+});
+
+powerTrack.addEventListener('pointermove', (e) => {
+  if (!powerDragging) return;
+  const pullPx = e.clientY - powerStartY;
+  const maxPullPx = Math.max(95, (powerTrack.clientHeight || 236) * 0.78);
+  const p = Math.max(0, Math.min(1, pullPx / maxPullPx));
+  game.setChargingPower(p);
+});
+
+const endPowerDrag = (e: PointerEvent) => {
+  if (!powerDragging) return;
+  powerDragging = false;
+  if (powerTrack.hasPointerCapture(e.pointerId)) {
+    powerTrack.releasePointerCapture(e.pointerId);
+  }
+  game.releaseShot();
+};
+powerTrack.addEventListener('pointerup', endPowerDrag);
+powerTrack.addEventListener('pointercancel', () => {
+  powerDragging = false;
+  game.setChargingPower(0);
+});
+
+// ==================== SPIN / ELEVATION / POWER LOCK ====================
+btnSpin.addEventListener('click', (e) => {
+  e.stopPropagation();
+  emotePicker.classList.add('hidden');
+  spinPopover.classList.toggle('hidden');
+});
+
+btnSpinReset.addEventListener('click', () => game.resetSpin());
+elevationSlider.addEventListener('input', () => game.setElevation(Number(elevationSlider.value)));
+elevationPresets.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.elev) return;
+  game.setElevation(Number(btn.dataset.elev));
+});
+
+btnPowerLock.addEventListener('click', () => game.togglePowerLock());
+btnPowerMinus.addEventListener('click', () => game.nudgeLockedPower(-0.02));
+btnPowerPlus.addEventListener('click', () => game.nudgeLockedPower(0.02));
+btnFireLocked.addEventListener('click', () => game.fireLockedShot());
+btnCancelLocked.addEventListener('click', () => game.cancelLockedPower());
+
+let spinDragging = false;
+const updateSpinFromPointer = (clientX: number, clientY: number) => {
+  const rect = spinPad.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const radius = rect.width * 0.44;
+  const sx = (clientX - cx) / radius;
+  const sy = -(clientY - cy) / radius;
+  game.setSpin(sx, sy);
+};
+
+spinPad.addEventListener('pointerdown', (e) => {
+  spinDragging = true;
+  spinPad.setPointerCapture(e.pointerId);
+  updateSpinFromPointer(e.clientX, e.clientY);
+});
+spinPad.addEventListener('pointermove', (e) => {
+  if (!spinDragging) return;
+  updateSpinFromPointer(e.clientX, e.clientY);
+});
+const endSpinDrag = (e: PointerEvent) => {
+  spinDragging = false;
+  if (spinPad.hasPointerCapture(e.pointerId)) {
+    spinPad.releasePointerCapture(e.pointerId);
+  }
+};
+spinPad.addEventListener('pointerup', endSpinDrag);
+spinPad.addEventListener('pointercancel', endSpinDrag);
+
+// ==================== EMOTES, HUD BUTTONS & SETTINGS ====================
+btnEmoteToggle.addEventListener('click', (e) => {
+  e.stopPropagation();
+  spinPopover.classList.add('hidden');
+  emotePicker.classList.toggle('hidden');
+});
+
+emotePicker.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.emote) return;
+  game.sendEmote(btn.dataset.emote);
+  emotePicker.classList.add('hidden');
+});
+
+btnMute.addEventListener('click', () => game.toggleMute());
+btnCamera.addEventListener('click', () => game.toggleCameraMode());
+btnFreeroam.addEventListener('click', () => game.toggleFreeRoam());
+btnExitFreeroam.addEventListener('click', () => game.toggleFreeRoam());
+btnResetCam.addEventListener('click', () => game.resetCameraView());
+btnConfirmBih.addEventListener('click', () => game.confirmBallInHand());
+
+btnSpecFollow.addEventListener('click', () => game.setSpectatorViewMode('follow'));
+btnSpecFree.addEventListener('click', () => game.setSpectatorViewMode('freeroam'));
+
+// ==================== VIRTUAL WALK JOYSTICK & HEIGHT BUTTONS ====================
+let joyActive = false;
+let joyCenter = { x: 0, y: 0 };
+let joyFwdState = 0;
+let joyRightState = 0;
+let joyVertState = 0;
+
+const syncWalkInput = () => game.setWalkInput(joyFwdState, joyRightState, joyVertState);
+
+walkJoystick.addEventListener('pointerdown', (e) => {
+  joyActive = true;
+  const rect = walkJoystick.getBoundingClientRect();
+  joyCenter = { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+  walkJoystick.setPointerCapture(e.pointerId);
+  updateJoyFromPointer(e.clientX, e.clientY);
+});
+
+walkJoystick.addEventListener('pointermove', (e) => {
+  if (!joyActive) return;
+  updateJoyFromPointer(e.clientX, e.clientY);
+});
+
+const stopJoy = (e: PointerEvent) => {
+  if (!joyActive) return;
+  joyActive = false;
+  joyFwdState = 0;
+  joyRightState = 0;
+  walkJoyKnob.style.transform = 'translate(-50%, -50%)';
+  syncWalkInput();
+  if (walkJoystick.hasPointerCapture(e.pointerId)) {
+    walkJoystick.releasePointerCapture(e.pointerId);
+  }
+};
+walkJoystick.addEventListener('pointerup', stopJoy);
+walkJoystick.addEventListener('pointercancel', stopJoy);
+
+function updateJoyFromPointer(clientX: number, clientY: number): void {
+  const maxR = 36;
+  let dx = clientX - joyCenter.x;
+  let dy = clientY - joyCenter.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) {
+    dx = (dx / dist) * maxR;
+    dy = (dy / dist) * maxR;
+  }
+  walkJoyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+  joyRightState = dx / maxR;
+  joyFwdState = -dy / maxR;
+  syncWalkInput();
+}
+
+const bindHoldElev = (btn: HTMLElement, dir: number) => {
+  btn.addEventListener('pointerdown', (e) => {
+    btn.setPointerCapture(e.pointerId);
+    joyVertState = dir;
+    syncWalkInput();
+  });
+  const end = (e: PointerEvent) => {
+    if (joyVertState === dir) {
+      joyVertState = 0;
+      syncWalkInput();
+    }
+    if (btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId);
+  };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+};
+bindHoldElev(btnWalkUp, 1);
+bindHoldElev(btnWalkDown, -1);
+
+btnSettings.addEventListener('click', () => {
+  spinPopover.classList.add('hidden');
+  emotePicker.classList.add('hidden');
+  settingsModal.classList.remove('hidden');
+});
+btnCloseSettings.addEventListener('click', () => settingsModal.classList.add('hidden'));
+btnApplyClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
+btnRestartMatch.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  if (game.rules.mode === 'lan') {
+    game.requestLanRematch();
+  } else {
+    game.startNewMatch(game.rules.mode, game.ai.difficulty);
+  }
+});
+btnBackHome.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  game.returnToMenu();
+});
+
+btnPlayAgain.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  if (game.rules.mode === 'lan') {
+    game.requestLanRematch();
+  } else {
+    game.startNewMatch(game.rules.mode, game.ai.difficulty);
+  }
+});
+btnGameoverHome.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  game.returnToMenu();
+});
+
+document.getElementById('mode-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.mode) return;
+  game.startNewMatch(btn.dataset.mode as GameMode, game.ai.difficulty);
+});
+
+document.getElementById('diff-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.diff) return;
+  game.setDifficulty(btn.dataset.diff as AIDifficulty);
+  showToast(`AI 难度已切换为：${btn.textContent}`, 'info');
+});
+
+document.getElementById('felt-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.felt) return;
+  game.setFeltTheme(btn.dataset.felt as FeltTheme);
+});
+
+document.getElementById('cue-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.cue) return;
+  game.setCueSkin(btn.dataset.cue as CueSkin);
+  showToast(`已切换球杆：${btn.textContent}`, 'info');
+});
+
+document.getElementById('aim-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.aim) return;
+  game.setAimGuideMode(btn.dataset.aim as AimGuideMode);
+});

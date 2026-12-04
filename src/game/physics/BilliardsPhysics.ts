@@ -1,0 +1,1314 @@
+import * as THREE from 'three';
+import { PHYSICS, TABLE, BALL_SPECS, BallGroup } from '../constants';
+
+export interface BallState {
+  id: number;
+  group: BallGroup;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  quaternion: THREE.Quaternion;
+  pocketed: boolean;
+  pocketing: boolean;
+  pocketIndex: number;
+  pocketTime: number;
+}
+
+export interface PocketDef {
+  id: number;
+  x: number;
+  z: number;
+  dropRadius: number;
+  isCorner: boolean;
+}
+
+export interface CushionSegment {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  // Unit normal pointing toward the playing surface
+  nx: number;
+  nz: number;
+  isJaw: boolean;
+}
+
+export interface PhysicsEvents {
+  onBallCollision?: (aId: number, bId: number, impactSpeed: number) => void;
+  onCushionHit?: (ballId: number, impactSpeed: number, isJaw: boolean) => void;
+  onBallPocketed?: (ballId: number, pocketId: number, speed: number) => void;
+}
+
+export interface ShotTelemetry {
+  firstContactBallId: number | null;
+  pocketedBallIds: number[];
+  cushionHitBallIds: Set<number>;
+  postContactCushionHit: boolean;
+}
+
+export interface AimPrediction {
+  hitType: 'ball' | 'cushion' | 'stop' | 'none';
+  ghostX: number;
+  ghostZ: number;
+  targetBallId: number | null;
+  targetDirX: number;
+  targetDirZ: number;
+  cueDeflectX: number;
+  cueDeflectZ: number;
+  cueDeflectStrength: number;
+  distance: number;
+  // Exact cue-ball path points up to first contact (or natural stop)
+  pathPoints: Array<{ x: number; z: number }>;
+  // Exact post-contact cue-ball path (curved follow/draw/stun) when power > 0
+  cuePostPoints: Array<{ x: number; z: number }>;
+  // Exact target-ball path (or post-cushion cue path) when power > 0
+  targetPathPoints: Array<{ x: number; z: number }>;
+  // Real-time exact resting points when power > 0
+  estimatedCueStopPoint: { x: number; z: number } | null;
+  estimatedTargetStopPoint: { x: number; z: number } | null;
+}
+
+export class BilliardsPhysics {
+  public balls: BallState[] = [];
+  public readonly pockets: PocketDef[] = [];
+  public readonly cushions: CushionSegment[] = [];
+  public events: PhysicsEvents = {};
+  public telemetry: ShotTelemetry = this.createEmptyTelemetry();
+  private hasHadFirstContact = false;
+
+  private readonly tmpAxis = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+
+  constructor() {
+    this.buildTableGeometry();
+    this.setupRack();
+  }
+
+  private createEmptyTelemetry(): ShotTelemetry {
+    return {
+      firstContactBallId: null,
+      pocketedBallIds: [],
+      cushionHitBallIds: new Set<number>(),
+      postContactCushionHit: false,
+    };
+  }
+
+  public resetTelemetry(): void {
+    this.telemetry = this.createEmptyTelemetry();
+    this.hasHadFirstContact = false;
+  }
+
+  private buildTableGeometry(): void {
+    const HL = TABLE.HALF_LENGTH;
+    const HW = TABLE.HALF_WIDTH;
+    const cg = TABLE.CORNER_GAP;
+    const sg = TABLE.SIDE_GAP;
+    const cOff = TABLE.CORNER_POCKET_OFFSET;
+    const sOff = TABLE.SIDE_POCKET_OFFSET;
+
+    // 6 pockets: 0..3 corners, 4..5 sides
+    this.pockets.push(
+      { id: 0, x: -HL - cOff, z: -HW - cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 1, x: HL + cOff, z: -HW - cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 2, x: HL + cOff, z: HW + cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 3, x: -HL - cOff, z: HW + cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 4, x: 0, z: -HW - sOff, dropRadius: TABLE.SIDE_DROP_RADIUS, isCorner: false },
+      { id: 5, x: 0, z: HW + sOff, dropRadius: TABLE.SIDE_DROP_RADIUS, isCorner: false }
+    );
+
+    const addSeg = (
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number,
+      isJaw: boolean,
+      towardX = 0,
+      towardZ = 0
+    ) => {
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-6) return;
+      let nx = -dz / len;
+      let nz = dx / len;
+      const mx = (ax + bx) * 0.5;
+      const mz = (az + bz) * 0.5;
+      if (nx * (towardX - mx) + nz * (towardZ - mz) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      this.cushions.push({ ax, az, bx, bz, nx, nz, isJaw });
+    };
+
+    // 6 main cushion rails (normals point toward table center 0,0)
+    addSeg(-HL + cg, -HW, -sg, -HW, false); // Top-Left
+    addSeg(sg, -HW, HL - cg, -HW, false);   // Top-Right
+    addSeg(-HL + cg, HW, -sg, HW, false);   // Bottom-Left
+    addSeg(sg, HW, HL - cg, HW, false);     // Bottom-Right
+    addSeg(-HL, -HW + cg, -HL, HW - cg, false); // Left
+    addSeg(HL, -HW + cg, HL, HW - cg, false);   // Right
+
+    // Authentic 142° WPA corner pocket jaws + back bumpers (normals point into each pocket throat!)
+    const cjAlong = 0.062;
+    const cjOut = 0.048;
+    const cornerSigns: Array<[number, number, number]> = [
+      [-1, -1, 0],
+      [1, -1, 1],
+      [1, 1, 2],
+      [-1, 1, 3],
+    ];
+    for (const [sx, sz, pIdx] of cornerSigns) {
+      const pk = this.pockets[pIdx];
+      // Jaw extending from long rail nose into corner pocket
+      const lx1 = sx * (HL - cg);
+      const lz1 = sz * HW;
+      const lx2 = sx * (HL - cg + cjAlong);
+      const lz2 = sz * (HW + cjOut);
+      addSeg(lx1, lz1, lx2, lz2, true, pk.x, pk.z);
+
+      // Jaw extending from short rail nose into corner pocket
+      const sx1 = sx * HL;
+      const sz1 = sz * (HW - cg);
+      const sx2 = sx * (HL + cjOut);
+      const sz2 = sz * (HW - cg + cjAlong);
+      addSeg(sx1, sz1, sx2, sz2, true, pk.x, pk.z);
+
+      // Back stop behind pocket cup
+      addSeg(lx2, lz2, sx2, sz2, true, 0, 0);
+    }
+
+    // Authentic 104° side pocket jaws + back bumpers
+    const sOut = 0.072;
+    const sIn = 0.015;
+    for (const [sz, pIdx] of [[-1, 4], [1, 5]] as const) {
+      const pk = this.pockets[pIdx];
+      addSeg(-sg, sz * HW, -sg + sIn, sz * (HW + sOut), true, pk.x, pk.z);
+      addSeg(sg, sz * HW, sg - sIn, sz * (HW + sOut), true, pk.x, pk.z);
+      addSeg(-sg + sIn, sz * (HW + sOut), sg - sIn, sz * (HW + sOut), true, 0, 0);
+    }
+  }
+
+  public setupRack(): void {
+    this.balls = [];
+    const R = TABLE.BALL_RADIUS;
+    const gap = R * 2.008; // Tiny realistic tolerance so break distributes cleanly
+    const rowDx = gap * Math.sqrt(3) * 0.5;
+
+    // Standard WPA 8-ball triangle rack:
+    // Apex = 1 (or any solid), center of row 3 = 8, back corners = 1 solid + 1 stripe
+    const rackOrder = [
+      1,
+      9, 2,
+      10, 8, 3,
+      4, 11, 5, 12,
+      13, 6, 14, 7, 15,
+    ];
+
+    // Cue ball (id 0)
+    this.balls.push(this.createBall(0, TABLE.HEAD_STRING_X, 0));
+
+    let idx = 0;
+    for (let row = 0; row < 5; row++) {
+      const count = row + 1;
+      const x = TABLE.FOOT_SPOT_X + row * rowDx;
+      for (let col = 0; col < count; col++) {
+        const z = (col - (count - 1) * 0.5) * gap;
+        const ballId = rackOrder[idx++];
+        const ball = this.createBall(ballId, x, z);
+        // Random realistic rack orientation for numbered balls
+        ball.quaternion.setFromEuler(
+          new THREE.Euler(
+            (Math.random() - 0.5) * 1.2,
+            Math.random() * Math.PI * 2,
+            (Math.random() - 0.5) * 1.2
+          )
+        );
+        this.balls.push(ball);
+      }
+    }
+
+    // Sort by ball id for easy lookup (balls[id] === ball with id)
+    this.balls.sort((a, b) => a.id - b.id);
+    this.resetTelemetry();
+  }
+
+  private createBall(id: number, x: number, z: number): BallState {
+    return {
+      id,
+      group: BALL_SPECS[id].group,
+      x,
+      y: TABLE.BALL_RADIUS,
+      z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      wx: 0,
+      wy: 0,
+      wz: 0,
+      quaternion: new THREE.Quaternion(),
+      pocketed: false,
+      pocketing: false,
+      pocketIndex: -1,
+      pocketTime: 0,
+    };
+  }
+
+  public getCueBall(): BallState {
+    return this.balls[0];
+  }
+
+  public isMoving(): boolean {
+    for (const b of this.balls) {
+      if (b.pocketed) continue;
+      if (b.pocketing) return true;
+      const speedSq = b.vx * b.vx + b.vz * b.vz;
+      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
+      if (speedSq > PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED || spinSq > PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public isValidCuePlacement(x: number, z: number, behindHeadString: boolean): boolean {
+    const R = TABLE.BALL_RADIUS;
+    const margin = R + 0.004;
+    if (x < -TABLE.HALF_LENGTH + margin || x > TABLE.HALF_LENGTH - margin) return false;
+    if (z < -TABLE.HALF_WIDTH + margin || z > TABLE.HALF_WIDTH - margin) return false;
+    if (behindHeadString && x > TABLE.HEAD_STRING_X) return false;
+
+    const minDistSq = (R * 2.04) * (R * 2.04);
+    for (let i = 1; i < this.balls.length; i++) {
+      const b = this.balls[i];
+      if (b.pocketed || b.pocketing) continue;
+      const dx = b.x - x;
+      const dz = b.z - z;
+      if (dx * dx + dz * dz < minDistSq) return false;
+    }
+    return true;
+  }
+
+  public placeCueBall(x: number, z: number): void {
+    const cue = this.balls[0];
+    cue.x = x;
+    cue.y = TABLE.BALL_RADIUS;
+    cue.z = z;
+    cue.vx = cue.vy = cue.vz = 0;
+    cue.wx = cue.wy = cue.wz = 0;
+    cue.pocketed = false;
+    cue.pocketing = false;
+    cue.pocketIndex = -1;
+    cue.pocketTime = 0;
+  }
+
+  public findSafeCueSpot(behindHeadString: boolean): { x: number; z: number } {
+    const startX = behindHeadString ? TABLE.HEAD_STRING_X - 0.12 : TABLE.HEAD_STRING_X;
+    if (this.isValidCuePlacement(startX, 0, behindHeadString)) {
+      return { x: startX, z: 0 };
+    }
+    // Spiral search for open spot
+    for (let r = 0.04; r <= 0.7; r += 0.03) {
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
+        const x = startX + Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        if (this.isValidCuePlacement(x, z, behindHeadString)) {
+          return { x, z };
+        }
+      }
+    }
+    return { x: TABLE.HEAD_STRING_X - 0.25, z: 0 };
+  }
+
+  private computeStrikeInitialState(
+    dirX: number,
+    dirZ: number,
+    power01: number,
+    spinX: number,
+    spinY: number,
+    elevationDeg: number
+  ): { vx: number; vz: number; wx: number; wy: number; wz: number } {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const dx = dirX / len;
+    const dz = dirZ / len;
+
+    const clampedP = Math.max(0.02, Math.min(1, power01));
+    const curvedP = Math.pow(clampedP, 1.42);
+    const v0 = PHYSICS.MIN_SHOT_SPEED + curvedP * (PHYSICS.MAX_SHOT_SPEED - PHYSICS.MIN_SHOT_SPEED);
+
+    let sx = spinX;
+    let sy = spinY;
+    const sMag = Math.hypot(sx, sy);
+    if (sMag > 0.88) {
+      sx = (sx / sMag) * 0.88;
+      sy = (sy / sMag) * 0.88;
+    }
+
+    const R = TABLE.BALL_RADIUS;
+    const a = sx * 0.68 * R; // Right english offset
+    const b = sy * 0.68 * R; // Top/back spin offset
+    const elevClamped = Math.max(5, Math.min(65, elevationDeg));
+    const elevRad = (elevClamped * Math.PI) / 180;
+    const cosE = Math.cos(elevRad);
+    const sinE = Math.sin(elevRad);
+
+    // Align launch vector cleanly with aim direction so aim line & physics match 100%
+    const finalDx = dx;
+    const finalDz = dz;
+
+    // Steep elevation trades forward speed for strong downward-angled masse curve spin
+    const forwardSpeed = v0 * Math.max(0.36, cosE);
+    const vx = finalDx * forwardSpeed;
+    const vz = finalDz * forwardSpeed;
+
+    // Top/back spin around horizontal roll axis (finalDz, 0, -finalDx)
+    const omegaTop = (2.5 * b * v0 * (cosE + 0.25 * sinE)) / (R * R);
+    // Horizontal english around vertical Y axis
+    const omegaSide = (2.5 * a * v0) / (R * R);
+    // Masse swerve spin engages smoothly when cue is elevated above 8° (flat shots stay razor-straight!)
+    const elevExcess = Math.max(0, elevClamped - 8);
+    const masseSin = Math.sin((elevExcess * Math.PI) / 180);
+    const swerveSpin = omegaSide * masseSin * 1.65;
+
+    return {
+      vx,
+      vz,
+      wx: finalDz * omegaTop + finalDx * swerveSpin,
+      wy: omegaSide * cosE,
+      wz: -finalDx * omegaTop + finalDz * swerveSpin,
+    };
+  }
+
+  /**
+   * Apply a realistic cue strike to the cue ball.
+   * @param dirX Unit direction X
+   * @param dirZ Unit direction Z
+   * @param power01 Normalized power [0..1]
+   * @param spinX Normalized horizontal tip offset [-1..1] (+ = right english / 右塞)
+   * @param spinY Normalized vertical tip offset [-1..1] (+ = topspin / 高杆, - = backspin / 低杆)
+   * @param elevationDeg Cue elevation in degrees (5° level .. 65° steep masse / 扎杆)
+   */
+  public strikeCueBall(
+    dirX: number,
+    dirZ: number,
+    power01: number,
+    spinX: number,
+    spinY: number,
+    elevationDeg = 5
+  ): void {
+    const cue = this.balls[0];
+    if (cue.pocketed || cue.pocketing) return;
+
+    this.resetTelemetry();
+    const init = this.computeStrikeInitialState(dirX, dirZ, power01, spinX, spinY, elevationDeg);
+    cue.vx = init.vx;
+    cue.vz = init.vz;
+    cue.vy = 0;
+    cue.wx = init.wx;
+    cue.wy = init.wy;
+    cue.wz = init.wz;
+  }
+
+  public step(frameDt: number): void {
+    const dtClamped = Math.min(frameDt, 0.04);
+    const subDt = dtClamped / PHYSICS.SUBSTEPS;
+
+    for (let s = 0; s < PHYSICS.SUBSTEPS; s++) {
+      this.substep(subDt);
+    }
+  }
+
+  private substep(dt: number): void {
+    const R = TABLE.BALL_RADIUS;
+    const g = PHYSICS.GRAVITY;
+
+    // 1. Integrate motion, cloth sliding/rolling friction, and pocket drop animation
+    for (const b of this.balls) {
+      if (b.pocketed) continue;
+
+      if (b.pocketing) {
+        b.pocketTime += dt;
+        const pocket = this.pockets[b.pocketIndex];
+        // Funnel toward pocket center and drop under gravity
+        const toPx = pocket.x - b.x;
+        const toPz = pocket.z - b.z;
+        b.vx = b.vx * 0.88 + toPx * 10 * dt;
+        b.vz = b.vz * 0.88 + toPz * 10 * dt;
+        b.vy -= g * 1.6 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.z += b.vz * dt;
+        this.integrateRotation(b, dt);
+
+        if (b.y < -0.14 || b.pocketTime > 0.42) {
+          b.pocketed = true;
+          b.pocketing = false;
+          b.vx = b.vy = b.vz = 0;
+          b.wx = b.wy = b.wz = 0;
+        }
+        continue;
+      }
+
+      // Compute slip velocity of bottom surface on cloth: u = v + (ω × (0, -R, 0))
+      const ux = b.vx + b.wz * R;
+      const uz = b.vz - b.wx * R;
+      const uMag = Math.hypot(ux, uz);
+
+      if (uMag > PHYSICS.SLIP_EPSILON) {
+        // Sliding phase: cloth friction decelerates slip AND spins the ball toward pure roll!
+        const aSlide = PHYSICS.MU_SLIDE * g;
+        // Max velocity change before slip reaches 0 is uMag / 3.5 (since Δu = 3.5 * Δv for solid sphere)
+        const dvMag = Math.min(aSlide * dt, uMag / 3.5);
+        const dirX = -ux / uMag;
+        const dirZ = -uz / uMag;
+
+        const dvx = dirX * dvMag;
+        const dvz = dirZ * dvMag;
+
+        b.vx += dvx;
+        b.vz += dvz;
+
+        // Torque α = (5 / 2R) * (-dvz, 0, +dvx)
+        const spinFactor = 2.5 / R;
+        b.wx += -dvz * spinFactor;
+        b.wz += dvx * spinFactor;
+      } else {
+        // Pure rolling phase
+        const speed = Math.hypot(b.vx, b.vz);
+        if (speed > 1e-5) {
+          const dv = Math.min(speed, PHYSICS.MU_ROLL * g * dt);
+          const scale = (speed - dv) / speed;
+          b.vx *= scale;
+          b.vz *= scale;
+        } else {
+          b.vx = 0;
+          b.vz = 0;
+        }
+        // Match rolling angular velocity to linear velocity
+        b.wx = b.vz / R;
+        b.wz = -b.vx / R;
+      }
+
+      // Vertical spin (english) decay on cloth
+      if (Math.abs(b.wy) > 1e-4) {
+        const dwy = PHYSICS.MU_SPIN * (g / R) * dt * 0.55;
+        if (Math.abs(b.wy) <= dwy) {
+          b.wy = 0;
+        } else {
+          b.wy -= Math.sign(b.wy) * dwy;
+        }
+      } else {
+        b.wy = 0;
+      }
+
+      // Snap near-zero values cleanly to rest
+      const speedSq = b.vx * b.vx + b.vz * b.vz;
+      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
+      if (speedSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && spinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+        b.vx = b.vz = 0;
+        b.wx = b.wy = b.wz = 0;
+      }
+
+      // Advance position and orientation
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+      b.y = R;
+      this.integrateRotation(b, dt);
+    }
+
+    // 2. Check pocket drops
+    for (const b of this.balls) {
+      if (b.pocketed || b.pocketing) continue;
+      for (const p of this.pockets) {
+        const dx = b.x - p.x;
+        const dz = b.z - p.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < p.dropRadius * p.dropRadius) {
+          const speed = Math.hypot(b.vx, b.vz);
+          b.pocketing = true;
+          b.pocketIndex = p.id;
+          b.pocketTime = 0;
+          b.vy = -0.35;
+          this.telemetry.pocketedBallIds.push(b.id);
+          this.events.onBallPocketed?.(b.id, p.id, speed);
+          break;
+        }
+      }
+    }
+
+    // 3. Resolve ball-ball collisions (2 solver passes for tight rack break stability)
+    for (let pass = 0; pass < 2; pass++) {
+      this.resolveBallCollisions();
+    }
+
+    // 4. Resolve cushion & pocket jaw collisions
+    this.resolveCushionCollisions();
+  }
+
+  private integrateRotation(b: BallState, dt: number): void {
+    const wMag = Math.hypot(b.wx, b.wy, b.wz);
+    if (wMag < 1e-5) return;
+    this.tmpAxis.set(b.wx / wMag, b.wy / wMag, b.wz / wMag);
+    this.tmpQuat.setFromAxisAngle(this.tmpAxis, wMag * dt);
+    b.quaternion.premultiply(this.tmpQuat).normalize();
+  }
+
+  private resolveBallCollisions(): void {
+    const R = TABLE.BALL_RADIUS;
+    const minDist = R * 2;
+    const minDistSq = minDist * minDist;
+    const e = PHYSICS.BALL_RESTITUTION;
+    const mu = PHYSICS.BALL_FRICTION;
+
+    const nBalls = this.balls.length;
+    for (let i = 0; i < nBalls; i++) {
+      const a = this.balls[i];
+      if (a.pocketed || a.pocketing) continue;
+
+      for (let j = i + 1; j < nBalls; j++) {
+        const b = this.balls[j];
+        if (b.pocketed || b.pocketing) continue;
+
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= minDistSq || distSq < 1e-12) continue;
+
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const nz = dz / dist;
+
+        // Separate overlap equally
+        const overlap = minDist - dist;
+        const sep = overlap * 0.502;
+        a.x -= nx * sep;
+        a.z -= nz * sep;
+        b.x += nx * sep;
+        b.z += nz * sep;
+
+        // Relative velocity along normal (from A to B)
+        const rvx = b.vx - a.vx;
+        const rvz = b.vz - a.vz;
+        const vn = rvx * nx + rvz * nz;
+
+        if (vn >= 0) continue; // Separating already
+
+        // Track first contact for 8-ball rules
+        if (a.id === 0 && !this.hasHadFirstContact) {
+          this.hasHadFirstContact = true;
+          this.telemetry.firstContactBallId = b.id;
+        } else if (b.id === 0 && !this.hasHadFirstContact) {
+          this.hasHadFirstContact = true;
+          this.telemetry.firstContactBallId = a.id;
+        }
+
+        const impactSpeed = -vn;
+        const jn = -(1 + e) * vn * 0.5; // Equal masses
+
+        a.vx -= jn * nx;
+        a.vz -= jn * nz;
+        b.vx += jn * nx;
+        b.vz += jn * nz;
+
+        // Collision-Induced Throw (CIT) & Spin-Induced Throw (SIT)
+        const tx = -nz;
+        const tz = nx;
+        const vt = rvx * tx + rvz * tz;
+        // Relative tangential surface velocity from sidespin (wy)
+        const surfaceRelT = vt - (a.wy + b.wy) * R;
+        const maxJt = mu * jn;
+        const jt = Math.max(-maxJt, Math.min(maxJt, -surfaceRelT * 0.22));
+
+        a.vx -= jt * tx;
+        a.vz -= jt * tz;
+        b.vx += jt * tx;
+        b.vz += jt * tz;
+
+        // Spin gear transfer on contact
+        const spinDelta = (jt * 1.4) / R;
+        a.wy += spinDelta;
+        b.wy += spinDelta;
+
+        // Vertical roll spin transfer (minor throw)
+        const avgRollX = (a.wx + b.wx) * 0.04;
+        const avgRollZ = (a.wz + b.wz) * 0.04;
+        a.wx -= avgRollX;
+        b.wx += avgRollX;
+        a.wz -= avgRollZ;
+        b.wz += avgRollZ;
+
+        if (impactSpeed > 0.06) {
+          this.events.onBallCollision?.(a.id, b.id, impactSpeed);
+        }
+      }
+    }
+  }
+
+  private resolveCushionCollisions(): void {
+    const R = TABLE.BALL_RADIUS;
+    const rSq = R * R;
+    const e = PHYSICS.CUSHION_RESTITUTION;
+    const mu = PHYSICS.CUSHION_FRICTION;
+
+    for (const b of this.balls) {
+      if (b.pocketed || b.pocketing) continue;
+
+      for (const seg of this.cushions) {
+        // Closest point on cushion segment to ball center
+        const abx = seg.bx - seg.ax;
+        const abz = seg.bz - seg.az;
+        const abLenSq = abx * abx + abz * abz;
+        let t = ((b.x - seg.ax) * abx + (b.z - seg.az) * abz) / abLenSq;
+        t = Math.max(0, Math.min(1, t));
+
+        const cx = seg.ax + abx * t;
+        const cz = seg.az + abz * t;
+
+        const dx = b.x - cx;
+        const dz = b.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= rSq || distSq < 1e-12) continue;
+
+        const dist = Math.sqrt(distSq);
+        let nx = dx / dist;
+        let nz = dz / dist;
+
+        // If hitting interior of straight rail, enforce clean rail inward normal
+        if (t > 0.001 && t < 0.999) {
+          const dot = nx * seg.nx + nz * seg.nz;
+          if (dot < 0) {
+            nx = seg.nx;
+            nz = seg.nz;
+          }
+        }
+
+        // Push ball out of cushion
+        const pen = R - dist;
+        b.x += nx * (pen + 0.0001);
+        b.z += nz * (pen + 0.0001);
+
+        const vn = b.vx * nx + b.vz * nz;
+        if (vn >= 0) continue;
+
+        const impactSpeed = -vn;
+        const bounce = seg.isJaw ? e * 0.86 : e;
+        const jn = -(1 + bounce) * vn;
+
+        b.vx += jn * nx;
+        b.vz += jn * nz;
+
+        // Cushion tangential grip + sidespin (english) rebound kick!
+        // Tangent vector t = (-nz, nx)
+        const tx = -nz;
+        const tz = nx;
+        const vt = b.vx * tx + b.vz * tz;
+        // Surface speed at rail contact = vt + wy * R
+        const vSurfT = vt + b.wy * R;
+        const maxJt = mu * jn * 1.45;
+        const jt = Math.max(-maxJt, Math.min(maxJt, -vSurfT * 0.42));
+
+        b.vx += jt * tx;
+        b.vz += jt * tz;
+        // Cushion friction alters sidespin
+        b.wy += (jt * 1.65) / R;
+
+        // Slight top/back spin damping at rail nose
+        b.wx *= 0.88;
+        b.wz *= 0.88;
+
+        // Record rail contact telemetry
+        if (!seg.isJaw && impactSpeed > 0.08) {
+          this.telemetry.cushionHitBallIds.add(b.id);
+          if (this.hasHadFirstContact) {
+            this.telemetry.postContactCushionHit = true;
+          }
+        }
+        if (impactSpeed > 0.08) {
+          this.events.onCushionHit?.(b.id, impactSpeed, seg.isJaw);
+        }
+      }
+    }
+  }
+
+  /**
+   * Physics-exact trajectory & roll-stop predictor:
+   * - Uses exact cloth slip-to-roll integration, exact ball-ball collision impulse + throw,
+   *   and exact cushion + english rebound equations so the aiming line and resting point
+   *   match real ball motion millimeter-for-millimeter!
+   */
+  public predictAim(
+    dirX: number,
+    dirZ: number,
+    spinX = 0,
+    spinY = 0,
+    elevationDeg = 5,
+    power01 = 0
+  ): AimPrediction {
+    const hasPower = power01 > 0.035;
+    const isElevatedCurve = elevationDeg > 10 && Math.abs(spinX) > 0.06;
+
+    // When charging power OR using elevated masse, run the exact micro physics simulation!
+    if (hasPower || isElevatedCurve) {
+      return this.simulateExactPreview(
+        dirX,
+        dirZ,
+        spinX,
+        spinY,
+        elevationDeg,
+        hasPower ? power01 : 0.48,
+        hasPower
+      );
+    }
+
+    // Idle flat aim (power == 0): exact analytic swept-sphere raycast for crisp zero-jitter aiming
+    const cue = this.balls[0];
+    const R = TABLE.BALL_RADIUS;
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const dx = dirX / len;
+    const dz = dirZ / len;
+
+    let bestT = Infinity;
+    let hitType: 'ball' | 'cushion' | 'stop' | 'none' = 'none';
+    let targetBallId: number | null = null;
+
+    const twoR = R * 2;
+    const twoRSq = twoR * twoR;
+    for (let i = 1; i < this.balls.length; i++) {
+      const b = this.balls[i];
+      if (b.pocketed || b.pocketing) continue;
+
+      const ocX = b.x - cue.x;
+      const ocZ = b.z - cue.z;
+      const proj = ocX * dx + ocZ * dz;
+      if (proj <= 0) continue;
+
+      const perpSq = ocX * ocX + ocZ * ocZ - proj * proj;
+      if (perpSq >= twoRSq) continue;
+
+      const thc = Math.sqrt(twoRSq - perpSq);
+      const t = proj - thc;
+      if (t > 0.001 && t < bestT) {
+        bestT = t;
+        hitType = 'ball';
+        targetBallId = b.id;
+      }
+    }
+
+    for (const seg of this.cushions) {
+      const denom = dx * seg.nx + dz * seg.nz;
+      if (denom >= -1e-5) continue;
+
+      const distToPlane = (cue.x - seg.ax) * seg.nx + (cue.z - seg.az) * seg.nz;
+      const t = (R - distToPlane) / denom;
+      if (t <= 0.001 || t >= bestT) continue;
+
+      const hx = cue.x + dx * t - seg.nx * R;
+      const hz = cue.z + dz * t - seg.nz * R;
+
+      const abx = seg.bx - seg.ax;
+      const abz = seg.bz - seg.az;
+      const abLenSq = abx * abx + abz * abz;
+      const u = ((hx - seg.ax) * abx + (hz - seg.az) * abz) / abLenSq;
+      if (u >= -0.02 && u <= 1.02) {
+        bestT = t;
+        hitType = 'cushion';
+        targetBallId = null;
+      }
+    }
+
+    if (!Number.isFinite(bestT)) {
+      bestT = 1.6;
+    }
+
+    const ghostX = cue.x + dx * bestT;
+    const ghostZ = cue.z + dz * bestT;
+
+    let targetDirX = 0;
+    let targetDirZ = 0;
+    let cueDeflectX = 0;
+    let cueDeflectZ = 0;
+    let cueDeflectStrength = 0;
+
+    if (hitType === 'ball' && targetBallId !== null) {
+      const target = this.balls[targetBallId];
+      const tx = target.x - ghostX;
+      const tz = target.z - ghostZ;
+      const tLen = Math.hypot(tx, tz) || 1;
+      targetDirX = tx / tLen;
+      targetDirZ = tz / tLen;
+
+      const vn = dx * targetDirX + dz * targetDirZ;
+      const rawDefX = dx - vn * targetDirX;
+      const rawDefZ = dz - vn * targetDirZ;
+      const spinBlend = spinY * 0.42 * vn;
+      const defX = rawDefX + targetDirX * spinBlend;
+      const defZ = rawDefZ + targetDirZ * spinBlend;
+      const dLen = Math.hypot(defX, defZ);
+      if (dLen > 0.02) {
+        cueDeflectX = defX / dLen;
+        cueDeflectZ = defZ / dLen;
+        cueDeflectStrength = Math.min(1, dLen);
+      }
+    } else if (hitType === 'cushion') {
+      let bestDist = Infinity;
+      let rnx = 0;
+      let rnz = 0;
+      for (const seg of this.cushions) {
+        const abx = seg.bx - seg.ax;
+        const abz = seg.bz - seg.az;
+        const u = Math.max(
+          0,
+          Math.min(1, ((ghostX - seg.ax) * abx + (ghostZ - seg.az) * abz) / (abx * abx + abz * abz))
+        );
+        const cx = seg.ax + abx * u;
+        const cz = seg.az + abz * u;
+        const d = Math.hypot(ghostX - cx, ghostZ - cz);
+        if (d < bestDist) {
+          bestDist = d;
+          rnx = seg.nx;
+          rnz = seg.nz;
+        }
+      }
+      const dot = dx * rnx + dz * rnz;
+      targetDirX = dx - 2 * dot * rnx;
+      targetDirZ = dz - 2 * dot * rnz;
+    }
+
+    return {
+      hitType,
+      ghostX,
+      ghostZ,
+      targetBallId,
+      targetDirX,
+      targetDirZ,
+      cueDeflectX,
+      cueDeflectZ,
+      cueDeflectStrength,
+      distance: bestT,
+      pathPoints: [
+        { x: cue.x, z: cue.z },
+        { x: ghostX, z: ghostZ },
+      ],
+      cuePostPoints: [],
+      targetPathPoints: [],
+      estimatedCueStopPoint: null,
+      estimatedTargetStopPoint: null,
+    };
+  }
+
+  /**
+   * Exact lightweight physics shadow-simulation for cue ball + first contacted object ball.
+   * Uses the IDENTICAL slip/roll friction, ball collision + throw, and cushion + english equations
+   * as live substep(), guaranteeing aiming lines and roll-stop rings match reality accurately!
+   */
+  private simulateExactPreview(
+    dirX: number,
+    dirZ: number,
+    spinX: number,
+    spinY: number,
+    elevationDeg: number,
+    simPower: number,
+    showExactStops: boolean
+  ): AimPrediction {
+    const cue = this.balls[0];
+    const R = TABLE.BALL_RADIUS;
+    const g = PHYSICS.GRAVITY;
+    const twoR = R * 2;
+    const twoRSq = twoR * twoR;
+    const rSq = R * R;
+
+    const init = this.computeStrikeInitialState(dirX, dirZ, simPower, spinX, spinY, elevationDeg);
+    const simCue = {
+      x: cue.x,
+      z: cue.z,
+      vx: init.vx,
+      vz: init.vz,
+      wx: init.wx,
+      wy: init.wy,
+      wz: init.wz,
+      pocketed: false,
+    };
+
+    const stepSingleBall = (
+      b: { x: number; z: number; vx: number; vz: number; wx: number; wy: number; wz: number; pocketed: boolean },
+      dt: number
+    ): boolean => {
+      if (b.pocketed) return false;
+      const ux = b.vx + b.wz * R;
+      const uz = b.vz - b.wx * R;
+      const uMag = Math.hypot(ux, uz);
+      if (uMag > PHYSICS.SLIP_EPSILON) {
+        const dvMag = Math.min(PHYSICS.MU_SLIDE * g * dt, uMag / 3.5);
+        const dvx = (-ux / uMag) * dvMag;
+        const dvz = (-uz / uMag) * dvMag;
+        b.vx += dvx;
+        b.vz += dvz;
+        const sf = 2.5 / R;
+        b.wx += -dvz * sf;
+        b.wz += dvx * sf;
+      } else {
+        const spd = Math.hypot(b.vx, b.vz);
+        if (spd > 1e-5) {
+          const dv = Math.min(spd, PHYSICS.MU_ROLL * g * dt);
+          const sc = (spd - dv) / spd;
+          b.vx *= sc;
+          b.vz *= sc;
+        } else {
+          b.vx = 0;
+          b.vz = 0;
+        }
+        b.wx = b.vz / R;
+        b.wz = -b.vx / R;
+      }
+      if (Math.abs(b.wy) > 1e-4) {
+        const dwy = PHYSICS.MU_SPIN * (g / R) * dt * 0.55;
+        b.wy = Math.abs(b.wy) <= dwy ? 0 : b.wy - Math.sign(b.wy) * dwy;
+      } else {
+        b.wy = 0;
+      }
+
+      const spdSq = b.vx * b.vx + b.vz * b.vz;
+      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
+      if (spdSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && spinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+        b.vx = b.vz = b.wx = b.wy = b.wz = 0;
+        return false;
+      }
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+
+      // Pocket check
+      for (const p of this.pockets) {
+        const dx = b.x - p.x;
+        const dz = b.z - p.z;
+        if (dx * dx + dz * dz < p.dropRadius * p.dropRadius) {
+          b.pocketed = true;
+          b.vx = b.vz = 0;
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const collideBallCushions = (
+      b: { x: number; z: number; vx: number; vz: number; wx: number; wy: number; wz: number }
+    ): boolean => {
+      let hit = false;
+      for (const seg of this.cushions) {
+        const abx = seg.bx - seg.ax;
+        const abz = seg.bz - seg.az;
+        const abLenSq = abx * abx + abz * abz;
+        const t = Math.max(0, Math.min(1, ((b.x - seg.ax) * abx + (b.z - seg.az) * abz) / abLenSq));
+        const cx = seg.ax + abx * t;
+        const cz = seg.az + abz * t;
+        const dx = b.x - cx;
+        const dz = b.z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= rSq || distSq < 1e-12) continue;
+
+        const dist = Math.sqrt(distSq);
+        let nx = dx / dist;
+        let nz = dz / dist;
+        if (t > 0.001 && t < 0.999 && nx * seg.nx + nz * seg.nz < 0) {
+          nx = seg.nx;
+          nz = seg.nz;
+        }
+        const pen = R - dist;
+        b.x += nx * (pen + 0.0001);
+        b.z += nz * (pen + 0.0001);
+
+        const vn = b.vx * nx + b.vz * nz;
+        if (vn >= 0) continue;
+
+        const bounce = seg.isJaw ? PHYSICS.CUSHION_RESTITUTION * 0.86 : PHYSICS.CUSHION_RESTITUTION;
+        const jn = -(1 + bounce) * vn;
+        b.vx += jn * nx;
+        b.vz += jn * nz;
+
+        const tx = -nz;
+        const tz = nx;
+        const vt = b.vx * tx + b.vz * tz;
+        const vSurfT = vt + b.wy * R;
+        const maxJt = PHYSICS.CUSHION_FRICTION * jn * 1.45;
+        const jt = Math.max(-maxJt, Math.min(maxJt, -vSurfT * 0.42));
+        b.vx += jt * tx;
+        b.vz += jt * tz;
+        b.wy += (jt * 1.65) / R;
+        b.wx *= 0.88;
+        b.wz *= 0.88;
+        hit = true;
+      }
+      return hit;
+    };
+
+    const dt = 1 / 240; // Crisp sub-step matching real physics precision!
+    const pathPoints: Array<{ x: number; z: number }> = [{ x: simCue.x, z: simCue.z }];
+    const cuePostPoints: Array<{ x: number; z: number }> = [];
+    const targetPathPoints: Array<{ x: number; z: number }> = [];
+
+    let hitType: 'ball' | 'cushion' | 'stop' | 'none' = 'stop';
+    let targetBallId: number | null = null;
+    let ghostX = simCue.x;
+    let ghostZ = simCue.z;
+    let targetDirX = 0;
+    let targetDirZ = 0;
+    let cueDeflectX = 0;
+    let cueDeflectZ = 0;
+    let cueDeflectStrength = 0;
+    let totalDist = 0;
+
+    // Phase 1: Simulate cue ball until first contact (ball, cushion, pocket, or rest)
+    const maxPhase1Steps = 1200; // Up to 5 seconds
+    let hitTargetObj: BallState | null = null;
+
+    for (let step = 0; step < maxPhase1Steps; step++) {
+      const px = simCue.x;
+      const pz = simCue.z;
+      const alive = stepSingleBall(simCue, dt);
+      totalDist += Math.hypot(simCue.x - px, simCue.z - pz);
+
+      if (step % 6 === 0) {
+        pathPoints.push({ x: simCue.x, z: simCue.z });
+      }
+
+      // Check first object ball hit
+      for (let i = 1; i < this.balls.length; i++) {
+        const b = this.balls[i];
+        if (b.pocketed || b.pocketing) continue;
+        const dx = b.x - simCue.x;
+        const dz = b.z - simCue.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= twoRSq && dSq > 1e-12) {
+          const d = Math.sqrt(dSq);
+          const nx = dx / d;
+          const nz = dz / d;
+          // Exact tangent ghost contact position
+          simCue.x = b.x - nx * twoR;
+          simCue.z = b.z - nz * twoR;
+          hitTargetObj = b;
+          hitType = 'ball';
+          targetBallId = b.id;
+          break;
+        }
+      }
+      if (hitTargetObj) {
+        ghostX = simCue.x;
+        ghostZ = simCue.z;
+        pathPoints.push({ x: ghostX, z: ghostZ });
+        break;
+      }
+
+      if (collideBallCushions(simCue)) {
+        hitType = 'cushion';
+        ghostX = simCue.x;
+        ghostZ = simCue.z;
+        pathPoints.push({ x: ghostX, z: ghostZ });
+        const postSpd = Math.hypot(simCue.vx, simCue.vz) || 1;
+        targetDirX = simCue.vx / postSpd;
+        targetDirZ = simCue.vz / postSpd;
+        break;
+      }
+
+      if (!alive) {
+        hitType = 'stop';
+        ghostX = simCue.x;
+        ghostZ = simCue.z;
+        pathPoints.push({ x: ghostX, z: ghostZ });
+        break;
+      }
+    }
+
+    let estimatedCueStopPoint: { x: number; z: number } | null = null;
+    let estimatedTargetStopPoint: { x: number; z: number } | null = null;
+
+    if (hitType === 'stop' && showExactStops) {
+      estimatedCueStopPoint = { x: ghostX, z: ghostZ };
+    }
+
+    // Phase 2: Exact post-contact simulation for BOTH cue ball and struck object ball!
+    if (hitType === 'ball' && hitTargetObj) {
+      const simObj = {
+        x: hitTargetObj.x,
+        z: hitTargetObj.z,
+        vx: 0,
+        vz: 0,
+        wx: 0,
+        wy: 0,
+        wz: 0,
+        pocketed: false,
+      };
+
+      // Exact ball-ball collision impulse + CIT/SIT throw matching resolveBallCollisions()!
+      const dx = simObj.x - simCue.x;
+      const dz = simObj.z - simCue.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const rvx = -simCue.vx;
+      const rvz = -simCue.vz;
+      const vn = rvx * nx + rvz * nz;
+      if (vn < 0) {
+        const jn = -(1 + PHYSICS.BALL_RESTITUTION) * vn * 0.5;
+        simCue.vx -= jn * nx;
+        simCue.vz -= jn * nz;
+        simObj.vx += jn * nx;
+        simObj.vz += jn * nz;
+
+        const tx = -nz;
+        const tz = nx;
+        const vt = rvx * tx + rvz * tz;
+        const surfaceRelT = vt - simCue.wy * R;
+        const maxJt = PHYSICS.BALL_FRICTION * jn;
+        const jt = Math.max(-maxJt, Math.min(maxJt, -surfaceRelT * 0.22));
+        simCue.vx -= jt * tx;
+        simCue.vz -= jt * tz;
+        simObj.vx += jt * tx;
+        simObj.vz += jt * tz;
+
+        const spinDelta = (jt * 1.4) / R;
+        simCue.wy += spinDelta;
+        simObj.wy += spinDelta;
+
+        const avgRollX = simCue.wx * 0.04;
+        const avgRollZ = simCue.wz * 0.04;
+        simCue.wx -= avgRollX;
+        simObj.wx += avgRollX;
+        simCue.wz -= avgRollZ;
+        simObj.wz += avgRollZ;
+      }
+
+      const objSpd = Math.hypot(simObj.vx, simObj.vz) || 1;
+      targetDirX = simObj.vx / objSpd;
+      targetDirZ = simObj.vz / objSpd;
+
+      const cuePostSpd = Math.hypot(simCue.vx, simCue.vz);
+      if (cuePostSpd > 0.02) {
+        cueDeflectX = simCue.vx / cuePostSpd;
+        cueDeflectZ = simCue.vz / cuePostSpd;
+        cueDeflectStrength = Math.min(1, cuePostSpd / 2.2);
+      }
+
+      if (showExactStops) {
+        // Trace exact target object ball trajectory (stops at pocket, 2nd ball hit, 1 cushion bounce + roll, or rest)
+        targetPathPoints.push({ x: simObj.x, z: simObj.z });
+        let objCushionHits = 0;
+        for (let s = 0; s < 1400; s++) {
+          const moving = stepSingleBall(simObj, dt);
+          if (collideBallCushions(simObj)) {
+            objCushionHits++;
+            targetPathPoints.push({ x: simObj.x, z: simObj.z });
+            if (objCushionHits >= 2) break;
+          }
+          // Stop target preview if it hits another stationary ball on the table
+          let hitOther = false;
+          for (let k = 1; k < this.balls.length; k++) {
+            const o = this.balls[k];
+            if (o.id === hitTargetObj.id || o.pocketed || o.pocketing) continue;
+            const odx = o.x - simObj.x;
+            const odz = o.z - simObj.z;
+            if (odx * odx + odz * odz < twoRSq) {
+              hitOther = true;
+              break;
+            }
+          }
+          if (s % 10 === 0 || hitOther || !moving) {
+            targetPathPoints.push({ x: simObj.x, z: simObj.z });
+          }
+          if (hitOther || !moving) break;
+        }
+        if (!simObj.pocketed) {
+          estimatedTargetStopPoint = { x: simObj.x, z: simObj.z };
+        }
+
+        // Trace exact cue ball post-contact follow/draw/stun trajectory until rest (or 2nd hit/pocket)
+        cuePostPoints.push({ x: simCue.x, z: simCue.z });
+        let cueCushionHits = 0;
+        for (let s = 0; s < 1400; s++) {
+          const moving = stepSingleBall(simCue, dt);
+          if (collideBallCushions(simCue)) {
+            cueCushionHits++;
+            cuePostPoints.push({ x: simCue.x, z: simCue.z });
+            if (cueCushionHits >= 2) break;
+          }
+          let hitOther = false;
+          for (let k = 1; k < this.balls.length; k++) {
+            const o = this.balls[k];
+            if (o.id === hitTargetObj.id || o.pocketed || o.pocketing) continue;
+            const odx = o.x - simCue.x;
+            const odz = o.z - simCue.z;
+            if (odx * odx + odz * odz < twoRSq) {
+              hitOther = true;
+              break;
+            }
+          }
+          if (s % 10 === 0 || hitOther || !moving) {
+            cuePostPoints.push({ x: simCue.x, z: simCue.z });
+          }
+          if (hitOther || !moving) break;
+        }
+        estimatedCueStopPoint = { x: simCue.x, z: simCue.z };
+      }
+    } else if (hitType === 'cushion' && showExactStops) {
+      // Trace exact post-cushion cue ball path (with real english kick!) until rest or next hit
+      targetPathPoints.push({ x: simCue.x, z: simCue.z });
+      let extraRails = 0;
+      for (let s = 0; s < 1400; s++) {
+        const moving = stepSingleBall(simCue, dt);
+        if (collideBallCushions(simCue)) {
+          extraRails++;
+          targetPathPoints.push({ x: simCue.x, z: simCue.z });
+          if (extraRails >= 2) break;
+        }
+        let hitBall = false;
+        for (let k = 1; k < this.balls.length; k++) {
+          const o = this.balls[k];
+          if (o.pocketed || o.pocketing) continue;
+          const odx = o.x - simCue.x;
+          const odz = o.z - simCue.z;
+          if (odx * odx + odz * odz < twoRSq) {
+            hitBall = true;
+            break;
+          }
+        }
+        if (s % 10 === 0 || hitBall || !moving) {
+          targetPathPoints.push({ x: simCue.x, z: simCue.z });
+        }
+        if (hitBall || !moving) break;
+      }
+      estimatedCueStopPoint = { x: simCue.x, z: simCue.z };
+    }
+
+    // Subsample polylines cleanly to <= 90 points
+    return {
+      hitType,
+      ghostX,
+      ghostZ,
+      targetBallId,
+      targetDirX,
+      targetDirZ,
+      cueDeflectX,
+      cueDeflectZ,
+      cueDeflectStrength,
+      distance: totalDist,
+      pathPoints: this.resamplePolyline(pathPoints, 88),
+      cuePostPoints: this.resamplePolyline(cuePostPoints, 88),
+      targetPathPoints: this.resamplePolyline(targetPathPoints, 88),
+      estimatedCueStopPoint,
+      estimatedTargetStopPoint,
+    };
+  }
+
+  private resamplePolyline(pts: Array<{ x: number; z: number }>, maxPts: number): Array<{ x: number; z: number }> {
+    if (pts.length <= maxPts) return pts;
+    const out: Array<{ x: number; z: number }> = [];
+    const stride = (pts.length - 1) / (maxPts - 1);
+    for (let i = 0; i < maxPts; i++) {
+      out.push(pts[Math.min(pts.length - 1, Math.round(i * stride))]);
+    }
+    return out;
+  }
+}

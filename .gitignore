@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Production web build
+dist/
+
+# Logs & local environment
+*.log
+*.local
+.env
+.env.*
+
+# Editor & OS files
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Android build outputs, caches, signing keys & Capacitor generated assets
+*.apk
+*.aab
+*.jks
+*.keystore
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml

@@ -1,0 +1,263 @@
+/**
+ * Procedural Web Audio API sound synthesizer for crisp, dry billiards acoustics:
+ * - Clean phenolic ball-ball clacks, leather cue strikes, cushion thuds, pocket drops
+ * - Escalating pentatonic combo chimes on legal pots + subtle foul tone
+ */
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  public muted = false;
+  private lastClackTime = 0;
+  private lastCushionTime = 0;
+
+  public unlock(): void {
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const sampleRate = ctx.sampleRate;
+    const length = Math.floor(sampleRate * 0.35);
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  /**
+   * Leather tip & maple shaft striking the phenolic cue ball.
+   */
+  public playCueStrike(power01: number): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const gainScale = Math.max(0.12, Math.min(1, Math.pow(power01, 0.85)));
+
+    // 1. Crisp leather-tip transient click
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1650 + power01 * 900, now);
+    filter.Q.setValueAtTime(2.4, now);
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(gainScale * 0.65, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.032);
+
+    // 2. Warm wooden shaft thump resonance
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(215 + power01 * 55, now);
+    osc.frequency.exponentialRampToValueAtTime(92, now + 0.048);
+
+    const oGain = this.ctx.createGain();
+    oGain.gain.setValueAtTime(gainScale * 0.42, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+    osc.connect(oGain);
+    oGain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  }
+
+  /**
+   * Signature sharp phenolic-on-phenolic billiard ball clack.
+   */
+  public playBallClack(impactSpeed: number): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    if (now - this.lastClackTime < 0.012) return;
+    this.lastClackTime = now;
+
+    const norm = Math.min(1, impactSpeed / 5.2);
+    const vol = Math.max(0.04, Math.pow(norm, 0.72) * 0.75);
+    const pitchJitter = 0.95 + Math.random() * 0.1;
+
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(2420 * pitchJitter, now);
+    osc1.frequency.exponentialRampToValueAtTime(1950 * pitchJitter, now + 0.022);
+
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(4920 * pitchJitter, now);
+    osc2.frequency.exponentialRampToValueAtTime(3800 * pitchJitter, now + 0.014);
+
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(vol * 0.55, now);
+    g1.gain.exponentialRampToValueAtTime(0.0008, now + 0.028);
+
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(vol * 0.32, now);
+    g2.gain.exponentialRampToValueAtTime(0.0008, now + 0.016);
+
+    osc1.connect(g1).connect(this.ctx.destination);
+    osc2.connect(g2).connect(this.ctx.destination);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 0.032);
+    osc2.stop(now + 0.02);
+
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(3400 * pitchJitter, now);
+    hp.Q.setValueAtTime(1.6, now);
+
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(vol * 0.85, now);
+    cg.gain.exponentialRampToValueAtTime(0.001, now + 0.012);
+
+    crack.connect(hp).connect(cg).connect(this.ctx.destination);
+    crack.start(now);
+    crack.stop(now + 0.015);
+  }
+
+  /**
+   * Muffled rubber cushion rebound thud.
+   */
+  public playCushionHit(impactSpeed: number, isJaw: boolean): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    if (now - this.lastCushionTime < 0.025) return;
+    this.lastCushionTime = now;
+
+    const norm = Math.min(1, impactSpeed / 4.5);
+    const vol = Math.max(0.04, Math.pow(norm, 0.78) * 0.52);
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isJaw ? 145 : 108, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.075);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(g).connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
+  /**
+   * Hollow pocket leather drop & ball-return rattle.
+   */
+  public playPocketDrop(isCueScratch: boolean): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const offsets = [0, 0.075, 0.14];
+    const freqs = isCueScratch ? [210, 150, 115] : [310, 240, 185];
+
+    offsets.forEach((delay, idx) => {
+      if (!this.ctx) return;
+      const t = now + delay;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freqs[idx], t);
+      osc.frequency.exponentialRampToValueAtTime(freqs[idx] * 0.52, t + 0.08);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.24 / (idx + 1), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.095);
+    });
+  }
+
+  /**
+   * Bright ascending pentatonic chime when potting balls (pitch climbs with consecutive streak!).
+   */
+  public playPotChime(comboStep: number): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+    const idx = Math.max(0, Math.min(scale.length - 1, comboStep - 1));
+    const rootFreq = scale[idx];
+    const fifthFreq = rootFreq * 1.498;
+
+    const now = this.ctx.currentTime;
+    const notes = [
+      { freq: rootFreq, delay: 0.02, dur: 0.30, amp: 0.13 },
+      { freq: fifthFreq, delay: 0.085, dur: 0.34, amp: 0.09 },
+    ];
+
+    for (const n of notes) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.delay);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + n.delay);
+      g.gain.linearRampToValueAtTime(n.amp, now + n.delay + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + n.delay + n.dur);
+
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now + n.delay);
+      osc.stop(now + n.delay + n.dur + 0.02);
+    }
+  }
+
+  /**
+   * Subtle low descending notification tone on fouls.
+   */
+  public playFoulTone(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const notes = [
+      { freq: 240, delay: 0, dur: 0.15 },
+      { freq: 185, delay: 0.13, dur: 0.24 },
+    ];
+
+    for (const n of notes) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, now + n.delay);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.12, now + n.delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + n.delay + n.dur);
+
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(now + n.delay);
+      osc.stop(now + n.delay + n.dur + 0.02);
+    }
+  }
+}
