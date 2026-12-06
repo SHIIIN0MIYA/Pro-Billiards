@@ -14,6 +14,7 @@ import {
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
 import { HudSnapshot, PoolGame } from './game/PoolGame';
+import { PUZZLE_CATEGORY_LABELS, PUZZLE_LEVELS, PuzzleCategory } from './game/puzzle/PuzzleLevels';
 import { AIDifficulty, GameMode } from './game/rules/EightBallRules';
 
 const container = document.getElementById('canvas-container')!;
@@ -32,6 +33,8 @@ const btnPlayAi = document.getElementById('btn-play-ai')!;
 const btnPlayLan = document.getElementById('btn-play-lan')!;
 const btnPlayPvp = document.getElementById('btn-play-pvp')!;
 const btnPlayPractice = document.getElementById('btn-play-practice')!;
+const btnPlayPuzzle = document.getElementById('btn-play-puzzle')!;
+const homePuzzleStars = document.getElementById('home-puzzle-stars')!;
 
 // HUD refs
 const p0Card = document.getElementById('p0-card')!;
@@ -64,8 +67,28 @@ const pushoutDecisionText = document.getElementById('pushout-decision-text')!;
 const btnPushoutShoot = document.getElementById('btn-pushout-shoot')!;
 const btnPushoutPass = document.getElementById('btn-pushout-pass')!;
 const btnReplayShot = document.getElementById('btn-replay-shot')!;
+const puzzleQuickActions = document.getElementById('puzzle-quick-actions')!;
+const btnPuzzleHint = document.getElementById('btn-puzzle-hint')!;
+const btnPuzzleRetry = document.getElementById('btn-puzzle-retry')!;
+const btnPuzzleSelect = document.getElementById('btn-puzzle-select')!;
+const puzzleHintCard = document.getElementById('puzzle-hint-card')!;
+const puzzleHintTitle = document.getElementById('puzzle-hint-title')!;
+const puzzleHintDesc = document.getElementById('puzzle-hint-desc')!;
+const puzzleHintTip = document.getElementById('puzzle-hint-tip')!;
+const btnClosePuzzleHint = document.getElementById('btn-close-puzzle-hint')!;
+const btnPuzzleDemo = document.getElementById('btn-puzzle-demo')!;
+const puzzleDemoBar = document.getElementById('puzzle-demo-bar')!;
+const puzzleDemoText = document.getElementById('puzzle-demo-text')!;
+const btnPuzzleDemoAgain = document.getElementById('btn-puzzle-demo-again')!;
+const btnPuzzleDemoExit = document.getElementById('btn-puzzle-demo-exit')!;
+const btnGameoverPuzzleSelect = document.getElementById('btn-gameover-puzzle-select')!;
 const btnGameoverReplay = document.getElementById('btn-gameover-replay')!;
 const btnGameoverReplayFull = document.getElementById('btn-gameover-replay-full')!;
+const puzzleModal = document.getElementById('puzzle-modal')!;
+const puzzleModalStars = document.getElementById('puzzle-modal-stars')!;
+const btnClosePuzzle = document.getElementById('btn-close-puzzle')!;
+const puzzleFilterTabs = document.getElementById('puzzle-filter-tabs')!;
+const puzzleGrid = document.getElementById('puzzle-grid')!;
 const callPocketBar = document.getElementById('call-pocket-bar')!;
 const cpLabel = document.getElementById('cp-label')!;
 const cpBtns = document.getElementById('cp-btns')!;
@@ -295,6 +318,7 @@ function updateHud(snap: HudSnapshot): void {
   homeAvatarIcon.textContent = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
   homeReplayCount.textContent = String(snap.savedReplayCount);
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
+  homePuzzleStars.textContent = `⭐ ${snap.puzzleTotalStars}/${snap.puzzleMaxStars}`;
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
   btnMute.textContent = snap.muted ? '🔇' : '🔊';
 
@@ -342,16 +366,48 @@ function updateHud(snap: HudSnapshot): void {
   p1Name.textContent = snap.playerNames[1];
 
   const isPractice = snap.mode === 'practice';
-  p1Card.parentElement?.classList.toggle('hidden', isPractice);
-  btnEmoteToggle.classList.toggle('hidden', isPractice);
+  const isPuzzle = snap.mode === 'puzzle' && snap.activePuzzle !== null;
+  const isSingleBoard = isPractice || isPuzzle;
+  p1Card.parentElement?.classList.toggle('hidden', isSingleBoard);
+  btnEmoteToggle.classList.toggle('hidden', isSingleBoard);
+  puzzleQuickActions.classList.toggle('hidden', !isPuzzle || snap.isReplaying || snap.isPuzzleDemo);
+  puzzleDemoBar.classList.toggle('hidden', !snap.isPuzzleDemo);
+  if (snap.isPuzzleDemo) {
+    puzzleHintCard.classList.add('hidden');
+    const stageText =
+      snap.puzzleDemoStage === 'aim'
+        ? '瞄准中…'
+        : snap.puzzleDemoStage === 'pull'
+          ? '蓄力击球…'
+          : snap.puzzleDemoStage === 'between'
+            ? '准备下一杆…'
+            : snap.puzzleDemoStage === 'rolling'
+              ? '演示中…'
+              : '整关演示完成！';
+    puzzleDemoText.textContent = snap.puzzleDemoSummary
+      ? `${stageText} ${snap.puzzleDemoSummary}`
+      : stageText;
+    (btnPuzzleDemoAgain as HTMLButtonElement).disabled = snap.puzzleDemoStage !== 'done';
+    btnPuzzleDemoAgain.style.opacity = snap.puzzleDemoStage === 'done' ? '1' : '0.45';
+  }
+  if (!isPuzzle || snap.isReplaying) {
+    puzzleHintCard.classList.add('hidden');
+  } else if (snap.activePuzzle) {
+    puzzleHintTitle.textContent = `💡 第 ${snap.activePuzzle.id} 关 · ${snap.activePuzzle.title}`;
+    puzzleHintDesc.textContent = snap.activePuzzle.description;
+    puzzleHintTip.textContent = `🎯 技巧提示：${snap.activePuzzle.hint}`;
+  }
   p0Card.classList.toggle('active', snap.currentPlayer === 0 && snap.phase !== 'game-over');
   p1Card.classList.toggle('active', snap.currentPlayer === 1 && snap.phase !== 'game-over');
 
-  const isNineBall = snap.ruleVariant === '9ball';
+  const isNineBall = snap.ruleVariant === '9ball' && !isPuzzle;
   const formatGroup = (g: 'solid' | 'stripe' | null) =>
     g === 'solid' ? '全色 1-7' : g === 'stripe' ? '花色 9-15' : '开放球局';
 
-  if (isNineBall) {
+  if (isPuzzle && snap.activePuzzle) {
+    const remShots = Math.max(0, snap.activePuzzle.maxShots - snap.puzzleShotsTaken);
+    p0Group.textContent = `剩余 ${remShots}/${snap.activePuzzle.maxShots} 杆`;
+  } else if (isNineBall) {
     const lowLabel = snap.lowestBallId ? `先碰 ${snap.lowestBallId} 号` : '清台';
     p0Group.textContent = isPractice ? '9球特训' : snap.currentPlayer === 0 ? lowLabel : '等待出杆';
     p1Group.textContent = snap.currentPlayer === 1 ? lowLabel : '等待出杆';
@@ -360,10 +416,48 @@ function updateHud(snap: HudSnapshot): void {
     p1Group.textContent = formatGroup(snap.playerGroups[1]);
   }
 
-  p0Streak.textContent = snap.streaks[0] >= 2 ? `🔥 x${snap.streaks[0]}` : '';
+  p0Streak.textContent = isPuzzle && snap.activePuzzle ? `★标准 ${snap.activePuzzle.parShots}杆` : snap.streaks[0] >= 2 ? `🔥 x${snap.streaks[0]}` : '';
   p1Streak.textContent = snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
 
-  if (isNineBall) {
+  if (isPuzzle && snap.activePuzzle) {
+    nineballStrip.classList.add('hidden');
+    const remSet = new Set(snap.puzzleRemainingTargetIds);
+    const nextRequiredId = snap.activePuzzle.strictOrder
+      ? snap.activePuzzle.targetIds.find((id) => remSet.has(id)) ?? null
+      : null;
+    const sep = snap.activePuzzle.strictOrder
+      ? '<span style="font-size:10px;color:#94a3b8;margin:0 1px">➔</span>'
+      : '';
+    const targetsHtml = snap.activePuzzle.targetIds
+      .map((id) => {
+        const spec = BALL_SPECS[id];
+        const alive = remSet.has(id);
+        const isNine = id === 9;
+        const isNext = alive && id === nextRequiredId;
+        const cls = `${isNine ? 'is-nine' : ''} ${alive ? '' : 'is-potted'} ${isNext ? 'is-target' : ''}`;
+        const bg = isNine ? '' : `background:${spec?.color || '#141518'}`;
+        return `<span class="nineball-dot ${cls}" style="${bg}" title="目标 ${id} 号球">${id}</span>`;
+      })
+      .join(sep);
+    const ruleTags: string[] = [];
+    if (snap.activePuzzle.obstacleIds && snap.activePuzzle.obstacleIds.length > 0) {
+      const verb = snap.activePuzzle.forbidObstacleContact ? '禁碰' : '禁进';
+      ruleTags.push(`<span style="font-size:11px;color:#fca5a5">🚫 ${verb}:${snap.activePuzzle.obstacleIds.join('/')}号</span>`);
+    }
+    if (snap.activePuzzle.requireBankShot) {
+      ruleTags.push('<span style="font-size:11px;color:#fde047">🔁 须一库翻袋</span>');
+    }
+    if (snap.activePuzzle.requireCueRailFirst) {
+      ruleTags.push('<span style="font-size:11px;color:#7dd3fc">🧱 须先吃库</span>');
+    }
+    if (snap.activePuzzle.requireComboFirstBallId !== undefined) {
+      ruleTags.push(`<span style="font-size:11px;color:#fde047">⚡ 须${snap.activePuzzle.requireComboFirstBallId}传${snap.activePuzzle.targetIds[0]}</span>`);
+    }
+    const labelPrefix = snap.activePuzzle.strictOrder ? '按序' : '目标';
+    p0Balls.innerHTML = `<span style="font-size:11px;color:#cbd5e1;margin-right:4px">${labelPrefix}</span>${targetsHtml}${
+      ruleTags.length > 0 ? `<span style="margin-left:6px;display:inline-flex;gap:5px">${ruleTags.join('')}</span>` : ''
+    }`;
+  } else if (isNineBall) {
     const renderNinePlayerInfo = (el: HTMLElement, playerIdx: 0 | 1) => {
       const f = snap.consecutiveFouls[playerIdx];
       const foulHtml =
@@ -409,6 +503,8 @@ function updateHud(snap: HudSnapshot): void {
   const rulePrefix = isNineBall ? '美式 9 球' : '美式 8 球';
   if (snap.isReplaying && snap.replayTitle) {
     modeLabel.textContent = `🎬 ${snap.replayTitle}`;
+  } else if (isPuzzle && snap.activePuzzle) {
+    modeLabel.textContent = `🧩 第 ${snap.activePuzzle.id} 关 · ${snap.activePuzzle.title}`;
   } else {
     modeLabel.textContent =
       snap.mode === 'ai'
@@ -420,7 +516,7 @@ function updateHud(snap: HudSnapshot): void {
             : `${rulePrefix} · 自由练习`;
   }
 
-  if (snap.matchFormat > 1 && !isPractice && !snap.isReplaying) {
+  if (snap.matchFormat > 1 && !isSingleBoard && !snap.isReplaying) {
     seriesScoreBadge.textContent = `Bo${snap.matchFormat} · 第 ${snap.rackNumber} 局 · ${snap.matchScores[0]} : ${snap.matchScores[1]}`;
     seriesScoreBadge.classList.remove('hidden');
   } else {
@@ -429,6 +525,15 @@ function updateHud(snap: HudSnapshot): void {
 
   if (snap.isReplaying) {
     turnStatus.textContent = snap.replayPaused ? '回放已暂停 · 可拖动进度条或走动观察' : '全局回放中 · 可切俯视 / 走动观察';
+  } else if (isPuzzle && snap.activePuzzle) {
+    const rem = Math.max(0, snap.activePuzzle.maxShots - snap.puzzleShotsTaken);
+    if (snap.phase === 'shooting') {
+      turnStatus.textContent = '球体滚动中…';
+    } else if (snap.phase === 'game-over') {
+      turnStatus.textContent = snap.puzzleResult === 'won' ? '🏆 闯关成功！' : '❌ 挑战失败';
+    } else {
+      turnStatus.textContent = `剩余 ${rem} 杆 · 剩余目标球 ${snap.puzzleRemainingTargetIds.length} 颗`;
+    }
   } else if (snap.phase === 'game-over') {
     turnStatus.textContent = '比赛结束';
   } else if (snap.phase === 'push-out-decision') {
@@ -462,7 +567,11 @@ function updateHud(snap: HudSnapshot): void {
 
   // Hide shooting controls while spectating, replaying, Push Out deciding, OR walking around in first-person free-roam
   const hideShootUi =
-    snap.isSpectator || isFreeRoam || snap.isReplaying || snap.phase === 'push-out-decision';
+    snap.isSpectator ||
+    isFreeRoam ||
+    snap.isReplaying ||
+    snap.isPuzzleDemo ||
+    snap.phase === 'push-out-decision';
   hudRight.classList.toggle('hidden', hideShootUi);
   hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
   fineAimWidget.classList.toggle('hidden', hideShootUi);
@@ -627,9 +736,24 @@ function updateHud(snap: HudSnapshot): void {
     slowmoBadge.classList.add('hidden');
   }
 
-  // Victory / Rack-Finished modal (hidden temporarily while watching Instant Replay!)
-  if (snap.phase === 'game-over' && snap.winner !== null && !snap.isReplaying) {
+  // Victory / Rack-Finished / Puzzle-Finished modal (hidden temporarily while watching Instant Replay!)
+  if (snap.phase === 'game-over' && isPuzzle && snap.activePuzzle && !snap.isReplaying) {
     gameoverModal.classList.remove('hidden');
+    btnGameoverPuzzleSelect.classList.remove('hidden');
+    if (snap.puzzleResult === 'won') {
+      const starsStr = '⭐'.repeat(snap.puzzleStarsEarned);
+      winnerTitle.textContent = `🎉 第 ${snap.activePuzzle.id} 关通关！${starsStr}`;
+      winnerReason.textContent = snap.winReason || '精彩绝伦的清台！';
+      const hasNext = snap.activePuzzle.id < PUZZLE_LEVELS.length;
+      btnPlayAgain.textContent = hasNext ? `下一关（第 ${snap.activePuzzle.id + 1} 关）➔` : '↺ 再玩本关';
+    } else {
+      winnerTitle.textContent = `💥 第 ${snap.activePuzzle.id} 关挑战失败`;
+      winnerReason.textContent = snap.winReason || '差一点就成了，换个杆法再试一次！';
+      btnPlayAgain.textContent = '↺ 重试本关';
+    }
+  } else if (snap.phase === 'game-over' && snap.winner !== null && !snap.isReplaying) {
+    gameoverModal.classList.remove('hidden');
+    btnGameoverPuzzleSelect.classList.add('hidden');
     const isSeriesOngoing = snap.matchFormat > 1 && snap.matchWinner === null && snap.mode !== 'practice';
     if (isSeriesOngoing) {
       winnerTitle.textContent = `${snap.playerNames[snap.winner]} 拿下第 ${snap.rackNumber} 局！`;
@@ -646,6 +770,7 @@ function updateHud(snap: HudSnapshot): void {
     }
   } else {
     gameoverModal.classList.add('hidden');
+    btnGameoverPuzzleSelect.classList.add('hidden');
   }
 }
 
@@ -1539,7 +1664,9 @@ btnCloseSettings.addEventListener('click', () => settingsModal.classList.add('hi
 btnApplyClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
 btnRestartMatch.addEventListener('click', () => {
   settingsModal.classList.add('hidden');
-  if (game.rules.mode === 'lan') {
+  if (game.rules.mode === 'puzzle') {
+    game.retryPuzzleLevel();
+  } else if (game.rules.mode === 'lan') {
     game.requestLanRematch();
   } else {
     game.startNewMatch(game.rules.mode, game.ai.difficulty);
@@ -1552,6 +1679,14 @@ btnBackHome.addEventListener('click', () => {
 
 btnPlayAgain.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
+  if (game.rules.mode === 'puzzle' && game.activePuzzle) {
+    if (game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
+      game.nextPuzzleLevel();
+    } else {
+      game.retryPuzzleLevel();
+    }
+    return;
+  }
   const isSeriesOngoing =
     game.matchFormat > 1 && game.matchWinner === null && game.rules.mode !== 'practice';
   if (isSeriesOngoing) {
@@ -1836,6 +1971,111 @@ bindRuleSelector('lan-rule-selector', { isLanLobby: true });
 btnDeclarePushout.addEventListener('click', () => game.declarePushOut());
 btnPushoutShoot.addEventListener('click', () => game.resolvePushOutDecision('shoot'));
 btnPushoutPass.addEventListener('click', () => game.resolvePushOutDecision('pass'));
+
+// v1.4.0 15-Level Puzzle Mode Selector & HUD Controls
+let activePuzzleCategory: PuzzleCategory | 'all' = 'all';
+
+function renderPuzzleModal(): void {
+  const prog = game.getPuzzleProgress();
+  let totalStars = 0;
+  for (const lvl of PUZZLE_LEVELS) {
+    totalStars += prog[lvl.id]?.stars ?? 0;
+  }
+  puzzleModalStars.textContent = `⭐ ${totalStars} / ${PUZZLE_LEVELS.length * 3}`;
+  homePuzzleStars.textContent = `⭐ ${totalStars}/${PUZZLE_LEVELS.length * 3}`;
+
+  puzzleFilterTabs.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cat === activePuzzleCategory);
+  });
+
+  const filtered =
+    activePuzzleCategory === 'all'
+      ? PUZZLE_LEVELS
+      : PUZZLE_LEVELS.filter((l) => l.category === activePuzzleCategory);
+
+  puzzleGrid.innerHTML = filtered
+    .map((lvl) => {
+      const entry = prog[lvl.id];
+      const stars = entry?.stars ?? 0;
+      const starStr = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '☆☆☆';
+      const catLabel = PUZZLE_CATEGORY_LABELS[lvl.category] || lvl.chapter;
+      return `
+        <button type="button" class="puzzle-card ${stars > 0 ? 'cleared' : ''}" data-level="${lvl.id}">
+          <div class="puzzle-card-top">
+            <span class="puzzle-card-num">第 ${lvl.id} 关 · ${escapeHtml(catLabel)}</span>
+            <span class="puzzle-card-stars">${starStr}</span>
+          </div>
+          <div class="puzzle-card-title">${escapeHtml(lvl.title)}</div>
+          <div class="puzzle-card-meta">限 ${lvl.maxShots} 杆（${lvl.parShots} 杆满星）${entry ? ` · 最佳 ${entry.bestShots} 杆` : ''}</div>
+          <div class="puzzle-card-desc">${escapeHtml(lvl.description)}</div>
+        </button>`;
+    })
+    .join('');
+}
+
+function openPuzzleModal(): void {
+  renderPuzzleModal();
+  puzzleModal.classList.remove('hidden');
+}
+
+btnPlayPuzzle.addEventListener('click', () => {
+  game.sound.unlock();
+  openPuzzleModal();
+});
+btnClosePuzzle.addEventListener('click', () => puzzleModal.classList.add('hidden'));
+btnPuzzleSelect.addEventListener('click', () => openPuzzleModal());
+btnGameoverPuzzleSelect.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  openPuzzleModal();
+});
+btnPuzzleRetry.addEventListener('click', () => {
+  puzzleHintCard.classList.add('hidden');
+  game.retryPuzzleLevel();
+});
+btnPuzzleHint.addEventListener('click', () => {
+  puzzleHintCard.classList.toggle('hidden');
+});
+btnClosePuzzleHint.addEventListener('click', () => {
+  puzzleHintCard.classList.add('hidden');
+});
+btnPuzzleDemo.addEventListener('click', () => {
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.startPuzzleDemo();
+});
+btnPuzzleDemoAgain.addEventListener('click', () => {
+  game.startPuzzleDemo();
+});
+btnPuzzleDemoExit.addEventListener('click', () => {
+  game.exitPuzzleDemo();
+});
+
+puzzleFilterTabs.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn?.dataset.cat) return;
+  activePuzzleCategory = btn.dataset.cat as PuzzleCategory | 'all';
+  renderPuzzleModal();
+});
+
+puzzleGrid.addEventListener('click', (e) => {
+  const card = (e.target as HTMLElement).closest('button[data-level]') as HTMLButtonElement | null;
+  if (!card?.dataset.level) return;
+  const lvlId = Number(card.dataset.level);
+  puzzleModal.classList.add('hidden');
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.startPuzzleLevel(lvlId);
+});
+
+// Dev / QA rapid 1-2 ball table test helper (no UI clutter; accelerates automated verification!)
+(window as unknown as Record<string, unknown>).__pbTest = {
+  loadLayout: (
+    balls: Array<{ id: number; x: number; z: number }>,
+    opts?: { isBreakShot?: boolean; aimAngle?: number; spinX?: number; spinY?: number; elevationDeg?: number }
+  ) => game.loadCustomTestLayout(balls, opts),
+  startPuzzle: (levelId: number) => game.startPuzzleLevel(levelId),
+  getSnapshot: () => game.getHudSnapshot(),
+};
 
 // v1.1.0 Format & Dynamic 3D Avatar Emoji/Halo Selectors
 const bindFormatSelector = (elId: string, isLanLobby = false) => {

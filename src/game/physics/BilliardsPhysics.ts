@@ -47,10 +47,12 @@ export interface PhysicsEvents {
 
 export interface ShotTelemetry {
   firstContactBallId: number | null;
+  contactedBallIds: Set<number>;
   pocketedBallIds: number[];
   pocketedPockets: Map<number, number>; // ballId -> pocketId (for Call Pocket rules)
   cushionHitBallIds: Set<number>;
   postContactCushionHit: boolean;
+  cueHitCushionBeforeContact: boolean;
 }
 
 export interface AimPrediction {
@@ -95,10 +97,12 @@ export class BilliardsPhysics {
   private createEmptyTelemetry(): ShotTelemetry {
     return {
       firstContactBallId: null,
+      contactedBallIds: new Set<number>(),
       pocketedBallIds: [],
       pocketedPockets: new Map<number, number>(),
       cushionHitBallIds: new Set<number>(),
       postContactCushionHit: false,
+      cueHitCushionBeforeContact: false,
     };
   }
 
@@ -283,6 +287,42 @@ export class BilliardsPhysics {
 
     // Sort by ball id for easy lookup (balls[id] === ball with id)
     this.balls.sort((a, b) => a.id - b.id);
+    this.resetTelemetry();
+  }
+
+  /**
+   * Places a custom subset of balls at exact coordinates (powers Puzzle Mode & rapid QA test tables!).
+   * Unspecified ball IDs stay hidden off-table with pocketIndex = -1 so they never enter the return tray.
+   */
+  public setupCustomLayout(placed: Array<{ id: number; x: number; z: number }>): void {
+    this.balls = [];
+    const byId = new Map<number, { x: number; z: number }>();
+    for (const item of placed) {
+      byId.set(item.id, { x: item.x, z: item.z });
+    }
+    const R = TABLE.BALL_RADIUS;
+    const maxX = TABLE.HALF_LENGTH - R - 0.006;
+    const maxZ = TABLE.HALF_WIDTH - R - 0.006;
+
+    for (let id = 0; id <= 15; id++) {
+      const pos = byId.get(id);
+      if (pos) {
+        const cx = Math.max(-maxX, Math.min(maxX, pos.x));
+        const cz = Math.max(-maxZ, Math.min(maxZ, pos.z));
+        const b = this.createBall(id, cx, cz);
+        if (id !== 0) {
+          b.quaternion.setFromEuler(new THREE.Euler(0.25, id * 0.7, -0.18));
+        }
+        this.balls.push(b);
+      } else {
+        const off = this.createBall(id, 0, 0);
+        off.y = -2;
+        off.pocketed = true;
+        off.pocketing = false;
+        off.pocketIndex = -1;
+        this.balls.push(off);
+      }
+    }
     this.resetTelemetry();
   }
 
@@ -517,6 +557,11 @@ export class BilliardsPhysics {
    * @param spinY Normalized vertical tip offset [-1..1] (+ = topspin / 高杆, - = backspin / 低杆)
    * @param elevationDeg Cue elevation in degrees (5° level .. 65° steep masse / jump / 扎杆跳球)
    */
+  // True fixed-timestep accumulator (480Hz = 60fps × 8 substeps) guarantees 100% frame-rate-independent
+  // deterministic trajectories across 15fps, 60fps, 120fps, LAN sync, Replays, and Puzzle Demos!
+  private readonly fixedSubDt = 1 / 480;
+  private stepAccumulator = 0;
+
   public strikeCueBall(
     dirX: number,
     dirZ: number,
@@ -528,6 +573,7 @@ export class BilliardsPhysics {
     const cue = this.balls[0];
     if (cue.pocketed || cue.pocketing) return;
 
+    this.stepAccumulator = 0;
     this.resetTelemetry();
     const init = this.computeStrikeInitialState(dirX, dirZ, power01, spinX, spinY, elevationDeg);
     cue.vx = init.vx;
@@ -539,12 +585,15 @@ export class BilliardsPhysics {
   }
 
   public step(frameDt: number): void {
-    const dtClamped = Math.min(frameDt, 0.04);
-    const subDt = dtClamped / PHYSICS.SUBSTEPS;
-
-    for (let s = 0; s < PHYSICS.SUBSTEPS; s++) {
-      this.substep(subDt);
+    const dtClamped = Math.min(Math.max(0, frameDt), 0.05);
+    this.stepAccumulator += dtClamped;
+    let steps = 0;
+    while (this.stepAccumulator >= this.fixedSubDt - 1e-9 && steps < 28) {
+      this.substep(this.fixedSubDt);
+      this.stepAccumulator -= this.fixedSubDt;
+      steps++;
     }
+    if (this.stepAccumulator < 0) this.stepAccumulator = 0;
   }
 
   private substep(dt: number): void {
@@ -779,7 +828,9 @@ export class BilliardsPhysics {
 
         if (vn >= 0) continue; // Separating already
 
-        // Track first contact for 8-ball rules
+        // Track all ball contacts & first contact for rules / puzzle obstacle checks
+        this.telemetry.contactedBallIds.add(a.id);
+        this.telemetry.contactedBallIds.add(b.id);
         if (a.id === 0 && !this.hasHadFirstContact) {
           this.hasHadFirstContact = true;
           this.telemetry.firstContactBallId = b.id;
@@ -905,6 +956,9 @@ export class BilliardsPhysics {
         // Record rail contact telemetry
         if (!seg.isJaw && impactSpeed > 0.08) {
           this.telemetry.cushionHitBallIds.add(b.id);
+          if (b.id === 0 && !this.hasHadFirstContact) {
+            this.telemetry.cueHitCushionBeforeContact = true;
+          }
           if (this.hasHadFirstContact) {
             this.telemetry.postContactCushionHit = true;
           }

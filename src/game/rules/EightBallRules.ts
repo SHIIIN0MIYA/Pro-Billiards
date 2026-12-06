@@ -1,7 +1,7 @@
 import { BALL_SPECS, CallPocketMode, POCKET_NAMES, RuleVariant } from '../constants';
 import { BallState, ShotTelemetry } from '../physics/BilliardsPhysics';
 
-export type GameMode = 'ai' | 'pvp' | 'practice' | 'lan';
+export type GameMode = 'ai' | 'pvp' | 'practice' | 'lan' | 'puzzle';
 export type PlayerGroup = 'solid' | 'stripe' | null;
 export type AIDifficulty = 'easy' | 'normal' | 'pro';
 

@@ -17,6 +17,16 @@ import { hapticImpact, initMobileNativeUI } from './native/MobileBridge';
 import { LanClient, LanMessage, LanSeatRole, SyncedBallData } from './net/LanClient';
 import { BallState, BilliardsPhysics } from './physics/BilliardsPhysics';
 import {
+  getTotalPuzzleStars,
+  loadPuzzleProgress,
+  PUZZLE_LEVELS,
+  PuzzleDemoShot,
+  PuzzleLevel,
+  PuzzleProgressMap,
+  savePuzzleResult,
+  solveLivePuzzleDemoShot,
+} from './puzzle/PuzzleLevels';
+import {
   applyBakedTimelineToBalls,
   BakedPotEvent,
   BakedReplayTimeline,
@@ -29,6 +39,7 @@ import {
   MatchReplayRecord,
   parseImportedReplayJson,
   RecordedShot,
+  ReplayBallSnapshot,
   SampledReplayState,
   saveReplayRecord,
 } from './replay/ReplayManager';
@@ -109,6 +120,17 @@ export interface HudSnapshot {
   slowMoLabel: string | null;
   winner: number | null;
   winReason: string | null;
+  // Puzzle Mode (v1.4.0)
+  activePuzzle: PuzzleLevel | null;
+  puzzleShotsTaken: number;
+  puzzleRemainingTargetIds: number[];
+  puzzleResult: 'playing' | 'won' | 'failed';
+  puzzleStarsEarned: number;
+  puzzleTotalStars: number;
+  puzzleMaxStars: number;
+  isPuzzleDemo: boolean;
+  puzzleDemoStage: 'idle' | 'aim' | 'pull' | 'rolling' | 'between' | 'done';
+  puzzleDemoSummary: string | null;
 }
 
 export interface GameCallbacks {
@@ -152,6 +174,31 @@ export class PoolGame {
   public calledPocket: number | null = null;
   public ruleVariant: RuleVariant = '8ball';
   private lowestBallBeforeShot: number | null = null;
+  public activePuzzle: PuzzleLevel | null = null;
+  public puzzleShotsTaken = 0;
+  private puzzleExpectedOrderIndex = 0;
+  public puzzleResult: 'playing' | 'won' | 'failed' = 'playing';
+  public puzzleStarsEarned = 0;
+  public isPuzzleDemo = false;
+  public puzzleDemoStage: 'idle' | 'aim' | 'pull' | 'rolling' | 'between' | 'done' = 'idle';
+  private puzzleDemoShot: PuzzleDemoShot | null = null;
+  private puzzleDemoQueue: PuzzleDemoShot[] = [];
+  private puzzleDemoIndex = 0;
+  private puzzleDemoPotsCount = 0;
+  private puzzleDemoTimer = 0;
+  private puzzleDemoStartAngle = 0;
+  private puzzleDemoStartElev = 5;
+  private puzzleDemoStartSpinX = 0;
+  private puzzleDemoStartSpinY = 0;
+  private puzzleDemoSnapshot: {
+    balls: ReplayBallSnapshot[];
+    returnTransits: ReturnType<PoolScene['snapshotReturnTransits']>;
+    shotsTaken: number;
+    aimAngle: number;
+    spinX: number;
+    spinY: number;
+    elevationDeg: number;
+  } | null = null;
 
   // Full-Match Deterministic Replay & Timeline Player state (auto-saves last 10 racks!)
   public isReplaying = false;
@@ -267,10 +314,15 @@ export class PoolGame {
         this.sound.playPocketDrop(ballId === 0);
         hapticImpact('medium');
         if (ballId !== 0) {
-          this.potCountThisShot++;
-          const baseStreak = this.rules.streaks[this.rules.currentPlayer] || 0;
-          const totalCombo = baseStreak + this.potCountThisShot;
-          this.sound.playPotChime(totalCombo);
+          if (this.isPuzzleDemo) {
+            this.puzzleDemoPotsCount++;
+            this.sound.playPotChime(this.puzzleDemoPotsCount);
+          } else {
+            this.potCountThisShot++;
+            const baseStreak = this.rules.streaks[this.rules.currentPlayer] || 0;
+            const totalCombo = baseStreak + this.potCountThisShot;
+            this.sound.playPotChime(totalCombo);
+          }
         }
 
         // Only trigger slow-motion close-up for 8-ball (in 8-ball) / 9-ball (in 9-ball) or cue ball during live play!
@@ -478,6 +530,7 @@ export class PoolGame {
       this.inMenu ||
       this.isReplaying ||
       this.rules.mode === 'practice' ||
+      this.rules.mode === 'puzzle' ||
       this.rules.isBreakShot ||
       this.rules.pushOutActive
     ) {
@@ -817,6 +870,14 @@ export class PoolGame {
     this.replayTimeline = null;
     this.replaySample = null;
     this.savedLiveState = null;
+    this.activePuzzle = null;
+    this.puzzleShotsTaken = 0;
+    this.puzzleResult = 'playing';
+    this.puzzleStarsEarned = 0;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.puzzleDemoShot = null;
+    this.puzzleDemoSnapshot = null;
     this.resetRackRecording();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
@@ -874,6 +935,14 @@ export class PoolGame {
     this.replayTimeline = null;
     this.replaySample = null;
     this.savedLiveState = null;
+    this.activePuzzle = null;
+    this.puzzleShotsTaken = 0;
+    this.puzzleResult = 'playing';
+    this.puzzleStarsEarned = 0;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.puzzleDemoShot = null;
+    this.puzzleDemoSnapshot = null;
     this.resetRackRecording();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
@@ -882,6 +951,10 @@ export class PoolGame {
     this.playerAvatars = [this.avatarEmoji, mode === 'ai' ? 'robot' : 'cool'];
     this.playerHalos = [this.avatarHalo, this.avatarHalo === 'emerald' ? 'cyan' : 'emerald'];
     this.remotePlayerFreePoses.clear();
+    this.activePuzzle = null;
+    this.puzzleShotsTaken = 0;
+    this.puzzleResult = 'playing';
+    this.puzzleStarsEarned = 0;
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
     this.physics.setupRack(this.ruleVariant);
@@ -924,6 +997,336 @@ export class PoolGame {
           ? `${ruleLabel} · 双人同屏${fmtLabel} · ${this.playerNickname} 开球！`
           : `${ruleLabel} · 自由练习模式`;
     this.callbacks.onToast(modeTitle, 'info');
+    this.emitHud();
+  }
+
+  // ==================== PUZZLE MODE (15-LEVEL CHALLENGE) ====================
+
+  public getPuzzleProgress(): PuzzleProgressMap {
+    return loadPuzzleProgress();
+  }
+
+  public startPuzzleLevel(levelId: number): void {
+    const level = PUZZLE_LEVELS.find((l) => l.id === levelId) ?? PUZZLE_LEVELS[0];
+    if (!level) return;
+    if (this.isReplaying) this.exitInstantReplay();
+    if (this.lanClient) {
+      this.lanClient.disconnect().catch(() => {});
+      this.lanClient = null;
+    }
+
+    this.inMenu = false;
+    this.lanSeat = 'player0';
+    this.localPlayerIndex = 0;
+    this.spectatorViewMode = 'follow';
+    this.joyForward = this.joyRight = this.joyVertical = 0;
+    this.lanWaitingForSync = false;
+    this.pendingRemoteSync = null;
+    this.peerGraceTimer = 0;
+    this.peerDisconnectedClientId = null;
+    this.reconnectNotice = null;
+    this.matchScores = [0, 0];
+    this.rackNumber = level.id;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.calledPocket = null;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.savedLiveState = null;
+    this.resetRackRecording();
+
+    this.activePuzzle = level;
+    this.puzzleShotsTaken = 0;
+    this.puzzleExpectedOrderIndex = 0;
+    this.puzzleResult = 'playing';
+    this.puzzleStarsEarned = 0;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.puzzleDemoShot = null;
+    this.puzzleDemoSnapshot = null;
+    this.playerAvatars = [this.avatarEmoji, 'robot'];
+    this.playerHalos = [this.avatarHalo, 'cyan'];
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
+    this.remotePlayerFreePoses.clear();
+    this.scene.cameraMode = 'orbit3d';
+    this.scene.clearAllSpectatorAvatars();
+
+    this.physics.setupCustomLayout(level.balls);
+    this.rules.reset('puzzle', [this.playerNickname, null], '8ball');
+    this.rules.isBreakShot = false;
+    this.phase = 'aiming';
+    this.spinX = 0;
+    this.spinY = 0;
+    this.elevationDeg = 5;
+    this.power = 0;
+    this.lastShotPower = null;
+    this.potCountThisShot = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.slowMoLabel = null;
+    this.slowMoTriggeredThisShot = false;
+    this.behindHeadString = false;
+    this.placementValid = true;
+    this.winReason = null;
+    this.aiPendingDecision = null;
+    this.scene.resetBallReturnTray();
+    this.scene.camElevation = 0.44;
+    this.scene.camDistance = 1.42;
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    // Point aim cleanly at the first target ball!
+    const cue = this.physics.getCueBall();
+    const firstTarget = this.physics.balls[level.targetIds[0]];
+    if (firstTarget && !firstTarget.pocketed) {
+      this.scene.aimAngle = Math.atan2(firstTarget.z - cue.z, firstTarget.x - cue.x);
+    } else {
+      this.scene.aimAngle = 0;
+    }
+
+    this.callbacks.onToast(`🧩 第 ${level.id} 关 · ${level.title}（限 ${level.maxShots} 杆）`, 'info');
+    this.emitHud();
+  }
+
+  public retryPuzzleLevel(): void {
+    if (!this.activePuzzle) return;
+    this.startPuzzleLevel(this.activePuzzle.id);
+  }
+
+  public nextPuzzleLevel(): void {
+    if (!this.activePuzzle) return;
+    const nextId = Math.min(PUZZLE_LEVELS.length, this.activePuzzle.id + 1);
+    this.startPuzzleLevel(nextId);
+  }
+
+  private formatDemoParamsText(shot: PuzzleDemoShot): string {
+    const parts: string[] = [];
+    if (shot.elevationDeg > 10) parts.push(`抬角 ${shot.elevationDeg}°`);
+    if (Math.abs(shot.spinX) > 0.08) {
+      parts.push(`${shot.spinX < 0 ? '左塞' : '右塞'} ${Math.round(Math.abs(shot.spinX) * 100)}%`);
+    }
+    if (Math.abs(shot.spinY) > 0.08) {
+      parts.push(`${shot.spinY > 0 ? '高杆' : '低杆'} ${Math.round(Math.abs(shot.spinY) * 100)}%`);
+    }
+    if (parts.length === 0) parts.push('中心击球');
+    parts.push(`力度 ${Math.round(shot.power * 100)}%`);
+    return parts.join(' · ');
+  }
+
+  /**
+   * Launches an animated live Computer Demo Shot right on the 3D table!
+   * Smoothly sets cue elevation, spin offset, aim angle, and pull-back power so the player
+   * sees the exact solution technique (Jump / Masse / Bank / Combo), without spending their own shots!
+   */
+  public startPuzzleDemo(): void {
+    if (
+      this.inMenu ||
+      this.isReplaying ||
+      this.rules.mode !== 'puzzle' ||
+      !this.activePuzzle ||
+      this.phase === 'shooting'
+    ) {
+      return;
+    }
+
+    if (!this.isPuzzleDemo) {
+      this.puzzleDemoSnapshot = {
+        balls: captureBallsSnapshot(this.physics.balls),
+        returnTransits: this.scene.snapshotReturnTransits(),
+        shotsTaken: this.puzzleShotsTaken,
+        aimAngle: this.scene.aimAngle,
+        spinX: this.spinX,
+        spinY: this.spinY,
+        elevationDeg: this.elevationDeg,
+      };
+    }
+
+    // Always reset the demo table cleanly to the level's INITIAL starting layout so the
+    // 100%-verified full-clear master sequence plays accurately even if player already took 1+ shots!
+    // (Player's current pre-demo state is safely preserved in `puzzleDemoSnapshot` and restored on exit!)
+    this.scene.resetBallReturnTray();
+    this.physics.setupCustomLayout(this.activePuzzle.balls);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    const cue = this.physics.getCueBall();
+    const firstTarget = this.physics.balls[this.activePuzzle.targetIds[0]];
+    if (firstTarget && !firstTarget.pocketed) {
+      this.scene.aimAngle = Math.atan2(firstTarget.z - cue.z, firstTarget.x - cue.x);
+    }
+    this.spinX = 0;
+    this.spinY = 0;
+    this.elevationDeg = 5;
+
+    this.puzzleDemoQueue = [...(this.activePuzzle.demoShots ?? [this.activePuzzle.demoShot])];
+    this.puzzleDemoIndex = 0;
+    this.puzzleDemoPotsCount = 0;
+    this.potCountThisShot = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.slowMoLabel = null;
+    this.slowMoTriggeredThisShot = false;
+    this.isPuzzleDemo = true;
+    this.scene.cameraMode = 'orbit3d';
+    this.beginPuzzleDemoStep(this.puzzleDemoQueue[0]);
+  }
+
+  private beginPuzzleDemoStep(shot: PuzzleDemoShot): void {
+    this.puzzleDemoShot = shot;
+    this.puzzleDemoStage = 'aim';
+    this.puzzleDemoTimer = 0.85;
+    this.puzzleDemoStartAngle = this.scene.aimAngle;
+    this.puzzleDemoStartElev = this.elevationDeg;
+    this.puzzleDemoStartSpinX = this.spinX;
+    this.puzzleDemoStartSpinY = this.spinY;
+    this.phase = 'ai-thinking';
+    this.power = 0;
+    this.scene.setCuePullBack(0);
+    const stepPrefix =
+      this.puzzleDemoQueue.length > 1
+        ? `第 ${this.puzzleDemoIndex + 1}/${this.puzzleDemoQueue.length} 杆：`
+        : '';
+    this.callbacks.onToast(
+      `🤖 电脑演示${stepPrefix}${shot.label || '标准解法'}（${this.formatDemoParamsText(shot)}）`,
+      'info'
+    );
+    this.emitHud();
+  }
+
+  public exitPuzzleDemo(): void {
+    if (!this.isPuzzleDemo) return;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.puzzleDemoShot = null;
+    this.puzzleDemoQueue = [];
+    this.puzzleDemoIndex = 0;
+    this.puzzleDemoPotsCount = 0;
+    this.potCountThisShot = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.slowMoLabel = null;
+    this.slowMoTriggeredThisShot = false;
+    this.power = 0;
+    this.scene.setCuePullBack(0);
+    if (this.puzzleDemoSnapshot) {
+      for (const sb of this.puzzleDemoSnapshot.balls) {
+        const b = this.physics.balls[sb.id];
+        if (!b) continue;
+        b.x = sb.x;
+        b.y = sb.y;
+        b.z = sb.z;
+        b.vx = b.vy = b.vz = 0;
+        b.wx = b.wy = b.wz = 0;
+        b.quaternion.set(sb.qx, sb.qy, sb.qz, sb.qw);
+        b.pocketed = sb.pocketed;
+        b.pocketing = false;
+        b.pocketIndex = sb.pocketIndex;
+        b.pocketTime = 0;
+      }
+      this.scene.restoreReturnTransits(this.puzzleDemoSnapshot.returnTransits);
+      this.puzzleShotsTaken = this.puzzleDemoSnapshot.shotsTaken;
+      this.scene.aimAngle = this.puzzleDemoSnapshot.aimAngle;
+      this.spinX = this.puzzleDemoSnapshot.spinX;
+      this.spinY = this.puzzleDemoSnapshot.spinY;
+      this.elevationDeg = this.puzzleDemoSnapshot.elevationDeg;
+      this.puzzleDemoSnapshot = null;
+      this.scene.syncBalls(this.physics.balls, 0);
+    }
+    this.phase = 'aiming';
+    this.callbacks.onToast('🎯 台面已还原，现在轮到你亲自挑战！', 'info');
+    this.emitHud();
+  }
+
+  private updatePuzzleDemo(dt: number): void {
+    if (!this.isPuzzleDemo) return;
+
+    if (this.puzzleDemoStage === 'between') {
+      this.puzzleDemoTimer -= dt;
+      if (this.puzzleDemoTimer <= 0) {
+        const nextShot = this.puzzleDemoQueue[this.puzzleDemoIndex];
+        if (nextShot) {
+          this.beginPuzzleDemoStep(nextShot);
+        } else {
+          this.puzzleDemoStage = 'done';
+          this.phase = 'aiming';
+          this.emitHud();
+        }
+      }
+      return;
+    }
+
+    if (!this.puzzleDemoShot) return;
+    const shot = this.puzzleDemoShot;
+
+    if (this.puzzleDemoStage === 'aim') {
+      this.puzzleDemoTimer -= dt;
+      const t = 1 - Math.max(0, this.puzzleDemoTimer) / 0.85;
+      const eased = 1 - Math.pow(1 - t, 3);
+      const diff = this.shortestAngleDiff(this.puzzleDemoStartAngle, shot.aimAngle);
+      this.scene.aimAngle = this.normalizeAngle(this.puzzleDemoStartAngle + diff * eased);
+      this.elevationDeg = Math.round(
+        this.puzzleDemoStartElev + (shot.elevationDeg - this.puzzleDemoStartElev) * eased
+      );
+      this.spinX = this.puzzleDemoStartSpinX + (shot.spinX - this.puzzleDemoStartSpinX) * eased;
+      this.spinY = this.puzzleDemoStartSpinY + (shot.spinY - this.puzzleDemoStartSpinY) * eased;
+      if (this.puzzleDemoTimer <= 0) {
+        this.scene.aimAngle = shot.aimAngle;
+        this.elevationDeg = shot.elevationDeg;
+        this.spinX = shot.spinX;
+        this.spinY = shot.spinY;
+        this.puzzleDemoStage = 'pull';
+        this.puzzleDemoTimer = 0.65;
+        this.emitHud();
+      }
+    } else if (this.puzzleDemoStage === 'pull') {
+      this.puzzleDemoTimer -= dt;
+      const t = 1 - Math.max(0, this.puzzleDemoTimer) / 0.65;
+      const pull = shot.power * Math.sin(t * Math.PI * 0.5);
+      this.power = pull;
+      this.scene.setCuePullBack(pull);
+      if (this.puzzleDemoTimer <= 0) {
+        this.puzzleDemoStage = 'rolling';
+        this.power = 0;
+        this.potCountThisShot = 0;
+        this.slowMoTriggeredThisShot = false;
+        const cue = this.physics.getCueBall();
+        this.scene.triggerStrikeAnimation(shot.power, cue.x, cue.z);
+        this.sound.playCueStrike(shot.power);
+        this.physics.strikeCueBall(
+          Math.cos(shot.aimAngle),
+          Math.sin(shot.aimAngle),
+          shot.power,
+          shot.spinX,
+          shot.spinY,
+          shot.elevationDeg
+        );
+        this.phase = 'shooting';
+        this.emitHud();
+      }
+    }
+  }
+
+  /**
+   * Rapid custom 1-2 ball table loader for fast automated testing & scenario verification!
+   */
+  public loadCustomTestLayout(
+    balls: Array<{ id: number; x: number; z: number }>,
+    opts?: { isBreakShot?: boolean; aimAngle?: number; spinX?: number; spinY?: number; elevationDeg?: number }
+  ): void {
+    this.physics.setupCustomLayout(balls);
+    this.scene.resetBallReturnTray();
+    this.scene.syncBalls(this.physics.balls, 0);
+    if (opts?.isBreakShot !== undefined) this.rules.isBreakShot = opts.isBreakShot;
+    if (opts?.aimAngle !== undefined) this.scene.aimAngle = opts.aimAngle;
+    if (opts?.spinX !== undefined) this.spinX = opts.spinX;
+    if (opts?.spinY !== undefined) this.spinY = opts.spinY;
+    if (opts?.elevationDeg !== undefined) this.elevationDeg = opts.elevationDeg;
+    this.phase = 'aiming';
     this.emitHud();
   }
 
@@ -1805,6 +2208,7 @@ export class PoolGame {
     if (
       this.inMenu ||
       this.isReplaying ||
+      this.isPuzzleDemo ||
       this.lanSeat === 'spectator' ||
       this.phase === 'game-over' ||
       this.phase === 'shooting' ||
@@ -2027,6 +2431,13 @@ export class PoolGame {
         ...this.physics.telemetry.pocketedBallIds,
       ];
     }
+
+    // Dedicated Puzzle Mode evaluation!
+    if (this.rules.mode === 'puzzle' && this.activePuzzle) {
+      this.handlePuzzleShotFinished();
+      return;
+    }
+
     const outcome: ShotOutcome = this.rules.evaluateShot(
       this.physics.telemetry,
       this.physics.balls,
@@ -2181,6 +2592,210 @@ export class PoolGame {
     this.emitHud();
   }
 
+  private handlePuzzleShotFinished(): void {
+    const level = this.activePuzzle!;
+    if (this.isPuzzleDemo) {
+      const remaining = level.targetIds.filter((id) => {
+        const b = this.physics.balls[id];
+        return Boolean(b && !b.pocketed);
+      });
+      const cueScratched = this.physics.telemetry.pocketedBallIds.includes(0);
+
+      // Multi-shot puzzle demo: automatically chain the next shot until ALL target balls are cleared!
+      if (!cueScratched && remaining.length > 0 && this.puzzleDemoIndex + 1 < level.maxShots) {
+        this.puzzleDemoIndex++;
+        if (this.puzzleDemoIndex >= this.puzzleDemoQueue.length) {
+          this.puzzleDemoQueue.push(solveLivePuzzleDemoShot(this.physics, level));
+        }
+        this.puzzleDemoStage = 'between';
+        this.puzzleDemoTimer = 0.52;
+        this.phase = 'ai-thinking';
+        this.emitHud();
+        return;
+      }
+
+      this.puzzleDemoStage = 'done';
+      this.phase = 'aiming';
+      if (remaining.length === 0) {
+        this.scene.triggerArenaReaction('win');
+      }
+      const totalUsed = this.puzzleDemoIndex + 1;
+      const paramText = this.puzzleDemoShot ? this.formatDemoParamsText(this.puzzleDemoShot) : '';
+      this.callbacks.onToast(
+        totalUsed > 1
+          ? `🎬 整关清台演示完成（共 ${totalUsed} 杆）· 点击「我来试试」还原台面挑战！`
+          : `🎬 演示完成（${paramText}）· 点击「我来试试」还原台面挑战！`,
+        'good'
+      );
+      this.emitHud();
+      return;
+    }
+    this.puzzleShotsTaken++;
+    this.elevationDeg = 5;
+    this.calledPocket = null;
+
+    const failPuzzle = (reason: string, toastText: string): void => {
+      this.puzzleResult = 'failed';
+      this.puzzleStarsEarned = 0;
+      this.phase = 'game-over';
+      this.rackWinner = null;
+      this.winReason = reason;
+      this.sound.playFoulTone();
+      this.scene.triggerArenaReaction('foul');
+      this.triggerPlayerMood(0, 'shock', 2.6);
+      this.callbacks.onToast(toastText, 'foul');
+      this.emitHud();
+    };
+
+    const tel = this.physics.telemetry;
+    const potted = tel.pocketedBallIds;
+    const cueScratched = potted.includes(0);
+    const obstaclePotted = (level.obstacleIds ?? []).find((id) => potted.includes(id));
+    const obstacleTouched = (level.obstacleIds ?? []).find((id) => tel.contactedBallIds.has(id));
+
+    if (cueScratched) {
+      failPuzzle('母球洗袋，残局挑战失败！点击「重试本关」立刻再来。', '❌ 母球洗袋，挑战失败！');
+      return;
+    }
+
+    if (level.forbidObstacleContact && obstacleTouched !== undefined) {
+      failPuzzle(
+        `触碰到了禁碰障碍球（${obstacleTouched} 号球），挑战直接判负！`,
+        `❌ 碰到禁碰障碍 ${obstacleTouched} 号球，判负！`
+      );
+      return;
+    }
+
+    if (obstaclePotted !== undefined) {
+      failPuzzle(
+        `误将障碍球（${obstaclePotted} 号球）打入袋中，挑战失败！`,
+        `❌ 误碰障碍 ${obstaclePotted} 号球入袋，挑战失败！`
+      );
+      return;
+    }
+
+    // Strict chronological potting order validation (e.g. 1 -> 2 -> 3 -> 8)
+    if (level.strictOrder) {
+      for (const pid of potted) {
+        if (!level.targetIds.includes(pid)) continue;
+        const expected = level.targetIds[this.puzzleExpectedOrderIndex];
+        if (pid !== expected) {
+          failPuzzle(
+            `进袋顺序错误！误先打进了 ${pid} 号球，本关须按顺序先打进 ${expected} 号球（${level.targetIds.join(' ➔ ')}）。`,
+            `❌ 进袋顺序错误！应先打进 ${expected} 号球`
+          );
+          return;
+        }
+        this.puzzleExpectedOrderIndex++;
+      }
+    }
+
+    // Special trick-shot rule constraints (Bank / Rail Kick / 1-to-9 Combo)
+    const pottedTargetsThisShot = potted.filter((id) => level.targetIds.includes(id));
+    if (level.requireBankShot && pottedTargetsThisShot.length > 0) {
+      const bankedOk = pottedTargetsThisShot.every((id) => tel.cushionHitBallIds.has(id));
+      if (!bankedOk) {
+        failPuzzle(
+          '本关要求「一库翻袋」！目标球进袋前必须先碰撞库边反弹，直接进袋无效。',
+          '❌ 未经库边反弹直接进袋，挑战失败！'
+        );
+        return;
+      }
+    }
+
+    if (level.requireCueRailFirst && pottedTargetsThisShot.length > 0 && !tel.cueHitCushionBeforeContact) {
+      failPuzzle(
+        '本关要求「库边解球」！白球必须先碰撞库边反弹后再击打目标球。',
+        '❌ 未先击库边直接击球，挑战失败！'
+      );
+      return;
+    }
+
+    if (
+      level.requireComboFirstBallId !== undefined &&
+      pottedTargetsThisShot.length > 0 &&
+      tel.firstContactBallId !== level.requireComboFirstBallId
+    ) {
+      failPuzzle(
+        `本关要求「传球绝杀」！白球必须先碰 ${level.requireComboFirstBallId} 号球，再由其撞进目标球。`,
+        `❌ 未先碰 ${level.requireComboFirstBallId} 号球传球，挑战失败！`
+      );
+      return;
+    }
+
+    const allTargetsCleared = level.targetIds.every((id) => {
+      const b = this.physics.balls[id];
+      return !b || b.pocketed;
+    });
+
+    if (allTargetsCleared) {
+      const stars: 1 | 2 | 3 =
+        this.puzzleShotsTaken <= level.parShots
+          ? 3
+          : this.puzzleShotsTaken <= level.parShots + 1 && this.puzzleShotsTaken < level.maxShots
+            ? 2
+            : this.puzzleShotsTaken <= level.parShots + 1
+              ? 2
+              : 1;
+      this.puzzleResult = 'won';
+      this.puzzleStarsEarned = stars;
+      savePuzzleResult(level.id, stars, this.puzzleShotsTaken);
+      this.phase = 'game-over';
+      this.rackWinner = 0;
+      this.matchWinner = 0;
+      this.winReason = `仅用 ${this.puzzleShotsTaken} 杆通关「${level.title}」（标准 ${level.parShots} 杆）· 获得 ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}`;
+      this.persistCurrentRackReplay(true);
+      this.scene.triggerArenaReaction('win');
+      this.triggerPlayerMood(0, 'win', 4.5);
+      this.callbacks.onToast(`🏆 过关成功！获得 ${stars} 星评价！`, 'win');
+      this.emitHud();
+      return;
+    }
+
+    if (this.puzzleShotsTaken >= level.maxShots) {
+      this.puzzleResult = 'failed';
+      this.puzzleStarsEarned = 0;
+      this.phase = 'game-over';
+      this.rackWinner = null;
+      this.winReason = `已用完全部 ${level.maxShots} 杆，仍有目标球未入袋！`;
+      this.sound.playFoulTone();
+      this.scene.triggerArenaReaction('foul');
+      this.triggerPlayerMood(0, 'shock', 2.4);
+      this.callbacks.onToast('❌ 杆数耗尽，挑战失败！', 'foul');
+      this.emitHud();
+      return;
+    }
+
+    // Continue puzzle!
+    const remShots = level.maxShots - this.puzzleShotsTaken;
+    const hitTargets = potted.filter((id) => level.targetIds.includes(id)).length;
+    if (hitTargets > 0) {
+      this.scene.triggerArenaReaction('pot');
+      this.triggerPlayerMood(0, 'happy', 2.0);
+      this.callbacks.onToast(`漂亮进球！剩余 ${remShots} 杆`, 'good');
+    } else {
+      this.callbacks.onToast(`还剩 ${remShots} 杆，继续挑战！`, 'info');
+    }
+    this.phase = 'aiming';
+    // Auto-aim toward nearest remaining target ball
+    const cue = this.physics.getCueBall();
+    let bestTarget: BallState | null = null;
+    let bestDist = Infinity;
+    for (const tid of level.targetIds) {
+      const tb = this.physics.balls[tid];
+      if (!tb || tb.pocketed || tb.pocketing) continue;
+      const d = Math.hypot(tb.x - cue.x, tb.z - cue.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestTarget = tb;
+      }
+    }
+    if (bestTarget) {
+      this.scene.aimAngle = Math.atan2(bestTarget.z - cue.z, bestTarget.x - cue.x);
+    }
+    this.emitHud();
+  }
+
   private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
     this.phase = 'ai-thinking';
     this.aiPendingDecision = this.ai.chooseShot(
@@ -2265,7 +2880,7 @@ export class PoolGame {
   }
 
   private checkAimTargetIllegal(): boolean {
-    if (this.rules.mode === 'practice' || this.rules.isBreakShot) return false;
+    if (this.rules.mode === 'practice' || this.rules.mode === 'puzzle' || this.rules.isBreakShot) return false;
     const pred = this.physics.predictAim(
       Math.cos(this.scene.aimAngle),
       Math.sin(this.scene.aimAngle),
@@ -2286,6 +2901,7 @@ export class PoolGame {
 
     this.updateKeyboard(dt);
     this.updateAI(dt);
+    this.updatePuzzleDemo(dt);
 
     // Tick timed avatar mood reactions (🤩 / 😱 / 🥳)
     for (let i = 0; i < 2; i++) {
@@ -2413,14 +3029,20 @@ export class PoolGame {
     this.updatePlayerSmileyAvatars();
 
     const replayCueActive = Boolean(this.isReplaying && this.replaySample?.showCue);
+    const demoCueActive =
+      this.isPuzzleDemo && (this.puzzleDemoStage === 'aim' || this.puzzleDemoStage === 'pull');
     const showCue =
       !this.inMenu &&
       (replayCueActive ||
+        demoCueActive ||
         (!this.isReplaying &&
           (this.phase === 'aiming' ||
             this.phase === 'remote-turn' ||
             (this.phase === 'ai-thinking' && this.aiStage !== 'wait'))));
-    const showAim = !this.inMenu && !this.isReplaying && this.phase === 'aiming' && this.isHumanTurn();
+    const showAim =
+      !this.inMenu &&
+      !this.isReplaying &&
+      (demoCueActive || (this.phase === 'aiming' && this.isHumanTurn()));
     const isIllegal = showAim ? this.checkAimTargetIllegal() : false;
     // Spectator in 'follow' mode sees the active shooter's behind-cue angle cleanly (not forced sideways)
     const spectatorFollowing =
@@ -2441,7 +3063,7 @@ export class PoolGame {
       elevationDeg:
         replayCueActive && this.replaySample
           ? this.replaySample.cueElevationDeg
-          : this.phase === 'ai-thinking'
+          : this.phase === 'ai-thinking' && !this.isPuzzleDemo
             ? 5
             : this.elevationDeg,
       power: replayCueActive && this.replaySample ? this.replaySample.cuePower : this.power,
@@ -2475,7 +3097,8 @@ export class PoolGame {
   private updatePlayerSmileyAvatars(): void {
     if (this.inMenu) return;
     const cue = this.physics.getCueBall();
-    const playerIndices: Array<0 | 1> = this.rules.mode === 'practice' ? [0] : [0, 1];
+    const playerIndices: Array<0 | 1> =
+      this.rules.mode === 'practice' || this.rules.mode === 'puzzle' ? [0] : [0, 1];
 
     // Compute live action focus point on the table for seated / standing players to watch
     let focusX = cue.x;
@@ -2505,7 +3128,7 @@ export class PoolGame {
       const name = this.rules.getPlayerName(pIdx);
 
       const isLocal =
-        this.rules.mode === 'practice'
+        this.rules.mode === 'practice' || this.rules.mode === 'puzzle'
           ? pIdx === 0
           : this.rules.mode === 'ai'
             ? pIdx === 0
@@ -2840,8 +3463,25 @@ export class PoolGame {
       placementValid: this.placementValid,
       behindHeadString: this.behindHeadString,
       slowMoLabel: this.slowMoLabel,
-      winner: this.rules.winner,
+      winner: this.rules.mode === 'puzzle' ? (this.puzzleResult === 'won' ? 0 : null) : this.rules.winner,
       winReason: this.winReason,
+      activePuzzle: this.activePuzzle,
+      puzzleShotsTaken: this.puzzleShotsTaken,
+      puzzleRemainingTargetIds: this.activePuzzle
+        ? this.activePuzzle.targetIds.filter((id) => {
+            const b = balls[id];
+            return Boolean(b && !b.pocketed && !b.pocketing);
+          })
+        : [],
+      puzzleResult: this.puzzleResult,
+      puzzleStarsEarned: this.puzzleStarsEarned,
+      puzzleTotalStars: getTotalPuzzleStars(),
+      puzzleMaxStars: PUZZLE_LEVELS.length * 3,
+      isPuzzleDemo: this.isPuzzleDemo,
+      puzzleDemoStage: this.puzzleDemoStage,
+      puzzleDemoSummary: this.puzzleDemoShot
+        ? `${this.puzzleDemoQueue.length > 1 ? `第 ${this.puzzleDemoIndex + 1}/${this.puzzleDemoQueue.length} 杆 · ` : ''}${this.puzzleDemoShot.label || '标准解球'} · ${this.formatDemoParamsText(this.puzzleDemoShot)}`
+        : null,
     };
   }
 

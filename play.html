@@ -88,6 +88,15 @@
               <div class="mode-card-desc">高低杆与扎杆特训</div>
             </div>
           </button>
+
+          <button class="mode-card mode-card-puzzle" id="btn-play-puzzle">
+            <div class="mode-card-icon">🧩</div>
+            <div class="mode-card-body">
+              <div class="mode-card-title">残局闯关</div>
+              <div class="mode-card-desc">15 关弧线/跳球挑战</div>
+            </div>
+            <span class="mode-card-tag tag-puzzle" id="home-puzzle-stars">⭐ 0/45</span>
+          </button>
         </div>
       </section>
 
@@ -113,6 +122,11 @@
             <div class="series-score-badge hidden" id="series-score-badge">Bo3 · 第 1 局 · 0 : 0</div>
             <div class="nineball-strip hidden" id="nineball-strip" title="美式 9 球剩余目标球（金框为本杆必先触碰的最小号球）"></div>
             <div class="turn-status" id="turn-status">准备开球</div>
+            <div class="puzzle-quick-actions hidden" id="puzzle-quick-actions">
+              <button type="button" id="btn-puzzle-hint" title="查看本关技巧提示">💡 提示</button>
+              <button type="button" id="btn-puzzle-retry" title="一键重试本关">↺ 重试</button>
+              <button type="button" id="btn-puzzle-select" title="残局关卡列表">📋 选关</button>
+            </div>
           </div>
 
           <div class="player-card-wrap">
@@ -135,6 +149,30 @@
             <button class="icon-btn" id="btn-settings" title="模式与设置">⚙️</button>
           </div>
         </header>
+
+        <!-- Collapsible Puzzle Hint Banner -->
+        <div class="puzzle-hint-card hidden" id="puzzle-hint-card">
+          <div class="puzzle-hint-head">
+            <strong id="puzzle-hint-title">💡 关卡攻略</strong>
+            <button type="button" class="close-btn puzzle-hint-close" id="btn-close-puzzle-hint">✕</button>
+          </div>
+          <p class="puzzle-hint-desc" id="puzzle-hint-desc"></p>
+          <p class="puzzle-hint-tip" id="puzzle-hint-tip"></p>
+          <div class="puzzle-hint-actions">
+            <button type="button" class="primary-btn puzzle-demo-launch-btn" id="btn-puzzle-demo">
+              🤖 电脑演示通关解法
+            </button>
+            <span class="puzzle-demo-note">不扣杆数，演示后自动还原当前球局</span>
+          </div>
+        </div>
+
+        <!-- Live Puzzle Computer Demo Control Bar -->
+        <div class="puzzle-demo-bar hidden" id="puzzle-demo-bar">
+          <span class="puzzle-demo-badge">🤖 电脑演示</span>
+          <span class="puzzle-demo-text" id="puzzle-demo-text">正在演示标准解球…</span>
+          <button type="button" class="secondary-btn puzzle-demo-ctrl-btn" id="btn-puzzle-demo-again">↺ 再看一遍</button>
+          <button type="button" class="primary-btn puzzle-demo-ctrl-btn" id="btn-puzzle-demo-exit">🎯 还原台面，我来试试</button>
+        </div>
 
         <!-- Quick Emote / Chat Popover -->
         <div class="emote-picker hidden" id="emote-picker">
@@ -669,10 +707,33 @@
           <p id="winner-reason" class="winner-reason"></p>
           <div class="modal-footer">
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
+            <button class="secondary-btn hidden" id="btn-gameover-puzzle-select">📋 选关</button>
             <button class="secondary-btn hidden" id="btn-gameover-replay">🔁 回放最后一杆</button>
             <button class="secondary-btn hidden" id="btn-gameover-replay-full">🎞️ 回放整局</button>
             <button class="primary-btn" id="btn-play-again">再来一局</button>
           </div>
+        </div>
+      </div>
+
+      <!-- ==================== 15-LEVEL PUZZLE SELECTOR MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="puzzle-modal">
+        <div class="modal-card puzzle-modal-card">
+          <div class="modal-header">
+            <h2>🧩 残局闯关 · 15 关特训</h2>
+            <div class="puzzle-header-right">
+              <span class="puzzle-stars-pill" id="puzzle-modal-stars">⭐ 0 / 45</span>
+              <button class="close-btn" id="btn-close-puzzle">✕</button>
+            </div>
+          </div>
+          <div class="puzzle-filter-tabs" id="puzzle-filter-tabs">
+            <button type="button" data-cat="all" class="active">全部 15 关</button>
+            <button type="button" data-cat="basic">基础走位</button>
+            <button type="button" data-cat="bank">翻袋解球</button>
+            <button type="button" data-cat="masse">弧线扎杆</button>
+            <button type="button" data-cat="jump">跳球越障</button>
+            <button type="button" data-cat="runout">清台残局</button>
+          </div>
+          <div class="puzzle-grid" id="puzzle-grid"></div>
         </div>
       </div>
 
