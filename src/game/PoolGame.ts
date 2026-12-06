@@ -7,6 +7,7 @@ import {
   FeltTheme,
   MatchFormat,
   POCKET_NAMES,
+  RuleVariant,
   TABLE,
 } from './constants';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
@@ -33,11 +34,19 @@ import {
 } from './replay/ReplayManager';
 import { AIDifficulty, EightBallRules, GameMode, PlayerGroup, ShotOutcome } from './rules/EightBallRules';
 
-export type TurnPhase = 'aiming' | 'ball-in-hand' | 'shooting' | 'ai-thinking' | 'remote-turn' | 'game-over';
+export type TurnPhase =
+  | 'aiming'
+  | 'ball-in-hand'
+  | 'push-out-decision'
+  | 'shooting'
+  | 'ai-thinking'
+  | 'remote-turn'
+  | 'game-over';
 export type SpectatorViewMode = 'follow' | 'freeroam';
 
 export interface HudSnapshot {
   inMenu: boolean;
+  ruleVariant: RuleVariant;
   mode: GameMode;
   difficulty: AIDifficulty;
   phase: TurnPhase;
@@ -49,6 +58,13 @@ export interface HudSnapshot {
   playerGroups: [PlayerGroup, PlayerGroup];
   remainingSolids: number[];
   remainingStripes: number[];
+  remainingNineBalls: number[];
+  lowestBallId: number | null;
+  consecutiveFouls: [number, number];
+  pushOutAvailable: boolean;
+  pushOutActive: boolean;
+  awaitingPushOutDecision: boolean;
+  pushOutShooter: number;
   eightAlive: boolean;
   streaks: [number, number];
   isBreakShot: boolean;
@@ -134,6 +150,8 @@ export class PoolGame {
   public reconnectNotice: string | null = null;
   public callPocketMode: CallPocketMode = 'off';
   public calledPocket: number | null = null;
+  public ruleVariant: RuleVariant = '8ball';
+  private lowestBallBeforeShot: number | null = null;
 
   // Full-Match Deterministic Replay & Timeline Player state (auto-saves last 10 racks!)
   public isReplaying = false;
@@ -255,10 +273,11 @@ export class PoolGame {
           this.sound.playPotChime(totalCombo);
         }
 
-        // Only trigger slow-motion close-up for 8-ball (black) or cue ball (white scratch) during live play!
+        // Only trigger slow-motion close-up for 8-ball (in 8-ball) / 9-ball (in 9-ball) or cue ball during live play!
+        const moneyBallId = this.rules.ruleVariant === '9ball' ? 9 : 8;
         if (
           !this.isReplaying &&
-          (ballId === 8 || ballId === 0) &&
+          (ballId === moneyBallId || ballId === 0) &&
           !this.slowMoTriggeredThisShot &&
           this.scene.cameraMode === 'orbit3d'
         ) {
@@ -267,7 +286,12 @@ export class PoolGame {
             this.slowMoTriggeredThisShot = true;
             this.slowMoTimer = 0.62;
             this.slowMoFocus = { x: pk.x, z: pk.z };
-            this.slowMoLabel = ballId === 8 ? '✦ 黑八绝杀特写' : '✦ 母球洗袋特写';
+            this.slowMoLabel =
+              ballId === 0
+                ? '✦ 母球洗袋特写'
+                : this.rules.ruleVariant === '9ball'
+                  ? '✦ 九号绝杀特写'
+                  : '✦ 黑八绝杀特写';
             this.emitHud();
           }
         }
@@ -277,7 +301,8 @@ export class PoolGame {
     initMobileNativeUI();
     this.loadSavedNickname();
     this.bindKeyboard();
-    this.physics.setupRack();
+    this.rules.ruleVariant = this.ruleVariant;
+    this.physics.setupRack(this.ruleVariant);
     this.scene.syncBalls(this.physics.balls, 0);
     this.emitHud();
     this.lastTimestamp = performance.now();
@@ -305,6 +330,10 @@ export class PoolGame {
       const savedCp = localStorage.getItem('pro3dbilliards_call_pocket') as CallPocketMode | null;
       if (savedCp === 'off' || savedCp === 'eight-only' || savedCp === 'all') {
         this.callPocketMode = savedCp;
+      }
+      const savedRule = localStorage.getItem('pro3dbilliards_rule_variant') as RuleVariant | null;
+      if (savedRule === '8ball' || savedRule === '9ball') {
+        this.ruleVariant = savedRule;
       }
     } catch {}
     this.playerAvatars[0] = this.avatarEmoji;
@@ -371,6 +400,70 @@ export class PoolGame {
     this.emitHud();
   }
 
+  public setRuleVariant(variant: RuleVariant, restartIfInGame = false): void {
+    this.ruleVariant = variant;
+    try {
+      localStorage.setItem('pro3dbilliards_rule_variant', variant);
+    } catch {}
+    if (this.inMenu) {
+      this.rules.ruleVariant = variant;
+      this.physics.setupRack(variant);
+      this.scene.resetBallReturnTray();
+      this.scene.syncBalls(this.physics.balls, 0);
+      this.emitHud();
+    } else if (restartIfInGame && this.rules.mode !== 'lan') {
+      this.startNewMatch(this.rules.mode, this.ai.difficulty);
+    } else {
+      this.emitHud();
+    }
+  }
+
+  public declarePushOut(fromRemote = false): void {
+    if (this.isReplaying || this.phase !== 'aiming') return;
+    if (!fromRemote && !this.isHumanTurn()) return;
+    if (!this.rules.declarePushOut()) return;
+    this.calledPocket = null;
+    if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({ type: 'push-out-declare' });
+    }
+    this.callbacks.onToast(
+      `🚀 ${this.rules.getPlayerName(this.rules.currentPlayer)} 声明 Push Out 推杆：本杆可自由击打至任意位置（仅母球洗袋算犯规）`,
+      'info'
+    );
+    this.emitHud();
+  }
+
+  public resolvePushOutDecision(action: 'shoot' | 'pass', fromRemote = false): void {
+    if (!this.rules.awaitingPushOutDecision) return;
+    if (!fromRemote && this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex) {
+      return;
+    }
+    const deciderName = this.rules.getPlayerName(this.rules.currentPlayer);
+    const nextPlayer = this.rules.resolvePushOutDecision(action);
+    const nextName = this.rules.getPlayerName(nextPlayer);
+
+    if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({ type: 'push-out-decision', action });
+    }
+
+    const msg =
+      action === 'shoot'
+        ? `🎯 ${deciderName} 选择接受局面，亲自击球！`
+        : `↩ ${deciderName} 选择把球权交还给 ${nextName}！`;
+    this.callbacks.onToast(msg, 'info');
+
+    if (this.rules.mode === 'ai' && nextPlayer === 1) {
+      this.beginAITurn(false, false);
+    } else if (this.rules.mode === 'lan' && nextPlayer !== this.localPlayerIndex) {
+      this.phase = 'remote-turn';
+    } else {
+      this.phase = 'aiming';
+      this.pointAimAtNearestLegalBall();
+      this.broadcastAimIfLan();
+    }
+    this.emitHud();
+  }
+
   public setCallPocketMode(mode: CallPocketMode): void {
     this.callPocketMode = mode;
     if (mode === 'off') this.calledPocket = null;
@@ -381,7 +474,13 @@ export class PoolGame {
   }
 
   public needsCallPocket(): boolean {
-    if (this.inMenu || this.isReplaying || this.rules.mode === 'practice' || this.rules.isBreakShot) {
+    if (
+      this.inMenu ||
+      this.isReplaying ||
+      this.rules.mode === 'practice' ||
+      this.rules.isBreakShot ||
+      this.rules.pushOutActive
+    ) {
       return false;
     }
     if (this.callPocketMode === 'off') return false;
@@ -446,6 +545,7 @@ export class PoolGame {
       version: 1,
       createdAt: Date.now(),
       mode: this.rules.mode,
+      ruleVariant: this.rules.ruleVariant,
       playerNames: [this.rules.getPlayerName(0), this.rules.getPlayerName(1)],
       winnerName,
       winReason: this.winReason || (winnerName ? `${winnerName} 获胜` : '进行中球局'),
@@ -729,7 +829,8 @@ export class PoolGame {
     }
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
-    this.physics.setupRack();
+    this.rules.ruleVariant = this.ruleVariant;
+    this.physics.setupRack(this.ruleVariant);
     this.scene.resetBallReturnTray();
     this.scene.syncBalls(this.physics.balls, 0);
     this.emitHud();
@@ -783,7 +884,7 @@ export class PoolGame {
     this.remotePlayerFreePoses.clear();
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
-    this.physics.setupRack();
+    this.physics.setupRack(this.ruleVariant);
 
     const names: [string | null, string | null] =
       mode === 'ai'
@@ -791,7 +892,7 @@ export class PoolGame {
         : mode === 'pvp'
           ? [this.playerNickname, '玩家 2']
           : [this.playerNickname, null];
-    this.rules.reset(mode, names);
+    this.rules.reset(mode, names, this.ruleVariant);
     this.phase = 'aiming';
     this.spinX = 0;
     this.spinY = 0;
@@ -815,12 +916,13 @@ export class PoolGame {
     this.scene.syncBalls(this.physics.balls, 0);
 
     const fmtLabel = this.matchFormat > 1 ? ` · Bo${this.matchFormat} 抢${Math.ceil(this.matchFormat / 2)}` : '';
+    const ruleLabel = this.ruleVariant === '9ball' ? '美式 9 球' : '美式 8 球';
     const modeTitle =
       mode === 'ai'
-        ? `人机对战 (${this.getDifficultyLabel()}${fmtLabel}) · ${this.playerNickname} 先开球！`
+        ? `${ruleLabel} · 人机对战 (${this.getDifficultyLabel()}${fmtLabel}) · ${this.playerNickname} 先开球！`
         : mode === 'pvp'
-          ? `双人同屏对战${fmtLabel} · ${this.playerNickname} 开球！`
-          : '自由练习模式 · 随时练习高低杆与加塞走位';
+          ? `${ruleLabel} · 双人同屏${fmtLabel} · ${this.playerNickname} 开球！`
+          : `${ruleLabel} · 自由练习模式`;
     this.callbacks.onToast(modeTitle, 'info');
     this.emitHud();
   }
@@ -855,8 +957,12 @@ export class PoolGame {
     this.replaySample = null;
     this.savedLiveState = null;
     this.resetRackRecording();
-    this.physics.setupRack();
-    this.rules.reset(this.rules.mode, [this.rules.getPlayerName(0), this.rules.getPlayerName(1)]);
+    this.physics.setupRack(this.ruleVariant);
+    this.rules.reset(
+      this.rules.mode,
+      [this.rules.getPlayerName(0), this.rules.getPlayerName(1)],
+      this.ruleVariant
+    );
     this.rules.currentPlayer = breaker;
 
     this.spinX = 0;
@@ -914,6 +1020,7 @@ export class PoolGame {
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
+      ruleVariant?: RuleVariant;
     }
   ): void {
     this.lanClient = client;
@@ -933,6 +1040,7 @@ export class PoolGame {
     this.persistCurrentRackReplay();
     this.matchFormat = opts?.matchFormat ?? this.matchFormat;
     this.callPocketMode = opts?.callPocketMode ?? this.callPocketMode;
+    this.ruleVariant = opts?.ruleVariant ?? this.ruleVariant;
     this.matchScores = [0, 0];
     this.rackNumber = 1;
     this.rackWinner = null;
@@ -959,8 +1067,8 @@ export class PoolGame {
     ];
     this.remotePlayerFreePoses.clear();
 
-    this.physics.setupRack();
-    this.rules.reset('lan', [p0Name || '选手 1', p1Name || '选手 2']);
+    this.physics.setupRack(this.ruleVariant);
+    this.rules.reset('lan', [p0Name || '选手 1', p1Name || '选手 2'], this.ruleVariant);
     this.phase = this.localPlayerIndex === 0 ? 'aiming' : 'remote-turn';
     this.spinX = 0;
     this.spinY = 0;
@@ -1031,6 +1139,10 @@ export class PoolGame {
 
     if (msg.matchFormat) this.matchFormat = msg.matchFormat;
     if (msg.callPocketMode) this.callPocketMode = msg.callPocketMode;
+    if (msg.ruleVariant) {
+      this.ruleVariant = msg.ruleVariant;
+      this.rules.ruleVariant = msg.ruleVariant;
+    }
     if (msg.calledPocket !== undefined) this.calledPocket = msg.calledPocket;
     if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
     if (msg.rackNumber) this.rackNumber = msg.rackNumber;
@@ -1051,13 +1163,20 @@ export class PoolGame {
     this.rules.playerGroups = [msg.playerGroups[0], msg.playerGroups[1]];
     this.rules.isBreakShot = msg.isBreakShot;
     this.rules.streaks = [msg.streaks[0], msg.streaks[1]];
+    if (msg.consecutiveFouls) this.rules.consecutiveFouls = [msg.consecutiveFouls[0], msg.consecutiveFouls[1]];
+    this.rules.pushOutAvailable = Boolean(msg.pushOutAvailable);
+    this.rules.pushOutActive = Boolean(msg.pushOutActive);
+    this.rules.awaitingPushOutDecision = Boolean(msg.awaitingPushOutDecision);
+    if (msg.pushOutShooter !== undefined) this.rules.pushOutShooter = msg.pushOutShooter;
     this.behindHeadString = Boolean(msg.behindHeadString);
     this.reconnectNotice = null;
     this.peerGraceTimer = 0;
     this.peerDisconnectedClientId = null;
 
     const isMyTurn = this.localPlayerIndex === this.rules.currentPlayer;
-    if (msg.ballInHand) {
+    if (msg.awaitingPushOutDecision) {
+      this.phase = isMyTurn ? 'push-out-decision' : 'remote-turn';
+    } else if (msg.ballInHand) {
       this.phase = isMyTurn ? 'ball-in-hand' : 'remote-turn';
     } else {
       this.phase = isMyTurn ? 'aiming' : 'remote-turn';
@@ -1091,6 +1210,7 @@ export class PoolGame {
       p1Halo: this.playerHalos[1],
       matchFormat: this.matchFormat,
       callPocketMode: this.callPocketMode,
+      ruleVariant: this.rules.ruleVariant,
       calledPocket: this.calledPocket,
       matchScores: [this.matchScores[0], this.matchScores[1]],
       rackNumber: this.rackNumber,
@@ -1106,6 +1226,11 @@ export class PoolGame {
       playerGroups: [this.rules.playerGroups[0], this.rules.playerGroups[1]],
       isBreakShot: this.rules.isBreakShot,
       streaks: [this.rules.streaks[0], this.rules.streaks[1]],
+      consecutiveFouls: [this.rules.consecutiveFouls[0], this.rules.consecutiveFouls[1]],
+      pushOutAvailable: this.rules.pushOutAvailable,
+      pushOutActive: this.rules.pushOutActive,
+      awaitingPushOutDecision: this.rules.awaitingPushOutDecision,
+      pushOutShooter: this.rules.pushOutShooter,
       ballInHand: this.phase === 'ball-in-hand',
       behindHeadString: this.behindHeadString,
     };
@@ -1130,6 +1255,8 @@ export class PoolGame {
         p0Halo: this.playerHalos[0],
         p1Halo: this.playerHalos[1],
         matchFormat: this.matchFormat,
+        callPocketMode: this.callPocketMode,
+        ruleVariant: this.ruleVariant,
       }
     );
   }
@@ -1281,6 +1408,19 @@ export class PoolGame {
         this.emitHud();
         break;
       }
+      case 'push-out-declare': {
+        this.rules.declarePushOut();
+        this.callbacks.onToast(
+          `🚀 ${this.rules.getPlayerName(this.rules.currentPlayer)} 声明了 Push Out 推杆！`,
+          'info'
+        );
+        this.emitHud();
+        break;
+      }
+      case 'push-out-decision': {
+        this.resolvePushOutDecision(msg.action, true);
+        break;
+      }
       case 'strike': {
         if (this.isReplaying) this.exitInstantReplay();
         this.physics.placeCueBall(msg.cueX, msg.cueZ);
@@ -1405,6 +1545,8 @@ export class PoolGame {
               p0Halo: this.playerHalos[0],
               p1Halo: this.playerHalos[1],
               matchFormat: this.matchFormat,
+              callPocketMode: this.callPocketMode,
+              ruleVariant: this.ruleVariant,
             }
           );
           this.callbacks.onToast('新一轮联机对战已开始！', 'info');
@@ -1461,6 +1603,15 @@ export class PoolGame {
     this.rules.playerGroups = [msg.playerGroups[0], msg.playerGroups[1]];
     this.rules.isBreakShot = msg.isBreakShot;
     this.rules.streaks = [msg.streaks[0], msg.streaks[1]];
+    if (msg.consecutiveFouls) {
+      this.rules.consecutiveFouls = [msg.consecutiveFouls[0], msg.consecutiveFouls[1]];
+    }
+    this.rules.pushOutAvailable = Boolean(msg.pushOutAvailable);
+    this.rules.pushOutActive = false;
+    this.rules.awaitingPushOutDecision = Boolean(msg.awaitingPushOutDecision);
+    if (msg.pushOutShooter !== undefined) {
+      this.rules.pushOutShooter = msg.pushOutShooter;
+    }
     this.rules.winner = msg.winner;
     this.winReason = msg.winReason;
     if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
@@ -1499,7 +1650,9 @@ export class PoolGame {
     const variant = msg.foul ? 'foul' : msg.pottedOwnCount > 0 ? 'good' : 'info';
     this.callbacks.onToast(msg.message, variant);
 
-    if (msg.ballInHand) {
+    if (msg.awaitingPushOutDecision) {
+      this.phase = isMyTurn ? 'push-out-decision' : 'remote-turn';
+    } else if (msg.ballInHand) {
       this.behindHeadString = msg.behindHeadString;
       this.placementValid = true;
       this.phase = isMyTurn ? 'ball-in-hand' : 'remote-turn';
@@ -1806,6 +1959,7 @@ export class PoolGame {
       this.rules.currentPlayer,
       this.physics.balls
     );
+    this.lowestBallBeforeShot = this.rules.getLowestBallId(this.physics.balls);
 
     const cue = this.physics.getCueBall();
     if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
@@ -1878,9 +2032,17 @@ export class PoolGame {
       this.physics.balls,
       this.hadClearedGroupBeforeShot,
       this.callPocketMode,
-      this.calledPocket
+      this.calledPocket,
+      this.lowestBallBeforeShot
     );
     this.calledPocket = null;
+
+    if (outcome.respotBallIds && outcome.respotBallIds.length > 0) {
+      for (const id of outcome.respotBallIds) {
+        this.physics.respotBall(id);
+      }
+      this.scene.syncBalls(this.physics.balls, 0);
+    }
 
     if (outcome.winner !== null) {
       this.rackWinner = outcome.winner;
@@ -1943,6 +2105,10 @@ export class PoolGame {
         rackNumber: this.rackNumber,
         ballInHand: needsBallInHand,
         behindHeadString: outcome.behindHeadString,
+        consecutiveFouls: [this.rules.consecutiveFouls[0], this.rules.consecutiveFouls[1]],
+        pushOutAvailable: this.rules.pushOutAvailable,
+        awaitingPushOutDecision: this.rules.awaitingPushOutDecision,
+        pushOutShooter: this.rules.pushOutShooter,
         message: outcome.message,
         foul: outcome.foul,
         pottedOwnCount: outcome.pottedOwnCount,
@@ -1955,6 +2121,30 @@ export class PoolGame {
       this.persistCurrentRackReplay(true);
       this.callbacks.onToast(outcome.message, 'win');
       this.emitHud();
+      return;
+    }
+
+    // Nine-Ball Push Out decision phase!
+    if (outcome.awaitPushOutDecision) {
+      const isAITurn = this.rules.mode === 'ai' && this.rules.currentPlayer === 1;
+      const isRemoteTurn =
+        this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex;
+      this.callbacks.onToast(outcome.message, 'info');
+      if (isAITurn) {
+        this.phase = 'ai-thinking';
+        this.emitHud();
+        setTimeout(() => {
+          if (this.inMenu || !this.rules.awaitingPushOutDecision) return;
+          const choice = this.ai.decidePushOutResponse(this.physics, this.rules);
+          this.resolvePushOutDecision(choice);
+        }, 900);
+      } else if (isRemoteTurn) {
+        this.phase = 'remote-turn';
+        this.emitHud();
+      } else {
+        this.phase = 'push-out-decision';
+        this.emitHud();
+      }
       return;
     }
 
@@ -1999,6 +2189,10 @@ export class PoolGame {
       hasBallInHand,
       behindHeadString
     );
+    if (this.aiPendingDecision.declarePushOut) {
+      this.rules.declarePushOut();
+      this.callbacks.onToast('🤖 AI 声明了 Push Out 推杆！', 'info');
+    }
     if (this.aiPendingDecision.placeCue) {
       this.physics.placeCueBall(
         this.aiPendingDecision.placeCue.x,
@@ -2570,10 +2764,15 @@ export class PoolGame {
     const remainingStripes = balls
       .filter((b) => b.id >= 9 && b.id <= 15 && !b.pocketed && !b.pocketing)
       .map((b) => b.id);
+    const remainingNineBalls = balls
+      .filter((b) => b.id >= 1 && b.id <= 9 && !b.pocketed && !b.pocketing)
+      .map((b) => b.id);
+    const lowestBallId = this.rules.getLowestBallId(balls);
     const eightAlive = Boolean(balls[8] && !balls[8].pocketed && !balls[8].pocketing);
 
     return {
       inMenu: this.inMenu,
+      ruleVariant: this.rules.ruleVariant,
       mode: this.rules.mode,
       difficulty: this.ai.difficulty,
       phase: this.phase,
@@ -2585,6 +2784,13 @@ export class PoolGame {
       playerGroups: [this.rules.playerGroups[0], this.rules.playerGroups[1]],
       remainingSolids,
       remainingStripes,
+      remainingNineBalls,
+      lowestBallId,
+      consecutiveFouls: [this.rules.consecutiveFouls[0], this.rules.consecutiveFouls[1]],
+      pushOutAvailable: this.rules.pushOutAvailable,
+      pushOutActive: this.rules.pushOutActive,
+      awaitingPushOutDecision: this.rules.awaitingPushOutDecision,
+      pushOutShooter: this.rules.pushOutShooter,
       eightAlive,
       streaks: [this.rules.streaks[0], this.rules.streaks[1]],
       isBreakShot: this.rules.isBreakShot,

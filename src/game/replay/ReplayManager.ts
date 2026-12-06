@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CallPocketMode, CueSkin, FeltTheme, MatchFormat, POCKET_NAMES, TABLE } from '../constants';
+import { CallPocketMode, CueSkin, FeltTheme, MatchFormat, POCKET_NAMES, RuleVariant, TABLE } from '../constants';
 import { BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { GameMode } from '../rules/EightBallRules';
 
@@ -37,6 +37,7 @@ export interface MatchReplayRecord {
   version: 1;
   createdAt: number;
   mode: GameMode;
+  ruleVariant?: RuleVariant;
   playerNames: [string, string];
   winnerName: string | null;
   winReason: string;

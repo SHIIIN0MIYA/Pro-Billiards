@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PHYSICS, TABLE, BALL_SPECS, BallGroup } from '../constants';
+import { PHYSICS, TABLE, BALL_SPECS, BallGroup, RuleVariant } from '../constants';
 
 export interface BallState {
   id: number;
@@ -197,48 +197,152 @@ export class BilliardsPhysics {
     }
   }
 
-  public setupRack(): void {
+  public setupRack(variant: RuleVariant = '8ball'): void {
     this.balls = [];
     const R = TABLE.BALL_RADIUS;
     const gap = R * 2.008; // Tiny realistic tolerance so break distributes cleanly
     const rowDx = gap * Math.sqrt(3) * 0.5;
 
-    // Standard WPA 8-ball triangle rack:
-    // Apex = 1 (or any solid), center of row 3 = 8, back corners = 1 solid + 1 stripe
-    const rackOrder = [
-      1,
-      9, 2,
-      10, 8, 3,
-      4, 11, 5, 12,
-      13, 6, 14, 7, 15,
-    ];
-
     // Cue ball (id 0)
     this.balls.push(this.createBall(0, TABLE.HEAD_STRING_X, 0));
 
-    let idx = 0;
-    for (let row = 0; row < 5; row++) {
-      const count = row + 1;
-      const x = TABLE.FOOT_SPOT_X + row * rowDx;
-      for (let col = 0; col < count; col++) {
-        const z = (col - (count - 1) * 0.5) * gap;
-        const ballId = rackOrder[idx++];
-        const ball = this.createBall(ballId, x, z);
-        // Random realistic rack orientation for numbered balls
-        ball.quaternion.setFromEuler(
-          new THREE.Euler(
-            (Math.random() - 0.5) * 1.2,
-            Math.random() * Math.PI * 2,
-            (Math.random() - 0.5) * 1.2
-          )
-        );
-        this.balls.push(ball);
+    if (variant === '9ball') {
+      // Official WPA Nine-Ball Diamond Rack:
+      // 1-ball at apex (foot spot), 9-ball dead center (row 2 col 1), 2–8 randomized cleanly around diamond
+      const middlePool = [2, 3, 4, 5, 6, 7, 8];
+      for (let i = middlePool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [middlePool[i], middlePool[j]] = [middlePool[j], middlePool[i]];
+      }
+      const diamondRows: number[][] = [
+        [1],
+        [middlePool[0], middlePool[1]],
+        [middlePool[2], 9, middlePool[3]],
+        [middlePool[4], middlePool[5]],
+        [middlePool[6]],
+      ];
+
+      for (let row = 0; row < diamondRows.length; row++) {
+        const ids = diamondRows[row];
+        const count = ids.length;
+        const x = TABLE.FOOT_SPOT_X + row * rowDx;
+        for (let col = 0; col < count; col++) {
+          const z = (col - (count - 1) * 0.5) * gap;
+          const ball = this.createBall(ids[col], x, z);
+          ball.quaternion.setFromEuler(
+            new THREE.Euler(
+              (Math.random() - 0.5) * 1.2,
+              Math.random() * Math.PI * 2,
+              (Math.random() - 0.5) * 1.2
+            )
+          );
+          this.balls.push(ball);
+        }
+      }
+
+      // Unused balls 10–15 stay cleanly off-table with pocketIndex = -1 (so they never enter the return tray!)
+      for (let id = 10; id <= 15; id++) {
+        const off = this.createBall(id, 0, 0);
+        off.y = -2;
+        off.pocketed = true;
+        off.pocketing = false;
+        off.pocketIndex = -1;
+        this.balls.push(off);
+      }
+    } else {
+      // Standard WPA 8-ball triangle rack:
+      // Apex = 1 (or any solid), center of row 3 = 8, back corners = 1 solid + 1 stripe
+      const rackOrder = [
+        1,
+        9, 2,
+        10, 8, 3,
+        4, 11, 5, 12,
+        13, 6, 14, 7, 15,
+      ];
+
+      let idx = 0;
+      for (let row = 0; row < 5; row++) {
+        const count = row + 1;
+        const x = TABLE.FOOT_SPOT_X + row * rowDx;
+        for (let col = 0; col < count; col++) {
+          const z = (col - (count - 1) * 0.5) * gap;
+          const ballId = rackOrder[idx++];
+          const ball = this.createBall(ballId, x, z);
+          // Random realistic rack orientation for numbered balls
+          ball.quaternion.setFromEuler(
+            new THREE.Euler(
+              (Math.random() - 0.5) * 1.2,
+              Math.random() * Math.PI * 2,
+              (Math.random() - 0.5) * 1.2
+            )
+          );
+          this.balls.push(ball);
+        }
       }
     }
 
     // Sort by ball id for easy lookup (balls[id] === ball with id)
     this.balls.sort((a, b) => a.id - b.id);
     this.resetTelemetry();
+  }
+
+  /**
+   * Respots a ball (e.g. illegally pocketed 9-ball) on the foot spot, or shifted cleanly
+   * along the long string toward the foot rail if occupied (official WPA respot rule).
+   */
+  public respotBall(ballId: number): void {
+    const ball = this.balls[ballId];
+    if (!ball) return;
+    const R = TABLE.BALL_RADIUS;
+    const minDistSq = (R * 2.04) * (R * 2.04);
+    const maxX = TABLE.HALF_LENGTH - R - 0.008;
+
+    let spotX: number = TABLE.FOOT_SPOT_X;
+    let spotZ = 0;
+
+    const isFree = (x: number, z: number): boolean => {
+      if (Math.abs(x) > maxX || Math.abs(z) > TABLE.HALF_WIDTH - R - 0.008) return false;
+      for (const other of this.balls) {
+        if (other.id === ballId || other.pocketed || other.pocketing) continue;
+        const dx = other.x - x;
+        const dz = other.z - z;
+        if (dx * dx + dz * dz < minDistSq) return false;
+      }
+      return true;
+    };
+
+    if (!isFree(spotX, spotZ)) {
+      let found = false;
+      // Slide toward foot rail along long string first (official WPA rule)
+      for (let x = TABLE.FOOT_SPOT_X + 0.01; x <= maxX; x += 0.012) {
+        if (isFree(x, 0)) {
+          spotX = x;
+          spotZ = 0;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        for (let x = TABLE.FOOT_SPOT_X - 0.01; x >= -maxX; x -= 0.012) {
+          if (isFree(x, 0)) {
+            spotX = x;
+            spotZ = 0;
+            found = true;
+            break;
+          }
+        }
+      }
+    }
+
+    ball.x = spotX;
+    ball.y = R;
+    ball.z = spotZ;
+    ball.vx = ball.vy = ball.vz = 0;
+    ball.wx = ball.wy = ball.wz = 0;
+    ball.pocketed = false;
+    ball.pocketing = false;
+    ball.pocketIndex = -1;
+    ball.pocketTime = 0;
   }
 
   private createBall(id: number, x: number, z: number): BallState {

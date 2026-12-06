@@ -9,6 +9,7 @@ import {
   FeltTheme,
   MatchFormat,
   POCKET_NAMES,
+  RuleVariant,
 } from './game/constants';
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
@@ -47,12 +48,21 @@ const p0Emote = document.getElementById('p0-emote')!;
 const p1Emote = document.getElementById('p1-emote')!;
 const modeLabel = document.getElementById('mode-label')!;
 const seriesScoreBadge = document.getElementById('series-score-badge')!;
+const nineballStrip = document.getElementById('nineball-strip')!;
 const turnStatus = document.getElementById('turn-status')!;
 const reconnectBanner = document.getElementById('reconnect-banner')!;
 const reconnectText = document.getElementById('reconnect-text')!;
 const btnReconnectAbort = document.getElementById('btn-reconnect-abort')!;
+const settingRuleGroup = document.getElementById('setting-rule-group')!;
 const settingFormatGroup = document.getElementById('setting-format-group')!;
 const settingCallPocketGroup = document.getElementById('setting-call-pocket-group')!;
+const pushoutOfferBar = document.getElementById('pushout-offer-bar')!;
+const pushoutOfferText = document.getElementById('pushout-offer-text')!;
+const btnDeclarePushout = document.getElementById('btn-declare-pushout')!;
+const pushoutDecisionBar = document.getElementById('pushout-decision-bar')!;
+const pushoutDecisionText = document.getElementById('pushout-decision-text')!;
+const btnPushoutShoot = document.getElementById('btn-pushout-shoot')!;
+const btnPushoutPass = document.getElementById('btn-pushout-pass')!;
 const btnReplayShot = document.getElementById('btn-replay-shot')!;
 const btnGameoverReplay = document.getElementById('btn-gameover-replay')!;
 const btnGameoverReplayFull = document.getElementById('btn-gameover-replay-full')!;
@@ -288,14 +298,18 @@ function updateHud(snap: HudSnapshot): void {
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
   btnMute.textContent = snap.muted ? '🔇' : '🔊';
 
-  // Hide mode/format/call-pocket switching inside settings while in LAN match
+  // Hide mode/rule/format/call-pocket switching inside settings while in LAN match
+  settingRuleGroup.classList.toggle('hidden', snap.mode === 'lan' && !snap.inMenu);
   settingModeGroup.classList.toggle('hidden', snap.inMenu || snap.mode === 'lan');
   settingFormatGroup.classList.toggle('hidden', snap.mode === 'lan');
   settingCallPocketGroup.classList.toggle('hidden', snap.mode === 'lan');
   btnRestartMatch.classList.toggle('hidden', snap.inMenu);
   btnBackHome.classList.toggle('hidden', snap.inMenu);
 
-  // Sync settings & LAN avatar/format/call-pocket selectors
+  // Sync settings & LAN rule/avatar/format/call-pocket selectors
+  syncSegmented('home-rule-selector', 'rule', snap.ruleVariant);
+  syncSegmented('rule-selector', 'rule', snap.ruleVariant);
+  syncSegmented('lan-rule-selector', 'rule', snap.ruleVariant);
   syncSegmented('mode-selector', 'mode', snap.mode);
   syncSegmented('diff-selector', 'diff', snap.difficulty);
   syncSegmented('format-selector', 'format', String(snap.matchFormat));
@@ -333,36 +347,77 @@ function updateHud(snap: HudSnapshot): void {
   p0Card.classList.toggle('active', snap.currentPlayer === 0 && snap.phase !== 'game-over');
   p1Card.classList.toggle('active', snap.currentPlayer === 1 && snap.phase !== 'game-over');
 
+  const isNineBall = snap.ruleVariant === '9ball';
   const formatGroup = (g: 'solid' | 'stripe' | null) =>
     g === 'solid' ? '全色 1-7' : g === 'stripe' ? '花色 9-15' : '开放球局';
 
-  p0Group.textContent = isPractice ? '自由击球' : formatGroup(snap.playerGroups[0]);
-  p1Group.textContent = formatGroup(snap.playerGroups[1]);
+  if (isNineBall) {
+    const lowLabel = snap.lowestBallId ? `先碰 ${snap.lowestBallId} 号` : '清台';
+    p0Group.textContent = isPractice ? '9球特训' : snap.currentPlayer === 0 ? lowLabel : '等待出杆';
+    p1Group.textContent = snap.currentPlayer === 1 ? lowLabel : '等待出杆';
+  } else {
+    p0Group.textContent = isPractice ? '自由击球' : formatGroup(snap.playerGroups[0]);
+    p1Group.textContent = formatGroup(snap.playerGroups[1]);
+  }
 
   p0Streak.textContent = snap.streaks[0] >= 2 ? `🔥 x${snap.streaks[0]}` : '';
   p1Streak.textContent = snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
 
-  if (isPractice) {
-    const remainingTotal =
-      snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
-    p0Balls.innerHTML = `<span style="font-size:12px;color:#94a3b8">台面剩余目标球：${remainingTotal} 颗</span>`;
+  if (isNineBall) {
+    const renderNinePlayerInfo = (el: HTMLElement, playerIdx: 0 | 1) => {
+      const f = snap.consecutiveFouls[playerIdx];
+      const foulHtml =
+        f > 0
+          ? `<span class="foul-warn-pill ${f >= 2 ? 'danger' : ''}">${f >= 2 ? '🚨' : '⚠️'} 连犯 ${f}/3</span>`
+          : `<span style="font-size:11px;color:#94a3b8">9 球先碰最小号 · 早进 9 胜</span>`;
+      el.innerHTML = foulHtml;
+    };
+    if (isPractice) {
+      p0Balls.innerHTML = `<span style="font-size:12px;color:#94a3b8">剩余 1–9 号球：${snap.remainingNineBalls.length} 颗 · 最小号 ${snap.lowestBallId ?? '-'}</span>`;
+    } else {
+      renderNinePlayerInfo(p0Balls, 0);
+      renderNinePlayerInfo(p1Balls, 1);
+    }
+    nineballStrip.classList.toggle('hidden', snap.isReplaying);
+    if (!snap.isReplaying) {
+      const aliveSet = new Set(snap.remainingNineBalls);
+      nineballStrip.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        .map((id) => {
+          const spec = BALL_SPECS[id];
+          const alive = aliveSet.has(id);
+          const isTarget = alive && id === snap.lowestBallId && !snap.pushOutActive;
+          const isNine = id === 9;
+          const cls = `${isNine ? 'is-nine' : ''} ${alive ? '' : 'is-potted'} ${isTarget ? 'is-target' : ''}`;
+          const bg = isNine ? '' : `background:${spec?.color || '#334155'}`;
+          return `<span class="nineball-dot ${cls}" style="${bg}">${id}</span>`;
+        })
+        .join('');
+    }
   } else {
-    renderMiniBalls(p0Balls, snap.playerGroups[0], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
-    renderMiniBalls(p1Balls, snap.playerGroups[1], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
+    nineballStrip.classList.add('hidden');
+    if (isPractice) {
+      const remainingTotal =
+        snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
+      p0Balls.innerHTML = `<span style="font-size:12px;color:#94a3b8">台面剩余目标球：${remainingTotal} 颗</span>`;
+    } else {
+      renderMiniBalls(p0Balls, snap.playerGroups[0], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
+      renderMiniBalls(p1Balls, snap.playerGroups[1], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
+    }
   }
 
   // Center pill + Bo3/Bo5 Series Score Badge
+  const rulePrefix = isNineBall ? '美式 9 球' : '美式 8 球';
   if (snap.isReplaying && snap.replayTitle) {
     modeLabel.textContent = `🎬 ${snap.replayTitle}`;
   } else {
     modeLabel.textContent =
       snap.mode === 'ai'
-        ? `美式 8 球 · 人机 (${diffLabel})`
+        ? `${rulePrefix} · 人机 (${diffLabel})`
         : snap.mode === 'lan'
-          ? '📡 局域网实时对战'
+          ? `📡 ${rulePrefix} · 局域网对战`
           : snap.mode === 'pvp'
-            ? '美式 8 球 · 双人同屏'
-            : '自由练习模式';
+            ? `${rulePrefix} · 双人同屏`
+            : `${rulePrefix} · 自由练习`;
   }
 
   if (snap.matchFormat > 1 && !isPractice && !snap.isReplaying) {
@@ -376,6 +431,8 @@ function updateHud(snap: HudSnapshot): void {
     turnStatus.textContent = snap.replayPaused ? '回放已暂停 · 可拖动进度条或走动观察' : '全局回放中 · 可切俯视 / 走动观察';
   } else if (snap.phase === 'game-over') {
     turnStatus.textContent = '比赛结束';
+  } else if (snap.phase === 'push-out-decision') {
+    turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 选择接受推杆或交还球权`;
   } else if (snap.phase === 'shooting') {
     turnStatus.textContent = '球体滚动中…';
   } else if (snap.phase === 'ai-thinking') {
@@ -386,6 +443,10 @@ function updateHud(snap: HudSnapshot): void {
     turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 摆放自由球`;
   } else if (snap.isBreakShot) {
     turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 开球`;
+  } else if (snap.pushOutActive) {
+    turnStatus.textContent = `${snap.playerNames[snap.currentPlayer]} · 🚀 Push Out 推杆`;
+  } else if (isNineBall && snap.lowestBallId !== null && !isPractice) {
+    turnStatus.textContent = `轮到 ${snap.playerNames[snap.currentPlayer]} · 先碰 ${snap.lowestBallId} 号`;
   } else {
     turnStatus.textContent = `轮到 ${snap.playerNames[snap.currentPlayer]}`;
   }
@@ -399,10 +460,12 @@ function updateHud(snap: HudSnapshot): void {
   freeroamIcon.textContent = isFreeRoam ? '🎯' : '🚶';
   freeroamLabel.textContent = isFreeRoam ? '回球杆' : '走动';
 
-  // Hide shooting controls while spectating, replaying, OR walking around in first-person free-roam
-  hudRight.classList.toggle('hidden', snap.isSpectator || isFreeRoam || snap.isReplaying);
+  // Hide shooting controls while spectating, replaying, Push Out deciding, OR walking around in first-person free-roam
+  const hideShootUi =
+    snap.isSpectator || isFreeRoam || snap.isReplaying || snap.phase === 'push-out-decision';
+  hudRight.classList.toggle('hidden', hideShootUi);
   hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
-  fineAimWidget.classList.toggle('hidden', snap.isSpectator || isFreeRoam || snap.isReplaying);
+  fineAimWidget.classList.toggle('hidden', hideShootUi);
 
   // Replay button, saved count badge, & Full-Match Cinema Replay Studio Bar
   homeReplayCount.textContent = String(snap.savedReplayCount);
@@ -518,6 +581,42 @@ function updateHud(snap: HudSnapshot): void {
       : '全桌自由球：在屏幕任意处滑动摆球（慢滑更精细）';
     (btnConfirmBih as HTMLButtonElement).disabled = !snap.placementValid;
     btnConfirmBih.style.opacity = snap.placementValid ? '1' : '0.45';
+  }
+
+  // Nine-Ball Push Out offer & opponent decision banners
+  const isLocalHumanShooter =
+    !snap.isSpectator &&
+    !snap.isReplaying &&
+    !isFreeRoam &&
+    (snap.mode === 'pvp' ||
+      (snap.mode === 'ai' && snap.currentPlayer === 0) ||
+      (snap.mode === 'lan' && snap.currentPlayer === snap.localPlayerIndex));
+  const showPushOutOffer =
+    snap.ruleVariant === '9ball' &&
+    snap.phase === 'aiming' &&
+    isLocalHumanShooter &&
+    (snap.pushOutAvailable || snap.pushOutActive);
+  pushoutOfferBar.classList.toggle('hidden', !showPushOutOffer);
+  if (showPushOutOffer) {
+    if (snap.pushOutActive) {
+      pushoutOfferText.textContent = '🚀 推杆已激活：可将母球推至任意安全位置（不限先碰最小号）';
+      btnDeclarePushout.classList.add('hidden');
+    } else {
+      pushoutOfferText.textContent = '🚀 开球后首杆 · 可声明 Push Out 推杆';
+      btnDeclarePushout.classList.remove('hidden');
+    }
+  }
+
+  const showPushOutDecision =
+    snap.ruleVariant === '9ball' &&
+    snap.phase === 'push-out-decision' &&
+    !snap.isSpectator &&
+    !snap.isReplaying;
+  pushoutDecisionBar.classList.toggle('hidden', !showPushOutDecision);
+  if (showPushOutDecision) {
+    const pusherName = snap.playerNames[snap.pushOutShooter] || '对手';
+    const deciderName = snap.playerNames[snap.currentPlayer] || '你';
+    pushoutDecisionText.textContent = `${pusherName} 已推杆 · 请 ${deciderName} 选择：`;
   }
 
   // Slow-motion highlight badge
@@ -642,6 +741,7 @@ function broadcastRosterFromHost(): void {
     matchStarted: lanMatchStarted,
     matchFormat: game.matchFormat,
     callPocketMode: game.callPocketMode,
+    ruleVariant: game.ruleVariant,
   });
   renderRoomRoster();
 }
@@ -693,7 +793,7 @@ function renderRoomRoster(): void {
   }
 
   const isHost = lanClient.role === 'host';
-  for (const selId of ['lan-format-selector', 'lan-call-pocket-selector']) {
+  for (const selId of ['lan-rule-selector', 'lan-format-selector', 'lan-call-pocket-selector']) {
     const wrap = document.getElementById(selId);
     if (wrap) {
       wrap.querySelectorAll('button').forEach((b) => {
@@ -778,6 +878,9 @@ const lanClient = new LanClient({
       if (msg.callPocketMode) {
         game.setCallPocketMode(msg.callPocketMode);
       }
+      if (msg.ruleVariant) {
+        game.setRuleVariant(msg.ruleVariant, false);
+      }
       lanRoomLobby.classList.remove('hidden');
       renderRoomRoster();
       return;
@@ -799,6 +902,7 @@ const lanClient = new LanClient({
         p1Halo: msg.p1Halo,
         matchFormat: msg.matchFormat,
         callPocketMode: msg.callPocketMode,
+        ruleVariant: msg.ruleVariant,
       });
       return;
     }
@@ -1024,6 +1128,7 @@ btnLanStartMatch.addEventListener('click', () => {
     p1Halo: p1.haloColor || 'emerald',
     matchFormat: game.matchFormat,
     callPocketMode: game.callPocketMode,
+    ruleVariant: game.ruleVariant,
   });
   const mySeat =
     p0.clientId === lanClient.clientId
@@ -1039,6 +1144,7 @@ btnLanStartMatch.addEventListener('click', () => {
     p1Halo: p1.haloColor || 'emerald',
     matchFormat: game.matchFormat,
     callPocketMode: game.callPocketMode,
+    ruleVariant: game.ruleVariant,
   });
 });
 
@@ -1530,7 +1636,7 @@ function renderReplayLibrary(): void {
           <div class="replay-lib-info">
             <div class="replay-lib-title-row">
               <span class="replay-lib-title">${title}</span>
-              <span class="replay-lib-tag">${modeMap[rec.mode] || rec.mode} · 第${rec.rackNumber || 1}局</span>
+              <span class="replay-lib-tag">${rec.ruleVariant === '9ball' ? '9球' : '8球'} · ${modeMap[rec.mode] || rec.mode} · 第${rec.rackNumber || 1}局</span>
               <span class="replay-lib-tag">${winnerTag}</span>
             </div>
             <div class="replay-lib-meta">${timeStr} · 共 ${rec.shots.length} 杆 · 时长 ${durStr}</div>
@@ -1703,6 +1809,33 @@ const bindCallPocketSelector = (elId: string, isLanLobby = false) => {
 };
 bindCallPocketSelector('call-pocket-selector', false);
 bindCallPocketSelector('lan-call-pocket-selector', true);
+
+// v1.3.0 Nine-Ball / Eight-Ball Rule Variant & Push Out controls
+const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLanLobby?: boolean }) => {
+  document.getElementById(elId)?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!btn?.dataset.rule || btn.disabled) return;
+    const rule = btn.dataset.rule as RuleVariant;
+    if (rule !== '8ball' && rule !== '9ball') return;
+    game.setRuleVariant(rule, Boolean(opts.restartIfInGame));
+    if (opts.isLanLobby && lanClient.role === 'host') {
+      broadcastRosterFromHost();
+    }
+    showToast(
+      rule === '9ball'
+        ? '🟡 已切换为：美式 9 球（1–9 菱形摆球 · 先碰最小号 · 早进 9 胜 · Push Out）'
+        : '🎱 已切换为：美式 8 球（15 球标准三角摆球）',
+      'info'
+    );
+  });
+};
+bindRuleSelector('home-rule-selector', { restartIfInGame: false });
+bindRuleSelector('rule-selector', { restartIfInGame: true });
+bindRuleSelector('lan-rule-selector', { isLanLobby: true });
+
+btnDeclarePushout.addEventListener('click', () => game.declarePushOut());
+btnPushoutShoot.addEventListener('click', () => game.resolvePushOutDecision('shoot'));
+btnPushoutPass.addEventListener('click', () => game.resolvePushOutDecision('pass'));
 
 // v1.1.0 Format & Dynamic 3D Avatar Emoji/Halo Selectors
 const bindFormatSelector = (elId: string, isLanLobby = false) => {

@@ -1263,7 +1263,8 @@ body,
 }
 
 .home-topbar,
-.home-mode-grid {
+.home-mode-grid,
+.home-rule-switcher {
   pointer-events: auto;
 }
 
@@ -2764,5 +2765,191 @@ body,
   .replay-ctrl-btn {
     padding: 4px 8px;
     font-size: 10.5px;
+  }
+}
+
+/* ==================== v1.3.0: NINE-BALL RULE SWITCHER, 1-9 TARGET STRIP & PUSH OUT ==================== */
+.home-rule-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(9, 15, 28, 0.78);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.home-rule-switcher button {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 800;
+  padding: 7px 18px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+.home-rule-switcher button:hover {
+  color: #ffffff;
+}
+
+.home-rule-switcher button.active {
+  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+  color: #061224;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+}
+
+.home-rule-switcher button[data-rule='9ball'].active {
+  background: linear-gradient(135deg, #eab308, #fde047);
+  color: #111827;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.58);
+}
+
+.nineball-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 4px 0 3px;
+}
+
+.nineball-dot {
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #ffffff;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  transition: transform 0.18s ease, opacity 0.2s ease, box-shadow 0.18s ease;
+}
+
+.nineball-dot.is-nine {
+  background: linear-gradient(
+    to bottom,
+    #f8fafc 0%,
+    #f8fafc 24%,
+    #f2c12e 25%,
+    #f2c12e 75%,
+    #f8fafc 76%,
+    #f8fafc 100%
+  );
+  color: #0f172a;
+  text-shadow: 0 0 3px #ffffff;
+}
+
+.nineball-dot.is-potted {
+  opacity: 0.18;
+  filter: grayscale(0.75);
+  transform: scale(0.84);
+}
+
+.nineball-dot.is-target {
+  transform: scale(1.22);
+  border-color: #fef08a;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.92);
+  animation: nineTargetPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes nineTargetPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.75);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(250, 204, 21, 1);
+  }
+}
+
+.pushout-bar {
+  position: fixed;
+  bottom: 94px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 33;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 999px;
+  background: rgba(11, 19, 36, 0.94);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.62);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.pushout-bar.pushout-decision-bar {
+  bottom: 52px;
+  border-color: rgba(250, 204, 21, 0.72);
+}
+
+.pushout-text {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.pushout-btn {
+  padding: 6px 13px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+
+.foul-warn-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.foul-warn-pill.danger {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.8);
+  color: #fecaca;
+}
+
+@media (max-height: 520px) {
+  .home-rule-switcher {
+    margin-top: 6px;
+    padding: 3px;
+  }
+  .home-rule-switcher button {
+    font-size: 11px;
+    padding: 4px 12px;
+  }
+  .nineball-dot {
+    width: 15px;
+    height: 15px;
+    font-size: 8px;
+  }
+  .pushout-bar {
+    bottom: 54px;
+    padding: 5px 8px 5px 10px;
+    gap: 6px;
+  }
+  .pushout-bar.pushout-decision-bar {
+    bottom: 12px;
+  }
+  .pushout-text {
+    font-size: 11px;
+  }
+  .pushout-btn {
+    padding: 4px 10px;
+    font-size: 11px;
   }
 }

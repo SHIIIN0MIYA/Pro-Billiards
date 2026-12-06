@@ -48,6 +48,10 @@
           <div class="hero-kicker">WORLD TOURNAMENT EDITION</div>
           <h1 class="hero-title">PRO 3D BILLIARDS</h1>
           <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
+          <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
+            <button type="button" data-rule="8ball" class="active">🎱 美式 8 球</button>
+            <button type="button" data-rule="9ball">🟡 美式 9 球</button>
+          </div>
         </div>
 
         <div class="home-mode-grid">
@@ -107,6 +111,7 @@
           <div class="center-pill">
             <div class="mode-title" id="mode-label">美式 8 球 · 人机对战</div>
             <div class="series-score-badge hidden" id="series-score-badge">Bo3 · 第 1 局 · 0 : 0</div>
+            <div class="nineball-strip hidden" id="nineball-strip" title="美式 9 球剩余目标球（金框为本杆必先触碰的最小号球）"></div>
             <div class="turn-status" id="turn-status">准备开球</div>
           </div>
 
@@ -292,6 +297,19 @@
           <button class="primary-btn" id="btn-confirm-bih">确认摆球 (Enter)</button>
         </div>
 
+        <!-- Nine-Ball Push Out Offer / Active Bar -->
+        <div class="pushout-bar hidden" id="pushout-offer-bar">
+          <span class="pushout-text" id="pushout-offer-text">🚀 开球后首杆 · 可声明 Push Out 推杆</span>
+          <button type="button" class="primary-btn pushout-btn" id="btn-declare-pushout">声明推杆</button>
+        </div>
+
+        <!-- Nine-Ball Push Out Opponent Decision Banner -->
+        <div class="pushout-bar pushout-decision-bar hidden" id="pushout-decision-bar">
+          <span class="pushout-text" id="pushout-decision-text">对手已完成 Push Out 推杆，请选择：</span>
+          <button type="button" class="primary-btn pushout-btn" id="btn-pushout-shoot">🎯 亲自击球</button>
+          <button type="button" class="secondary-btn pushout-btn" id="btn-pushout-pass">↩ 让对方继续打</button>
+        </div>
+
         <!-- Call Pocket Selector Bar (Click 3D pocket OR tap quick button!) -->
         <div class="call-pocket-bar hidden" id="call-pocket-bar">
           <span class="cp-label" id="cp-label">🎯 指定袋口</span>
@@ -468,6 +486,15 @@
               <div class="roster-spec-list" id="roster-spec-list">暂无观战者</div>
             </div>
 
+            <!-- LAN Rule Variant Selector (8-Ball / 9-Ball) -->
+            <div class="lan-inline-setting">
+              <span class="lan-inline-label">球局规则</span>
+              <div class="segmented" id="lan-rule-selector">
+                <button data-rule="8ball" class="active">🎱 美式 8 球</button>
+                <button data-rule="9ball">🟡 美式 9 球</button>
+              </div>
+            </div>
+
             <!-- LAN Series Format Selector (Host editable, Guests view live sync) -->
             <div class="lan-inline-setting">
               <span class="lan-inline-label">抢局赛制</span>
@@ -531,6 +558,14 @@
           <div class="modal-header">
             <h2>比赛设置与球馆装扮</h2>
             <button class="close-btn" id="btn-close-settings">✕</button>
+          </div>
+
+          <div class="setting-group" id="setting-rule-group">
+            <label>赛事规则（8 球 / 9 球）</label>
+            <div class="segmented" id="rule-selector">
+              <button data-rule="8ball" class="active">🎱 美式 8 球</button>
+              <button data-rule="9ball">🟡 美式 9 球</button>
+            </div>
           </div>
 
           <div class="setting-group" id="setting-mode-group">

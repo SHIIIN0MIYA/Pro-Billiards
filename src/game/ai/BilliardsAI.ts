@@ -10,6 +10,7 @@ export interface AIShotDecision {
   spinY: number;
   placeCue?: { x: number; z: number };
   targetPocket?: number;
+  declarePushOut?: boolean;
 }
 
 export class BilliardsAI {
@@ -70,8 +71,47 @@ export class BilliardsAI {
       return this.applyDifficultyNoise(evaluated.decision);
     }
 
+    // 2.5 Nine-Ball tactical Push Out: if snookered from the lowest ball right after break, push to open table!
+    if (
+      rules.ruleVariant === '9ball' &&
+      rules.pushOutAvailable &&
+      !hasBallInHand &&
+      legalIds.length > 0
+    ) {
+      const lowBall = balls[legalIds[0]];
+      if (lowBall && this.isPathBlocked(balls, cue.x, cue.z, lowBall.x, lowBall.z, 0, lowBall.id)) {
+        const openX = cue.x > 0 ? -0.35 : 0.35;
+        const openZ = cue.z > 0 ? -0.25 : 0.25;
+        const dx = openX - cue.x;
+        const dz = openZ - cue.z;
+        const len = Math.hypot(dx, dz) || 1;
+        return {
+          dirX: dx / len,
+          dirZ: dz / len,
+          power: 0.32,
+          spinX: 0,
+          spinY: 0,
+          declarePushOut: true,
+        };
+      }
+    }
+
     // 3. Fallback: safe legal contact
-    return this.applyDifficultyNoise(this.buildSafetyShot(physics, legalIds, cue.x, cue.z));
+    return this.applyDifficultyNoise(
+      this.buildSafetyShot(physics, legalIds, cue.x, cue.z, undefined, rules.ruleVariant === '9ball' ? 9 : 8)
+    );
+  }
+
+  /**
+   * Nine-Ball Push Out response: AI decides whether to take the shot or hand it back to the pusher!
+   */
+  public decidePushOutResponse(physics: BilliardsPhysics, rules: EightBallRules): 'shoot' | 'pass' {
+    const low = rules.getLowestBallId(physics.balls);
+    if (low === null) return 'shoot';
+    const cue = physics.getCueBall();
+    const res = this.evaluateFromCuePos(physics, [low], cue.x, cue.z);
+    const threshold = this.difficulty === 'pro' ? 0.38 : this.difficulty === 'normal' ? 0.28 : 0.18;
+    return res && res.score >= threshold ? 'shoot' : 'pass';
   }
 
   private generateCuePlacementCandidates(
@@ -238,7 +278,8 @@ export class BilliardsAI {
     legalIds: number[],
     cueX: number,
     cueZ: number,
-    placeCue?: { x: number; z: number }
+    placeCue?: { x: number; z: number },
+    fallbackBallId = 8
   ): AIShotDecision {
     // Try to hit the clearest legal ball directly
     let bestTarget: BallState | null = null;
@@ -271,7 +312,7 @@ export class BilliardsAI {
     }
 
     // If completely snookered, pick first legal ball direction or rail kick
-    const anyLegal = legalIds.length > 0 ? physics.balls[legalIds[0]] : physics.balls[8];
+    const anyLegal = legalIds.length > 0 ? physics.balls[legalIds[0]] : physics.balls[fallbackBallId];
     const dx = (anyLegal?.x ?? 0) - cueX;
     const dz = (anyLegal?.z ?? 0) - cueZ;
     const len = Math.hypot(dx, dz) || 1;

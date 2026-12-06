@@ -176,6 +176,7 @@ export type AvatarMood = 'base' | 'charge' | 'happy' | 'shock' | 'win';
 export type AvatarHaloColor = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
 export type MatchFormat = 1 | 3 | 5;
 export type CallPocketMode = 'off' | 'eight-only' | 'all';
+export type RuleVariant = '8ball' | '9ball';
 
 export const POCKET_NAMES: string[] = [
   '左上角袋',

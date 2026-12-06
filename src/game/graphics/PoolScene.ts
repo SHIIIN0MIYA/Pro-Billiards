@@ -2369,20 +2369,27 @@ export class PoolScene {
   public syncBalls(balls: BallState[], dt = 0.016): void {
     const R = TABLE.BALL_RADIUS;
 
-    // 1. Enqueue newly pocketed object balls into the motorized under-table return system
+    // 1. Prune respotted balls & enqueue newly pocketed object balls (with valid pocketIndex >= 0)
+    const activeIds = new Set<number>();
     for (const b of balls) {
       if (b.id === 0) continue;
-      if (b.pocketed && !this.returnTransits.some((s) => s.id === b.id)) {
-        const slotIndex = this.returnTransits.length;
-        this.returnTransits.push({
-          id: b.id,
-          slotIndex,
-          waypoints: this.createReturnWaypoints(b.pocketIndex >= 0 ? b.pocketIndex : 0, slotIndex),
-          segmentIndex: 0,
-          segmentProgress: 0,
-          arrived: false,
-        });
+      if (b.pocketed && b.pocketIndex >= 0) {
+        activeIds.add(b.id);
+        if (!this.returnTransits.some((s) => s.id === b.id)) {
+          const slotIndex = this.returnTransits.length;
+          this.returnTransits.push({
+            id: b.id,
+            slotIndex,
+            waypoints: this.createReturnWaypoints(b.pocketIndex, slotIndex),
+            segmentIndex: 0,
+            segmentProgress: 0,
+            arrived: false,
+          });
+        }
       }
+    }
+    if (this.returnTransits.length > 0) {
+      this.returnTransits = this.returnTransits.filter((tr) => activeIds.has(tr.id));
     }
 
     // 2. Advance every transiting ball along its 3D mechanical route & animate motorized belts/rollers!

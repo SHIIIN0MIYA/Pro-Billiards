@@ -1,5 +1,12 @@
 import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core';
-import { AvatarEmoji, AvatarHaloColor, AvatarMood, CallPocketMode, MatchFormat } from '../constants';
+import {
+  AvatarEmoji,
+  AvatarHaloColor,
+  AvatarMood,
+  CallPocketMode,
+  MatchFormat,
+  RuleVariant,
+} from '../constants';
 import { PlayerGroup } from '../rules/EightBallRules';
 
 export interface DiscoveredRoom {
@@ -81,6 +88,7 @@ export type LanMessage =
       matchStarted: boolean;
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
+      ruleVariant?: RuleVariant;
     }
   | {
       type: 'start-match';
@@ -94,6 +102,7 @@ export type LanMessage =
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
+      ruleVariant?: RuleVariant;
     }
   | {
       type: 'midgame-sync';
@@ -108,6 +117,7 @@ export type LanMessage =
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
+      ruleVariant?: RuleVariant;
       calledPocket?: number | null;
       matchScores?: [number, number];
       rackNumber?: number;
@@ -116,10 +126,17 @@ export type LanMessage =
       playerGroups: [PlayerGroup, PlayerGroup];
       isBreakShot: boolean;
       streaks: [number, number];
+      consecutiveFouls?: [number, number];
+      pushOutAvailable?: boolean;
+      pushOutActive?: boolean;
+      awaitingPushOutDecision?: boolean;
+      pushOutShooter?: number;
       ballInHand?: boolean;
       behindHeadString?: boolean;
     }
   | { type: 'call-pocket'; pocketIndex: number | null }
+  | { type: 'push-out-declare' }
+  | { type: 'push-out-decision'; action: 'shoot' | 'pass' }
   | {
       type: 'aim';
       angle: number;
@@ -155,6 +172,10 @@ export type LanMessage =
       rackNumber?: number;
       ballInHand: boolean;
       behindHeadString: boolean;
+      consecutiveFouls?: [number, number];
+      pushOutAvailable?: boolean;
+      awaitingPushOutDecision?: boolean;
+      pushOutShooter?: number;
       message: string;
       foul: boolean;
       pottedOwnCount: number;
