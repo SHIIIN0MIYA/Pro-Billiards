@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core';
-import { AvatarEmoji, AvatarHaloColor, AvatarMood, MatchFormat } from '../constants';
+import { AvatarEmoji, AvatarHaloColor, AvatarMood, CallPocketMode, MatchFormat } from '../constants';
 import { PlayerGroup } from '../rules/EightBallRules';
 
 export interface DiscoveredRoom {
@@ -80,6 +80,7 @@ export type LanMessage =
       members: LanRoomMember[];
       matchStarted: boolean;
       matchFormat?: MatchFormat;
+      callPocketMode?: CallPocketMode;
     }
   | {
       type: 'start-match';
@@ -92,6 +93,7 @@ export type LanMessage =
       p0Halo?: AvatarHaloColor;
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
+      callPocketMode?: CallPocketMode;
     }
   | {
       type: 'midgame-sync';
@@ -105,6 +107,8 @@ export type LanMessage =
       p0Halo?: AvatarHaloColor;
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
+      callPocketMode?: CallPocketMode;
+      calledPocket?: number | null;
       matchScores?: [number, number];
       rackNumber?: number;
       balls: SyncedBallData[];
@@ -115,6 +119,7 @@ export type LanMessage =
       ballInHand?: boolean;
       behindHeadString?: boolean;
     }
+  | { type: 'call-pocket'; pocketIndex: number | null }
   | {
       type: 'aim';
       angle: number;

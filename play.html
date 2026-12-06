@@ -32,6 +32,7 @@
 
           <div class="home-top-actions">
             <a class="home-chip-btn" id="btn-back-site" href="./index.html" style="text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center;">← 返回官网</a>
+            <button class="home-chip-btn" id="btn-home-replays">🎞️ 回放库 <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
             <button class="home-chip-btn" id="btn-home-customize">🎨 球馆与球杆</button>
             <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
           </div>
@@ -123,6 +124,7 @@
           </div>
 
           <div class="top-actions">
+            <button class="icon-btn hidden" id="btn-replay-shot" title="精彩回放上一杆（支持自由视角与慢放）">🔁</button>
             <button class="icon-btn" id="btn-emote-toggle" title="发送快捷互动短语">💬</button>
             <button class="icon-btn" id="btn-mute" title="开关音效">🔊</button>
             <button class="icon-btn" id="btn-settings" title="模式与设置">⚙️</button>
@@ -290,6 +292,79 @@
           <button class="primary-btn" id="btn-confirm-bih">确认摆球 (Enter)</button>
         </div>
 
+        <!-- Call Pocket Selector Bar (Click 3D pocket OR tap quick button!) -->
+        <div class="call-pocket-bar hidden" id="call-pocket-bar">
+          <span class="cp-label" id="cp-label">🎯 指定袋口</span>
+          <div class="cp-btns" id="cp-btns">
+            <button type="button" data-pocket="0">↖左上</button>
+            <button type="button" data-pocket="4">⬆中上</button>
+            <button type="button" data-pocket="1">↗右上</button>
+            <button type="button" data-pocket="3">↙左下</button>
+            <button type="button" data-pocket="5">⬇中下</button>
+            <button type="button" data-pocket="2">↘右下</button>
+          </div>
+        </div>
+
+        <!-- Full-Match Cinema Replay Studio Dock (Timeline + Ball-Pot Markers + 0.05x~1.00x Speed + Transport + Export) -->
+        <div class="replay-bar hidden" id="replay-bar">
+          <div class="replay-timeline-row">
+            <span class="replay-time" id="replay-time-cur">00:00.0</span>
+            <div class="replay-timeline-wrap" id="replay-timeline-wrap">
+              <div class="replay-track-bg">
+                <div class="replay-progress-fill" id="replay-progress-fill"></div>
+              </div>
+              <div class="replay-shot-ticks" id="replay-shot-ticks"></div>
+              <div class="replay-pot-markers" id="replay-pot-markers"></div>
+              <input
+                type="range"
+                id="replay-scrubber"
+                class="replay-scrubber"
+                min="0"
+                max="1000"
+                step="1"
+                value="0"
+                aria-label="回放进度条"
+              />
+            </div>
+            <span class="replay-time" id="replay-time-total">00:00.0</span>
+          </div>
+
+          <div class="replay-controls-row">
+            <div class="replay-meta-group">
+              <span class="replay-badge">🎬 回放</span>
+              <span class="replay-status-text" id="replay-status-text">第 1/1 杆 · 球手</span>
+            </div>
+
+            <div class="replay-transport">
+              <button type="button" class="replay-ico-btn" id="btn-replay-prev-shot" title="上一杆">⏮</button>
+              <button type="button" class="replay-ico-btn" id="btn-replay-rew" title="快退 3 秒 (←)">⏪</button>
+              <button type="button" class="replay-play-btn" id="btn-replay-playpause" title="播放 / 暂停 (Space)">⏸</button>
+              <button type="button" class="replay-ico-btn" id="btn-replay-fwd" title="快进 3 秒 (→)">⏩</button>
+              <button type="button" class="replay-ico-btn" id="btn-replay-next-shot" title="下一杆">⏭</button>
+            </div>
+
+            <div class="replay-speed-box" title="回放速率调节 (0.05× – 1.00×)">
+              <span class="replay-speed-lbl">速率</span>
+              <input
+                type="range"
+                id="replay-speed-slider"
+                class="replay-speed-slider"
+                min="0.05"
+                max="1.00"
+                step="0.05"
+                value="1.00"
+              />
+              <strong class="replay-speed-val" id="replay-speed-val">1.00×</strong>
+            </div>
+
+            <div class="replay-actions">
+              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-export" title="导出本局回放 JSON">💾 导出</button>
+              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-open-lib" title="打开最近 10 局回放库">🎞️ 回放库</button>
+              <button type="button" class="primary-btn replay-ctrl-btn" id="btn-replay-exit">退出</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Subtle PC Control Hints -->
         <footer class="hud-hints">
           <span>左键拖拽：瞄准/环视</span>
@@ -400,6 +475,16 @@
                 <button data-format="1" class="active">单局</button>
                 <button data-format="3">Bo3 (3局2胜)</button>
                 <button data-format="5">Bo5 (5局3胜)</button>
+              </div>
+            </div>
+
+            <!-- LAN Call Pocket Selector -->
+            <div class="lan-inline-setting">
+              <span class="lan-inline-label">指袋规则（Call Pocket）</span>
+              <div class="segmented" id="lan-call-pocket-selector">
+                <button data-cp="off" class="active">关闭</button>
+                <button data-cp="eight-only">黑 8 指袋</button>
+                <button data-cp="all">全程指袋</button>
               </div>
             </div>
 
@@ -515,6 +600,15 @@
             </div>
           </div>
 
+          <div class="setting-group" id="setting-call-pocket-group">
+            <label>指袋规则（Call Pocket · 出杆前点击袋口指定）</label>
+            <div class="segmented" id="call-pocket-selector">
+              <button data-cp="off" class="active">关闭</button>
+              <button data-cp="eight-only">仅黑 8 指袋</button>
+              <button data-cp="all">全程指袋</button>
+            </div>
+          </div>
+
           <div class="setting-group">
             <label>瞄准辅助档位</label>
             <div class="segmented" id="aim-selector">
@@ -540,8 +634,28 @@
           <p id="winner-reason" class="winner-reason"></p>
           <div class="modal-footer">
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
+            <button class="secondary-btn hidden" id="btn-gameover-replay">🔁 回放最后一杆</button>
+            <button class="secondary-btn hidden" id="btn-gameover-replay-full">🎞️ 回放整局</button>
             <button class="primary-btn" id="btn-play-again">再来一局</button>
           </div>
+        </div>
+      </div>
+
+      <!-- ==================== GLOBAL REPLAY LIBRARY MODAL (AUTO-SAVES LAST 10 RACKS) ==================== -->
+      <div class="modal-backdrop hidden" id="replay-library-modal">
+        <div class="modal-card replay-lib-card">
+          <div class="modal-header">
+            <h2>🎞️ 全局回放库 · 最近 10 局</h2>
+            <div class="replay-lib-header-actions">
+              <button type="button" class="secondary-btn replay-import-btn" id="btn-replay-import">📂 导入 .json</button>
+              <input type="file" id="replay-import-input" accept=".json,application/json" class="hidden" />
+              <button class="close-btn" id="btn-close-replay-lib">✕</button>
+            </div>
+          </div>
+          <p class="replay-lib-tip">
+            每局自动保存确定性录像（最多保留最近 10 局）。支持任意拖拽进度条、点击进球标注跳转、0.05×–1.00× 无级调速、第一人称自由漫游与导出分享。
+          </p>
+          <div class="replay-lib-list" id="replay-library-list"></div>
         </div>
       </div>
     </div>

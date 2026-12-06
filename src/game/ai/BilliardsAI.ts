@@ -9,6 +9,7 @@ export interface AIShotDecision {
   spinX: number;
   spinY: number;
   placeCue?: { x: number; z: number };
+  targetPocket?: number;
 }
 
 export class BilliardsAI {
@@ -222,6 +223,7 @@ export class BilliardsAI {
             power,
             spinX: 0,
             spinY,
+            targetPocket: pocket.id,
           };
         }
       }

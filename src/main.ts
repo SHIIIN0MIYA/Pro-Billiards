@@ -4,9 +4,11 @@ import {
   AvatarEmoji,
   AvatarHaloColor,
   BALL_SPECS,
+  CallPocketMode,
   CueSkin,
   FeltTheme,
   MatchFormat,
+  POCKET_NAMES,
 } from './game/constants';
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
@@ -21,6 +23,8 @@ const gameHud = document.getElementById('game-hud')!;
 const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
 const homeAvatarIcon = document.getElementById('home-avatar-icon')!;
 const homeAiTag = document.getElementById('home-ai-tag')!;
+const btnHomeReplays = document.getElementById('btn-home-replays')!;
+const homeReplayCount = document.getElementById('home-replay-count')!;
 const btnHomeCustomize = document.getElementById('btn-home-customize')!;
 const btnHomeMute = document.getElementById('btn-home-mute')!;
 const btnPlayAi = document.getElementById('btn-play-ai')!;
@@ -48,6 +52,38 @@ const reconnectBanner = document.getElementById('reconnect-banner')!;
 const reconnectText = document.getElementById('reconnect-text')!;
 const btnReconnectAbort = document.getElementById('btn-reconnect-abort')!;
 const settingFormatGroup = document.getElementById('setting-format-group')!;
+const settingCallPocketGroup = document.getElementById('setting-call-pocket-group')!;
+const btnReplayShot = document.getElementById('btn-replay-shot')!;
+const btnGameoverReplay = document.getElementById('btn-gameover-replay')!;
+const btnGameoverReplayFull = document.getElementById('btn-gameover-replay-full')!;
+const callPocketBar = document.getElementById('call-pocket-bar')!;
+const cpLabel = document.getElementById('cp-label')!;
+const cpBtns = document.getElementById('cp-btns')!;
+const replayBar = document.getElementById('replay-bar')!;
+const replayStatusText = document.getElementById('replay-status-text')!;
+const replayTimeCur = document.getElementById('replay-time-cur')!;
+const replayTimeTotal = document.getElementById('replay-time-total')!;
+const replayProgressFill = document.getElementById('replay-progress-fill')!;
+const replayShotTicks = document.getElementById('replay-shot-ticks')!;
+const replayPotMarkers = document.getElementById('replay-pot-markers')!;
+const replayScrubber = document.getElementById('replay-scrubber') as HTMLInputElement;
+const btnReplayPrevShot = document.getElementById('btn-replay-prev-shot')!;
+const btnReplayRew = document.getElementById('btn-replay-rew')!;
+const btnReplayPlayPause = document.getElementById('btn-replay-playpause')!;
+const btnReplayFwd = document.getElementById('btn-replay-fwd')!;
+const btnReplayNextShot = document.getElementById('btn-replay-next-shot')!;
+const replaySpeedSlider = document.getElementById('replay-speed-slider') as HTMLInputElement;
+const replaySpeedVal = document.getElementById('replay-speed-val')!;
+const btnReplayExport = document.getElementById('btn-replay-export')!;
+const btnReplayOpenLib = document.getElementById('btn-replay-open-lib')!;
+const btnReplayExit = document.getElementById('btn-replay-exit')!;
+
+// Replay Library Modal refs
+const replayLibraryModal = document.getElementById('replay-library-modal')!;
+const btnCloseReplayLib = document.getElementById('btn-close-replay-lib')!;
+const btnReplayImport = document.getElementById('btn-replay-import')!;
+const replayImportInput = document.getElementById('replay-import-input') as HTMLInputElement;
+const replayLibraryList = document.getElementById('replay-library-list')!;
 
 const btnEmoteToggle = document.getElementById('btn-emote-toggle')!;
 const emotePicker = document.getElementById('emote-picker')!;
@@ -247,20 +283,25 @@ function updateHud(snap: HudSnapshot): void {
   const diffLabel = snap.difficulty === 'easy' ? '新手' : snap.difficulty === 'pro' ? '大师' : '进阶';
   homeAiTag.textContent = snap.matchFormat > 1 ? `${diffLabel}·Bo${snap.matchFormat}` : diffLabel;
   homeAvatarIcon.textContent = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
+  homeReplayCount.textContent = String(snap.savedReplayCount);
+  homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
   btnMute.textContent = snap.muted ? '🔇' : '🔊';
 
-  // Hide mode/format switching inside settings while in LAN match or while customizing on Home screen
+  // Hide mode/format/call-pocket switching inside settings while in LAN match
   settingModeGroup.classList.toggle('hidden', snap.inMenu || snap.mode === 'lan');
   settingFormatGroup.classList.toggle('hidden', snap.mode === 'lan');
+  settingCallPocketGroup.classList.toggle('hidden', snap.mode === 'lan');
   btnRestartMatch.classList.toggle('hidden', snap.inMenu);
   btnBackHome.classList.toggle('hidden', snap.inMenu);
 
-  // Sync settings & LAN avatar/format selectors
+  // Sync settings & LAN avatar/format/call-pocket selectors
   syncSegmented('mode-selector', 'mode', snap.mode);
   syncSegmented('diff-selector', 'diff', snap.difficulty);
   syncSegmented('format-selector', 'format', String(snap.matchFormat));
   syncSegmented('lan-format-selector', 'format', String(snap.matchFormat));
+  syncSegmented('call-pocket-selector', 'cp', snap.callPocketMode);
+  syncSegmented('lan-call-pocket-selector', 'cp', snap.callPocketMode);
   syncSegmented('avatar-emoji-selector', 'emoji', snap.avatarEmoji);
   syncSegmented('avatar-halo-selector', 'halo', snap.avatarHalo);
   syncSegmented('lan-emoji-selector', 'emoji', snap.avatarEmoji);
@@ -311,23 +352,29 @@ function updateHud(snap: HudSnapshot): void {
   }
 
   // Center pill + Bo3/Bo5 Series Score Badge
-  modeLabel.textContent =
-    snap.mode === 'ai'
-      ? `美式 8 球 · 人机 (${diffLabel})`
-      : snap.mode === 'lan'
-        ? '📡 局域网实时对战'
-        : snap.mode === 'pvp'
-          ? '美式 8 球 · 双人同屏'
-          : '自由练习模式';
+  if (snap.isReplaying && snap.replayTitle) {
+    modeLabel.textContent = `🎬 ${snap.replayTitle}`;
+  } else {
+    modeLabel.textContent =
+      snap.mode === 'ai'
+        ? `美式 8 球 · 人机 (${diffLabel})`
+        : snap.mode === 'lan'
+          ? '📡 局域网实时对战'
+          : snap.mode === 'pvp'
+            ? '美式 8 球 · 双人同屏'
+            : '自由练习模式';
+  }
 
-  if (snap.matchFormat > 1 && !isPractice) {
+  if (snap.matchFormat > 1 && !isPractice && !snap.isReplaying) {
     seriesScoreBadge.textContent = `Bo${snap.matchFormat} · 第 ${snap.rackNumber} 局 · ${snap.matchScores[0]} : ${snap.matchScores[1]}`;
     seriesScoreBadge.classList.remove('hidden');
   } else {
     seriesScoreBadge.classList.add('hidden');
   }
 
-  if (snap.phase === 'game-over') {
+  if (snap.isReplaying) {
+    turnStatus.textContent = snap.replayPaused ? '回放已暂停 · 可拖动进度条或走动观察' : '全局回放中 · 可切俯视 / 走动观察';
+  } else if (snap.phase === 'game-over') {
     turnStatus.textContent = '比赛结束';
   } else if (snap.phase === 'shooting') {
     turnStatus.textContent = '球体滚动中…';
@@ -352,14 +399,57 @@ function updateHud(snap: HudSnapshot): void {
   freeroamIcon.textContent = isFreeRoam ? '🎯' : '🚶';
   freeroamLabel.textContent = isFreeRoam ? '回球杆' : '走动';
 
-  // Hide shooting controls while spectating OR while walking around in first-person free-roam
-  hudRight.classList.toggle('hidden', snap.isSpectator || isFreeRoam);
-  hudLeft.classList.toggle('hidden', snap.isSpectator);
-  fineAimWidget.classList.toggle('hidden', snap.isSpectator || isFreeRoam);
+  // Hide shooting controls while spectating, replaying, OR walking around in first-person free-roam
+  hudRight.classList.toggle('hidden', snap.isSpectator || isFreeRoam || snap.isReplaying);
+  hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
+  fineAimWidget.classList.toggle('hidden', snap.isSpectator || isFreeRoam || snap.isReplaying);
 
-  walkControls.classList.toggle('hidden', !isFreeRoam || snap.phase === 'ball-in-hand');
-  walkHeightControls.classList.toggle('hidden', !isFreeRoam || snap.phase === 'ball-in-hand');
-  freeroamBanner.classList.toggle('hidden', snap.isSpectator || !isFreeRoam || snap.phase === 'ball-in-hand');
+  // Replay button, saved count badge, & Full-Match Cinema Replay Studio Bar
+  homeReplayCount.textContent = String(snap.savedReplayCount);
+  homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
+  btnReplayShot.classList.toggle('hidden', !snap.canReplay);
+  btnGameoverReplay.classList.toggle('hidden', !snap.canReplay);
+  btnGameoverReplayFull.classList.toggle('hidden', !snap.canReplay);
+  replayBar.classList.toggle('hidden', !snap.isReplaying);
+  if (snap.isReplaying) {
+    btnReplayPlayPause.textContent = snap.replayPaused || snap.replayFinished ? '▶' : '⏸';
+    replaySpeedSlider.value = snap.replaySpeed.toFixed(2);
+    replaySpeedVal.textContent = `${snap.replaySpeed.toFixed(2)}×`;
+    replayTimeTotal.textContent = formatReplayTime(snap.replayDuration);
+    syncReplayTimelineMarkers(snap);
+    updateReplayProgressVisual(
+      snap.replayTime,
+      snap.replayDuration,
+      snap.replayShotIndex,
+      snap.replayShotCount,
+      snap.replayShooterName || ''
+    );
+  } else {
+    lastRenderedTimelineSig = '';
+  }
+
+  // Call Pocket Selector Bar
+  const showCpBar =
+    snap.needsCallPocket &&
+    snap.phase === 'aiming' &&
+    !snap.isSpectator &&
+    !snap.isReplaying &&
+    !isFreeRoam;
+  callPocketBar.classList.toggle('hidden', !showCpBar);
+  if (showCpBar) {
+    cpLabel.textContent =
+      snap.calledPocket !== null ? `🎯 目标：${POCKET_NAMES[snap.calledPocket]}` : '🎯 请指定袋口';
+    cpBtns.querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.pocket) === snap.calledPocket);
+    });
+  }
+
+  walkControls.classList.toggle('hidden', !isFreeRoam || (!snap.isReplaying && snap.phase === 'ball-in-hand'));
+  walkHeightControls.classList.toggle('hidden', !isFreeRoam || (!snap.isReplaying && snap.phase === 'ball-in-hand'));
+  freeroamBanner.classList.toggle(
+    'hidden',
+    snap.isSpectator || snap.isReplaying || !isFreeRoam || snap.phase === 'ball-in-hand'
+  );
   spectatorBar.classList.toggle('hidden', !snap.isSpectator);
   if (snap.isSpectator) {
     btnSpecFollow.classList.toggle('active', snap.spectatorViewMode === 'follow');
@@ -380,8 +470,14 @@ function updateHud(snap: HudSnapshot): void {
   spinReadout.textContent = desc.full;
 
   elevationSlider.value = String(snap.elevationDeg);
-  const elevTag =
-    snap.elevationDeg >= 45 ? '强弧线扎杆' : snap.elevationDeg >= 20 ? '弧线扎杆' : '平杆';
+  const isJumpReady = snap.elevationDeg >= 35 && Math.abs(snap.spinX) < 0.38;
+  const elevTag = isJumpReady
+    ? '跳球越障 (Jump)'
+    : snap.elevationDeg >= 45
+      ? '强弧线扎杆'
+      : snap.elevationDeg >= 20
+        ? '弧线扎杆'
+        : '平杆';
   elevationVal.textContent = `${snap.elevationDeg}° · ${elevTag}`;
   elevationPresets.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.elev) === snap.elevationDeg);
@@ -432,8 +528,8 @@ function updateHud(snap: HudSnapshot): void {
     slowmoBadge.classList.add('hidden');
   }
 
-  // Victory / Rack-Finished modal (supports Bo3 / Bo5 next rack!)
-  if (snap.phase === 'game-over' && snap.winner !== null) {
+  // Victory / Rack-Finished modal (hidden temporarily while watching Instant Replay!)
+  if (snap.phase === 'game-over' && snap.winner !== null && !snap.isReplaying) {
     gameoverModal.classList.remove('hidden');
     const isSeriesOngoing = snap.matchFormat > 1 && snap.matchWinner === null && snap.mode !== 'practice';
     if (isSeriesOngoing) {
@@ -454,11 +550,74 @@ function updateHud(snap: HudSnapshot): void {
   }
 }
 
+let replayScrubbing = false;
+let lastRenderedTimelineSig = '';
+
+function formatReplayTime(sec: number): string {
+  const s = Math.max(0, sec);
+  const mins = Math.floor(s / 60);
+  const rem = s - mins * 60;
+  return `${String(mins).padStart(2, '0')}:${rem < 10 ? '0' : ''}${rem.toFixed(1)}`;
+}
+
+function updateReplayProgressVisual(
+  timeSec: number,
+  totalSec: number,
+  shotIdx: number,
+  shotCount: number,
+  shooterName: string
+): void {
+  const ratio = totalSec > 0.001 ? Math.max(0, Math.min(1, timeSec / totalSec)) : 0;
+  replayTimeCur.textContent = formatReplayTime(timeSec);
+  replayTimeTotal.textContent = formatReplayTime(totalSec);
+  replayProgressFill.style.width = `${(ratio * 100).toFixed(2)}%`;
+  if (!replayScrubbing) {
+    replayScrubber.value = String(Math.round(ratio * 1000));
+  }
+  const doneSuffix = totalSec > 0.01 && timeSec >= totalSec - 0.02 ? ' · 完' : '';
+  replayStatusText.textContent = `第 ${shotIdx + 1}/${Math.max(1, shotCount)} 杆 · ${shooterName || '球手'}${doneSuffix}`;
+}
+
+function syncReplayTimelineMarkers(snap: HudSnapshot): void {
+  const sig = `${snap.replayDuration.toFixed(3)}|${snap.replayShotCount}|${snap.replayPots.map((p) => `${p.ballId}@${p.timeSec.toFixed(2)}`).join(',')}`;
+  if (sig === lastRenderedTimelineSig) return;
+  lastRenderedTimelineSig = sig;
+
+  const total = Math.max(0.01, snap.replayDuration);
+  replayShotTicks.innerHTML = snap.replayShots
+    .slice(1)
+    .map((s) => {
+      const pct = Math.max(0, Math.min(100, (s.startSec / total) * 100));
+      return `<span class="replay-shot-tick" style="left:${pct.toFixed(2)}%" title="第 ${s.shotIndex + 1} 杆 (${escapeHtml(s.shooterName)})"></span>`;
+    })
+    .join('');
+
+  replayPotMarkers.innerHTML = snap.replayPots
+    .map((p, idx) => {
+      const pct = Math.max(1.5, Math.min(98.5, (p.timeSec / total) * 100));
+      const spec = BALL_SPECS[p.ballId];
+      const isCue = p.ballId === 0;
+      const isStripe = p.ballId >= 9 && p.ballId <= 15;
+      const cls = isCue ? 'is-cue' : isStripe ? 'is-stripe' : '';
+      const bgStyle = isCue
+        ? ''
+        : isStripe
+          ? `--ball-color:${spec?.color || '#eab308'}`
+          : `background:${spec?.color || '#141518'}`;
+      const numText = isCue ? '白' : String(p.ballId);
+      const ballDesc = isCue ? '母球洗袋' : `${p.ballId}号球`;
+      const tip = `${formatReplayTime(p.timeSec)} · ${ballDesc} → ${p.pocketName}`;
+      return `<button type="button" class="pot-marker-dot ${cls}" data-pot-idx="${idx}" data-tip="${escapeHtml(tip)}" style="left:${pct.toFixed(2)}%;${bgStyle}" title="${escapeHtml(tip)}">${numText}</button>`;
+    })
+    .join('');
+}
+
 // Instantiate the game
 const game = new PoolGame(container, {
   onHudUpdate: updateHud,
   onToast: showToast,
   onEmote: showEmoteBubble,
+  onReplayTick: updateReplayProgressVisual,
 });
 
 nicknameInput.value = game.playerNickname;
@@ -482,6 +641,7 @@ function broadcastRosterFromHost(): void {
     members: roomMembers,
     matchStarted: lanMatchStarted,
     matchFormat: game.matchFormat,
+    callPocketMode: game.callPocketMode,
   });
   renderRoomRoster();
 }
@@ -533,12 +693,14 @@ function renderRoomRoster(): void {
   }
 
   const isHost = lanClient.role === 'host';
-  const lanFmtWrap = document.getElementById('lan-format-selector');
-  if (lanFmtWrap) {
-    lanFmtWrap.querySelectorAll('button').forEach((b) => {
-      (b as HTMLButtonElement).disabled = !isHost;
-      b.style.opacity = isHost ? '1' : '0.68';
-    });
+  for (const selId of ['lan-format-selector', 'lan-call-pocket-selector']) {
+    const wrap = document.getElementById(selId);
+    if (wrap) {
+      wrap.querySelectorAll('button').forEach((b) => {
+        (b as HTMLButtonElement).disabled = !isHost;
+        b.style.opacity = isHost ? '1' : '0.68';
+      });
+    }
   }
   btnLanStartMatch.classList.toggle('hidden', !isHost);
   if (isHost) {
@@ -613,6 +775,9 @@ const lanClient = new LanClient({
       if (msg.matchFormat) {
         game.setMatchFormat(msg.matchFormat);
       }
+      if (msg.callPocketMode) {
+        game.setCallPocketMode(msg.callPocketMode);
+      }
       lanRoomLobby.classList.remove('hidden');
       renderRoomRoster();
       return;
@@ -633,6 +798,7 @@ const lanClient = new LanClient({
         p0Halo: msg.p0Halo,
         p1Halo: msg.p1Halo,
         matchFormat: msg.matchFormat,
+        callPocketMode: msg.callPocketMode,
       });
       return;
     }
@@ -857,6 +1023,7 @@ btnLanStartMatch.addEventListener('click', () => {
     p0Halo: p0.haloColor || 'gold',
     p1Halo: p1.haloColor || 'emerald',
     matchFormat: game.matchFormat,
+    callPocketMode: game.callPocketMode,
   });
   const mySeat =
     p0.clientId === lanClient.clientId
@@ -871,6 +1038,7 @@ btnLanStartMatch.addEventListener('click', () => {
     p0Halo: p0.haloColor || 'gold',
     p1Halo: p1.haloColor || 'emerald',
     matchFormat: game.matchFormat,
+    callPocketMode: game.callPocketMode,
   });
 });
 
@@ -910,6 +1078,7 @@ btnHomeMute.addEventListener('click', () => game.toggleMute());
 const activePointers = new Map<number, { x: number; y: number }>();
 let lastPinchDist = 0;
 let lastBihWorldPt: { x: number; z: number } | null = null;
+let canvasTapStart: { pointerId: number; x: number; y: number; multi: boolean } | null = null;
 const canvasEl = game.scene.renderer.domElement;
 
 canvasEl.addEventListener('pointerdown', (e) => {
@@ -922,6 +1091,12 @@ canvasEl.addEventListener('pointerdown', (e) => {
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvasEl.setPointerCapture(e.pointerId);
 
+  if (activePointers.size === 1) {
+    canvasTapStart = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, multi: false };
+  } else if (canvasTapStart) {
+    canvasTapStart.multi = true;
+  }
+
   if (activePointers.size === 2) {
     const pts = Array.from(activePointers.values());
     lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -933,8 +1108,11 @@ canvasEl.addEventListener('pointerdown', (e) => {
     // Simply record where the finger started on the table plane.
     lastBihWorldPt = game.scene.screenToTablePoint(e.clientX, e.clientY);
   } else if (game.phase === 'aiming' && game.scene.cameraMode === 'topdown') {
-    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
-    if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    // In topdown with Call Pocket active, let direct pocket taps select pocket without jerking aim
+    if (!(game.isHumanTurn() && game.needsCallPocket() && game.scene.pickPocketAtScreen(e.clientX, e.clientY) !== null)) {
+      const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+      if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    }
   }
 });
 
@@ -989,6 +1167,29 @@ canvasEl.addEventListener('pointermove', (e) => {
 });
 
 const releaseCanvasPointer = (e: PointerEvent) => {
+  if (
+    e.type === 'pointerup' &&
+    canvasTapStart &&
+    canvasTapStart.pointerId === e.pointerId &&
+    !canvasTapStart.multi
+  ) {
+    const moveDist = Math.hypot(e.clientX - canvasTapStart.x, e.clientY - canvasTapStart.y);
+    if (
+      moveDist < 10 &&
+      !game.isReplaying &&
+      game.phase === 'aiming' &&
+      game.isHumanTurn() &&
+      game.needsCallPocket()
+    ) {
+      const pk = game.scene.pickPocketAtScreen(e.clientX, e.clientY);
+      if (pk !== null) {
+        game.setCalledPocket(pk);
+      }
+    }
+  }
+  if (canvasTapStart && canvasTapStart.pointerId === e.pointerId) {
+    canvasTapStart = null;
+  }
   activePointers.delete(e.pointerId);
   if (activePointers.size < 2) lastPinchDist = 0;
   if (activePointers.size === 0) lastBihWorldPt = null;
@@ -1267,6 +1468,241 @@ btnReconnectAbort.addEventListener('click', () => {
   roomMembers = [];
   game.returnToMenu();
 });
+
+// v1.2.0 Full-Match Cinema Replay Studio & Replay Library (Auto-saves last 10 racks + Export/Import)
+function renderReplayLibrary(): void {
+  const list = game.getReplayHistory();
+  homeReplayCount.textContent = String(list.length);
+  homeReplayCount.classList.toggle('hidden', list.length <= 0);
+
+  if (list.length === 0) {
+    replayLibraryList.innerHTML =
+      '<div class="replay-lib-empty">暂无保存的对局回放。<br />完成或进行任意球局后将自动保存最近 10 局，也可点击右上角「导入 .json」播放好友分享的录像。</div>';
+    return;
+  }
+
+  const modeMap: Record<string, string> = {
+    ai: '人机',
+    pvp: '双人',
+    lan: '联机',
+    practice: '练习',
+  };
+
+  replayLibraryList.innerHTML = list
+    .map((rec) => {
+      const dt = new Date(rec.createdAt || Date.now());
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const timeStr = `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      const durStr = rec.durationSec ? formatReplayTime(rec.durationSec) : `${rec.shots.length} 杆`;
+      const pottedIds: number[] = [];
+      for (const sh of rec.shots) {
+        if (Array.isArray(sh.pottedBallIds)) {
+          for (const id of sh.pottedBallIds) pottedIds.push(id);
+        }
+      }
+      const ballsHtml =
+        pottedIds.length > 0
+          ? `<div class="replay-lib-balls">${pottedIds
+              .slice(0, 16)
+              .map((id) => {
+                const spec = BALL_SPECS[id];
+                const isCue = id === 0;
+                const isStripe = id >= 9 && id <= 15;
+                const cls = isCue ? 'is-cue' : isStripe ? 'is-stripe' : '';
+                const st = isCue
+                  ? ''
+                  : isStripe
+                    ? `--ball-color:${spec?.color || '#eab308'}`
+                    : `background:${spec?.color || '#141518'}`;
+                return `<span class="replay-mini-ball ${cls}" style="${st}" title="${isCue ? '母球洗袋' : `${id}号球`}">${isCue ? '白' : id}</span>`;
+              })
+              .join('')}</div>`
+          : '';
+
+      const title =
+        rec.mode === 'practice'
+          ? `${escapeHtml(rec.playerNames[0])} · 自由练习`
+          : `${escapeHtml(rec.playerNames[0])} vs ${escapeHtml(rec.playerNames[1])}`;
+      const winnerTag = rec.winnerName ? `🏆 ${escapeHtml(rec.winnerName)}胜` : '未完赛';
+
+      return `
+        <div class="replay-lib-item" data-replay-id="${escapeHtml(rec.id)}">
+          <div class="replay-lib-info">
+            <div class="replay-lib-title-row">
+              <span class="replay-lib-title">${title}</span>
+              <span class="replay-lib-tag">${modeMap[rec.mode] || rec.mode} · 第${rec.rackNumber || 1}局</span>
+              <span class="replay-lib-tag">${winnerTag}</span>
+            </div>
+            <div class="replay-lib-meta">${timeStr} · 共 ${rec.shots.length} 杆 · 时长 ${durStr}</div>
+            ${ballsHtml}
+          </div>
+          <div class="replay-lib-btns">
+            <button type="button" class="primary-btn" data-act="play" data-id="${escapeHtml(rec.id)}">▶ 播放</button>
+            <button type="button" class="secondary-btn" data-act="export" data-id="${escapeHtml(rec.id)}" title="导出本局 JSON">💾 导出</button>
+            <button type="button" class="replay-del-btn" data-act="delete" data-id="${escapeHtml(rec.id)}" title="删除">🗑</button>
+          </div>
+        </div>`;
+    })
+    .join('');
+}
+
+function openReplayLibrary(): void {
+  renderReplayLibrary();
+  replayLibraryModal.classList.remove('hidden');
+}
+
+btnHomeReplays.addEventListener('click', () => {
+  game.sound.unlock();
+  openReplayLibrary();
+});
+btnReplayOpenLib.addEventListener('click', () => openReplayLibrary());
+btnCloseReplayLib.addEventListener('click', () => replayLibraryModal.classList.add('hidden'));
+
+replayLibraryList.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-act]') as HTMLButtonElement | null;
+  if (!btn?.dataset.act || !btn.dataset.id) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.act === 'play') {
+    const rec = game.getReplayHistory().find((r) => r.id === id);
+    if (rec) {
+      replayLibraryModal.classList.add('hidden');
+      game.sound.unlock();
+      game.startSavedReplay(rec, false);
+    }
+  } else if (btn.dataset.act === 'export') {
+    const res = game.exportSavedReplay(id);
+    if (res) {
+      showToast(`💾 已导出回放：${res.filename}`, 'good');
+    }
+  } else if (btn.dataset.act === 'delete') {
+    game.deleteSavedReplay(id);
+    renderReplayLibrary();
+    showToast('已删除该条回放记录', 'info');
+  }
+});
+
+btnReplayImport.addEventListener('click', () => {
+  replayImportInput.value = '';
+  replayImportInput.click();
+});
+
+replayImportInput.addEventListener('change', async () => {
+  const file = replayImportInput.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const rec = game.importReplayJson(text);
+    if (!rec) {
+      showToast('导入失败：不是有效的 Pro Billiards 回放文件', 'foul');
+      return;
+    }
+    renderReplayLibrary();
+    showToast(`✅ 已导入回放（共 ${rec.shots.length} 杆），点击即可播放`, 'good');
+  } catch {
+    showToast('读取回放文件失败', 'foul');
+  }
+});
+
+btnReplayShot.addEventListener('click', () => {
+  spinPopover.classList.add('hidden');
+  emotePicker.classList.add('hidden');
+  game.startInstantReplay(true);
+});
+btnGameoverReplay.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  game.startInstantReplay(true);
+});
+btnGameoverReplayFull.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  game.startInstantReplay(false);
+});
+btnReplayPlayPause.addEventListener('click', () => game.toggleReplayPause());
+btnReplayRew.addEventListener('click', () => game.nudgeReplay(-3));
+btnReplayFwd.addEventListener('click', () => game.nudgeReplay(3));
+btnReplayPrevShot.addEventListener('click', () => {
+  if (!game.replayTimeline) return;
+  const curIdx = game.getHudSnapshot().replayShotIndex;
+  const curSeg = game.replayTimeline.shots[curIdx];
+  // If already >1.5s into current shot, restart current shot; else jump to previous shot
+  if (curSeg && game.replayTime - curSeg.startSec > 1.5) {
+    game.jumpToReplayShot(curIdx);
+  } else {
+    game.jumpToReplayShot(Math.max(0, curIdx - 1));
+  }
+});
+btnReplayNextShot.addEventListener('click', () => {
+  const snap = game.getHudSnapshot();
+  game.jumpToReplayShot(Math.min(snap.replayShotCount - 1, snap.replayShotIndex + 1));
+});
+btnReplayExport.addEventListener('click', () => {
+  const res = game.exportActiveReplay();
+  if (res) {
+    showToast(`💾 已导出回放：${res.filename}`, 'good');
+  }
+});
+btnReplayExit.addEventListener('click', () => game.exitInstantReplay());
+
+replaySpeedSlider.addEventListener('input', () => {
+  const spd = Number(replaySpeedSlider.value);
+  game.setReplaySpeed(spd);
+  replaySpeedVal.textContent = `${game.replaySpeed.toFixed(2)}×`;
+});
+
+replayScrubber.addEventListener('pointerdown', () => {
+  replayScrubbing = true;
+});
+replayScrubber.addEventListener('input', () => {
+  if (!game.replayTimeline) return;
+  const ratio = Number(replayScrubber.value) / 1000;
+  game.seekReplay(ratio * game.replayTimeline.totalDuration, false);
+});
+const endReplayScrub = () => {
+  replayScrubbing = false;
+};
+replayScrubber.addEventListener('pointerup', endReplayScrub);
+replayScrubber.addEventListener('pointercancel', endReplayScrub);
+replayScrubber.addEventListener('change', endReplayScrub);
+
+replayPotMarkers.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-pot-idx]') as HTMLButtonElement | null;
+  if (!btn?.dataset.potIdx) return;
+  e.stopPropagation();
+  const idx = Number(btn.dataset.potIdx);
+  if (Number.isInteger(idx)) {
+    game.jumpToReplayPot(idx);
+    showToast(`🎯 已跳转至进球瞬间：${btn.dataset.tip || ''}`, 'info');
+  }
+});
+
+cpBtns.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn?.dataset.pocket) return;
+  const idx = Number(btn.dataset.pocket);
+  if (Number.isInteger(idx) && idx >= 0 && idx < POCKET_NAMES.length) {
+    game.setCalledPocket(idx);
+  }
+});
+
+const bindCallPocketSelector = (elId: string, isLanLobby = false) => {
+  document.getElementById(elId)?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!btn?.dataset.cp || btn.disabled) return;
+    const mode = btn.dataset.cp as CallPocketMode;
+    if (mode !== 'off' && mode !== 'eight-only' && mode !== 'all') return;
+    game.setCallPocketMode(mode);
+    if (isLanLobby && lanClient.role === 'host') {
+      broadcastRosterFromHost();
+    }
+    const labelMap: Record<CallPocketMode, string> = {
+      off: '关闭指袋',
+      'eight-only': '仅黑 8 指袋',
+      all: '全程指袋（职业赛规则）',
+    };
+    showToast(`指袋规则已切换为：${labelMap[mode]}`, 'info');
+  });
+};
+bindCallPocketSelector('call-pocket-selector', false);
+bindCallPocketSelector('lan-call-pocket-selector', true);
 
 // v1.1.0 Format & Dynamic 3D Avatar Emoji/Halo Selectors
 const bindFormatSelector = (elId: string, isLanLobby = false) => {

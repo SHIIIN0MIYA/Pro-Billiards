@@ -48,6 +48,7 @@ export interface PhysicsEvents {
 export interface ShotTelemetry {
   firstContactBallId: number | null;
   pocketedBallIds: number[];
+  pocketedPockets: Map<number, number>; // ballId -> pocketId (for Call Pocket rules)
   cushionHitBallIds: Set<number>;
   postContactCushionHit: boolean;
 }
@@ -63,8 +64,9 @@ export interface AimPrediction {
   cueDeflectZ: number;
   cueDeflectStrength: number;
   distance: number;
-  // Exact cue-ball path points up to first contact (or natural stop)
-  pathPoints: Array<{ x: number; z: number }>;
+  isJumpShot?: boolean;
+  // Exact cue-ball path points up to first contact (or natural stop), including 3D y height for Jump Shots!
+  pathPoints: Array<{ x: number; y?: number; z: number }>;
   // Exact post-contact cue-ball path (curved follow/draw/stun) when power > 0
   cuePostPoints: Array<{ x: number; z: number }>;
   // Exact target-ball path (or post-cushion cue path) when power > 0
@@ -94,6 +96,7 @@ export class BilliardsPhysics {
     return {
       firstContactBallId: null,
       pocketedBallIds: [],
+      pocketedPockets: new Map<number, number>(),
       cushionHitBallIds: new Set<number>(),
       postContactCushionHit: false,
     };
@@ -264,12 +267,15 @@ export class BilliardsPhysics {
   }
 
   public isMoving(): boolean {
+    const R = TABLE.BALL_RADIUS;
     for (const b of this.balls) {
       if (b.pocketed) continue;
       if (b.pocketing) return true;
+      if (b.y > R + 0.001 || Math.abs(b.vy) > 0.01) return true;
       const speedSq = b.vx * b.vx + b.vz * b.vz;
-      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
-      if (speedSq > PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED || spinSq > PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+      // Pure vertical spin (wy) cannot move a stationary ball on cloth; only horizontal roll/swerve (wx, wz) can!
+      const horizSpinSq = b.wx * b.wx + b.wz * b.wz;
+      if (speedSq > PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED || horizSpinSq > PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
         return true;
       }
     }
@@ -332,7 +338,7 @@ export class BilliardsPhysics {
     spinX: number,
     spinY: number,
     elevationDeg: number
-  ): { vx: number; vz: number; wx: number; wy: number; wz: number } {
+  ): { vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; isJumpShot: boolean } {
     const len = Math.hypot(dirX, dirZ) || 1;
     const dx = dirX / len;
     const dz = dirZ / len;
@@ -361,8 +367,20 @@ export class BilliardsPhysics {
     const finalDx = dx;
     const finalDz = dz;
 
-    // Steep elevation trades forward speed for strong downward-angled masse curve spin
-    const forwardSpeed = v0 * Math.max(0.36, cosE);
+    // Steep elevation + centered strike + firm power triggers realistic Jump Shot rebound off the slate!
+    // Steep elevation + heavy side english triggers Masse swerve instead.
+    const centerBias = Math.max(0, 1 - Math.abs(sx) / 0.42);
+    let vy = 0;
+    let isJumpShot = false;
+    if (elevClamped >= 35 && power01 >= 0.40 && centerBias > 0.15) {
+      const elevFrac = Math.min(1, (elevClamped - 33) / 32);
+      const powFrac = Math.min(1, (power01 - 0.36) / 0.64);
+      vy = (1.15 + 1.48 * (0.35 + 0.65 * elevFrac) * (0.4 + 0.6 * powFrac)) * centerBias;
+      isJumpShot = true;
+    }
+
+    // Steep elevation trades forward speed for masse spin (jump shots preserve firmer horizontal carry)
+    const forwardSpeed = v0 * Math.max(isJumpShot ? 0.54 : 0.36, cosE);
     const vx = finalDx * forwardSpeed;
     const vz = finalDz * forwardSpeed;
 
@@ -377,10 +395,12 @@ export class BilliardsPhysics {
 
     return {
       vx,
+      vy,
       vz,
       wx: finalDz * omegaTop + finalDx * swerveSpin,
       wy: omegaSide * cosE,
       wz: -finalDx * omegaTop + finalDz * swerveSpin,
+      isJumpShot,
     };
   }
 
@@ -391,7 +411,7 @@ export class BilliardsPhysics {
    * @param power01 Normalized power [0..1]
    * @param spinX Normalized horizontal tip offset [-1..1] (+ = right english / 右塞)
    * @param spinY Normalized vertical tip offset [-1..1] (+ = topspin / 高杆, - = backspin / 低杆)
-   * @param elevationDeg Cue elevation in degrees (5° level .. 65° steep masse / 扎杆)
+   * @param elevationDeg Cue elevation in degrees (5° level .. 65° steep masse / jump / 扎杆跳球)
    */
   public strikeCueBall(
     dirX: number,
@@ -407,8 +427,8 @@ export class BilliardsPhysics {
     this.resetTelemetry();
     const init = this.computeStrikeInitialState(dirX, dirZ, power01, spinX, spinY, elevationDeg);
     cue.vx = init.vx;
+    cue.vy = init.vy;
     cue.vz = init.vz;
-    cue.vy = 0;
     cue.wx = init.wx;
     cue.wy = init.wy;
     cue.wz = init.wz;
@@ -453,6 +473,33 @@ export class BilliardsPhysics {
         }
         continue;
       }
+
+      // Airborne Jump Shot phase (no cloth friction until landing back on slate!)
+      const isAirborne = b.y > R + 0.0002 || b.vy > 0.001;
+      if (isAirborne) {
+        b.vy -= g * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.z += b.vz * dt;
+        b.vx *= 1 - 0.14 * dt;
+        b.vz *= 1 - 0.14 * dt;
+
+        if (b.y <= R) {
+          b.y = R;
+          const impactVy = -b.vy;
+          if (impactVy > 0.35) {
+            b.vy = impactVy * 0.40; // Realistic slate rebound hop
+            this.events.onCushionHit?.(b.id, Math.min(1.6, impactVy * 0.35), false);
+          } else {
+            b.vy = 0;
+          }
+        }
+        this.integrateRotation(b, dt);
+        continue;
+      }
+      // On slate surface: guarantee zero residual vertical velocity so isMoving() can never hang
+      b.y = R;
+      b.vy = 0;
 
       // Compute slip velocity of bottom surface on cloth: u = v + (ω × (0, -R, 0))
       const ux = b.vx + b.wz * R;
@@ -506,11 +553,11 @@ export class BilliardsPhysics {
         b.wy = 0;
       }
 
-      // Snap near-zero values cleanly to rest
+      // Snap near-zero values cleanly to rest (don't let pure vertical Y-spin keep a stopped ball alive!)
       const speedSq = b.vx * b.vx + b.vz * b.vz;
-      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
-      if (speedSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && spinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
-        b.vx = b.vz = 0;
+      const horizSpinSq = b.wx * b.wx + b.wz * b.wz;
+      if (speedSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && horizSpinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+        b.vx = b.vy = b.vz = 0;
         b.wx = b.wy = b.wz = 0;
       }
 
@@ -518,12 +565,36 @@ export class BilliardsPhysics {
       b.x += b.vx * dt;
       b.z += b.vz * dt;
       b.y = R;
+      b.vy = 0;
       this.integrateRotation(b, dt);
     }
 
-    // 2. Check pocket drops
+    // 2. Check pocket drops (and safety-catch any airborne ball that jumps off the table!)
     for (const b of this.balls) {
       if (b.pocketed || b.pocketing) continue;
+      const outOfTable =
+        Math.abs(b.x) > TABLE.HALF_LENGTH + 0.12 || Math.abs(b.z) > TABLE.HALF_WIDTH + 0.12;
+      if (outOfTable) {
+        let nearestIdx = 0;
+        let nearestDistSq = Infinity;
+        for (const p of this.pockets) {
+          const dSq = (b.x - p.x) ** 2 + (b.z - p.z) ** 2;
+          if (dSq < nearestDistSq) {
+            nearestDistSq = dSq;
+            nearestIdx = p.id;
+          }
+        }
+        const speed = Math.hypot(b.vx, b.vz);
+        b.pocketing = true;
+        b.pocketIndex = nearestIdx;
+        b.pocketTime = 0;
+        b.vy = -0.35;
+        this.telemetry.pocketedBallIds.push(b.id);
+        this.telemetry.pocketedPockets.set(b.id, nearestIdx);
+        this.events.onBallPocketed?.(b.id, nearestIdx, speed);
+        continue;
+      }
+      if (b.y > R + 0.036) continue;
       for (const p of this.pockets) {
         const dx = b.x - p.x;
         const dz = b.z - p.z;
@@ -535,6 +606,7 @@ export class BilliardsPhysics {
           b.pocketTime = 0;
           b.vy = -0.35;
           this.telemetry.pocketedBallIds.push(b.id);
+          this.telemetry.pocketedPockets.set(b.id, p.id);
           this.events.onBallPocketed?.(b.id, p.id, speed);
           break;
         }
@@ -575,16 +647,21 @@ export class BilliardsPhysics {
         if (b.pocketed || b.pocketing) continue;
 
         const dx = b.x - a.x;
+        const dy = b.y - a.y;
         const dz = b.z - a.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq >= minDistSq || distSq < 1e-12) continue;
+        const distSq3D = dx * dx + dy * dy + dz * dz;
+        // True 3D sphere-sphere clearance: airborne Jump Shot cue ball sails cleanly over obstacle balls!
+        if (distSq3D >= minDistSq || distSq3D < 1e-12) continue;
 
+        const distSq = dx * dx + dz * dz;
+        if (distSq < 1e-12) continue;
         const dist = Math.sqrt(distSq);
         const nx = dx / dist;
         const nz = dz / dist;
 
-        // Separate overlap equally
-        const overlap = minDist - dist;
+        // Separate overlap cleanly (using 3D penetration so glancing airborne top-clips don't teleport!)
+        const dist3D = Math.sqrt(distSq3D);
+        const overlap = minDist - dist3D;
         const sep = overlap * 0.502;
         a.x -= nx * sep;
         a.z -= nz * sep;
@@ -751,16 +828,17 @@ export class BilliardsPhysics {
   ): AimPrediction {
     const hasPower = power01 > 0.035;
     const isElevatedCurve = elevationDeg > 10 && Math.abs(spinX) > 0.06;
+    const isJumpPreview = elevationDeg >= 35 && Math.abs(spinX) < 0.40;
 
-    // When charging power OR using elevated masse, run the exact micro physics simulation!
-    if (hasPower || isElevatedCurve) {
+    // When charging power, using elevated masse, OR preparing a steep Jump Shot, run the exact 240Hz shadow simulation!
+    if (hasPower || isElevatedCurve || isJumpPreview) {
       return this.simulateExactPreview(
         dirX,
         dirZ,
         spinX,
         spinY,
         elevationDeg,
-        hasPower ? power01 : 0.48,
+        hasPower ? power01 : isJumpPreview ? 0.65 : 0.48,
         hasPower
       );
     }
@@ -925,8 +1003,10 @@ export class BilliardsPhysics {
     const init = this.computeStrikeInitialState(dirX, dirZ, simPower, spinX, spinY, elevationDeg);
     const simCue = {
       x: cue.x,
+      y: R,
       z: cue.z,
       vx: init.vx,
+      vy: init.vy,
       vz: init.vz,
       wx: init.wx,
       wy: init.wy,
@@ -935,10 +1015,32 @@ export class BilliardsPhysics {
     };
 
     const stepSingleBall = (
-      b: { x: number; z: number; vx: number; vz: number; wx: number; wy: number; wz: number; pocketed: boolean },
+      b: { x: number; y?: number; z: number; vx: number; vy?: number; vz: number; wx: number; wy: number; wz: number; pocketed: boolean },
       dt: number
     ): boolean => {
       if (b.pocketed) return false;
+      const by = b.y ?? R;
+      const bvy = b.vy ?? 0;
+      if (by > R + 0.0002 || bvy > 0.001) {
+        const nextVy = bvy - g * dt;
+        let nextY = by + nextVy * dt;
+        b.x += b.vx * dt;
+        b.z += b.vz * dt;
+        b.vx *= 1 - 0.14 * dt;
+        b.vz *= 1 - 0.14 * dt;
+        if (nextY <= R) {
+          nextY = R;
+          const imp = -nextVy;
+          b.vy = imp > 0.35 ? imp * 0.40 : 0;
+        } else {
+          b.vy = nextVy;
+        }
+        b.y = nextY;
+        return true;
+      }
+      b.y = R;
+      b.vy = 0;
+
       const ux = b.vx + b.wz * R;
       const uz = b.vz - b.wx * R;
       const uMag = Math.hypot(ux, uz);
@@ -973,9 +1075,9 @@ export class BilliardsPhysics {
       }
 
       const spdSq = b.vx * b.vx + b.vz * b.vz;
-      const spinSq = b.wx * b.wx + b.wy * b.wy + b.wz * b.wz;
-      if (spdSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && spinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
-        b.vx = b.vz = b.wx = b.wy = b.wz = 0;
+      const horizSpinSq = b.wx * b.wx + b.wz * b.wz;
+      if (spdSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && horizSpinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
+        b.vx = b.vy = b.vz = b.wx = b.wy = b.wz = 0;
         return false;
       }
       b.x += b.vx * dt;
@@ -1046,7 +1148,7 @@ export class BilliardsPhysics {
     };
 
     const dt = 1 / 240; // Crisp sub-step matching real physics precision!
-    const pathPoints: Array<{ x: number; z: number }> = [{ x: simCue.x, z: simCue.z }];
+    const pathPoints: Array<{ x: number; y?: number; z: number }> = [{ x: simCue.x, y: simCue.y, z: simCue.z }];
     const cuePostPoints: Array<{ x: number; z: number }> = [];
     const targetPathPoints: Array<{ x: number; z: number }> = [];
 
@@ -1072,20 +1174,21 @@ export class BilliardsPhysics {
       totalDist += Math.hypot(simCue.x - px, simCue.z - pz);
 
       if (step % 6 === 0) {
-        pathPoints.push({ x: simCue.x, z: simCue.z });
+        pathPoints.push({ x: simCue.x, y: simCue.y, z: simCue.z });
       }
 
-      // Check first object ball hit
+      // Check first object ball hit in TRUE 3D (so Jump Shots fly cleanly over obstacle balls!)
       for (let i = 1; i < this.balls.length; i++) {
         const b = this.balls[i];
         if (b.pocketed || b.pocketing) continue;
         const dx = b.x - simCue.x;
+        const dy = b.y - simCue.y;
         const dz = b.z - simCue.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq <= twoRSq && dSq > 1e-12) {
-          const d = Math.sqrt(dSq);
-          const nx = dx / d;
-          const nz = dz / d;
+        const dSq3D = dx * dx + dy * dy + dz * dz;
+        if (dSq3D <= twoRSq && dSq3D > 1e-12) {
+          const dXZ = Math.hypot(dx, dz) || 1;
+          const nx = dx / dXZ;
+          const nz = dz / dXZ;
           // Exact tangent ghost contact position
           simCue.x = b.x - nx * twoR;
           simCue.z = b.z - nz * twoR;
@@ -1098,7 +1201,7 @@ export class BilliardsPhysics {
       if (hitTargetObj) {
         ghostX = simCue.x;
         ghostZ = simCue.z;
-        pathPoints.push({ x: ghostX, z: ghostZ });
+        pathPoints.push({ x: ghostX, y: simCue.y, z: ghostZ });
         break;
       }
 
@@ -1106,7 +1209,7 @@ export class BilliardsPhysics {
         hitType = 'cushion';
         ghostX = simCue.x;
         ghostZ = simCue.z;
-        pathPoints.push({ x: ghostX, z: ghostZ });
+        pathPoints.push({ x: ghostX, y: simCue.y, z: ghostZ });
         const postSpd = Math.hypot(simCue.vx, simCue.vz) || 1;
         targetDirX = simCue.vx / postSpd;
         targetDirZ = simCue.vz / postSpd;
@@ -1117,7 +1220,7 @@ export class BilliardsPhysics {
         hitType = 'stop';
         ghostX = simCue.x;
         ghostZ = simCue.z;
-        pathPoints.push({ x: ghostX, z: ghostZ });
+        pathPoints.push({ x: ghostX, y: simCue.y, z: ghostZ });
         break;
       }
     }
@@ -1294,6 +1397,7 @@ export class BilliardsPhysics {
       cueDeflectZ,
       cueDeflectStrength,
       distance: totalDist,
+      isJumpShot: init.isJumpShot,
       pathPoints: this.resamplePolyline(pathPoints, 88),
       cuePostPoints: this.resamplePolyline(cuePostPoints, 88),
       targetPathPoints: this.resamplePolyline(targetPathPoints, 88),
@@ -1302,9 +1406,9 @@ export class BilliardsPhysics {
     };
   }
 
-  private resamplePolyline(pts: Array<{ x: number; z: number }>, maxPts: number): Array<{ x: number; z: number }> {
+  private resamplePolyline<T extends { x: number; y?: number; z: number }>(pts: T[], maxPts: number): T[] {
     if (pts.length <= maxPts) return pts;
-    const out: Array<{ x: number; z: number }> = [];
+    const out: T[] = [];
     const stride = (pts.length - 1) / (maxPts - 1);
     for (let i = 0; i < maxPts; i++) {
       out.push(pts[Math.min(pts.length - 1, Math.round(i * stride))]);

@@ -175,6 +175,16 @@ export type AvatarEmoji = 'smile' | 'cool' | 'devil' | 'cowboy' | 'robot' | 'cat
 export type AvatarMood = 'base' | 'charge' | 'happy' | 'shock' | 'win';
 export type AvatarHaloColor = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
 export type MatchFormat = 1 | 3 | 5;
+export type CallPocketMode = 'off' | 'eight-only' | 'all';
+
+export const POCKET_NAMES: string[] = [
+  '左上角袋',
+  '右上角袋',
+  '右下角袋',
+  '左下角袋',
+  '中上袋',
+  '中下袋',
+];
 
 export const AVATAR_EMOJIS: Record<AvatarEmoji, { icon: string; name: string }> = {
   smile: { icon: '😃', name: '笑脸' },

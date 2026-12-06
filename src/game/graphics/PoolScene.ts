@@ -141,10 +141,12 @@ export class PoolScene {
   private aimGuideMode: AimGuideMode = 'full';
   private readonly maxAimPoints = 96;
 
-  // Ball-in-hand helpers
+  // Ball-in-hand helpers & Call-Pocket 3D glowing pocket beacons
   private cuePlaceRing!: THREE.Mesh;
   private cuePlaceCrosshair!: THREE.LineSegments;
   private kitchenOverlay!: THREE.Mesh;
+  private pocketCallRings: THREE.Mesh[] = [];
+  private pocketCallCoords: Array<{ x: number; z: number }> = [];
 
   // Chalk dust particles
   private chalkParticles: ChalkParticle[] = [];
@@ -211,6 +213,7 @@ export class PoolScene {
     this.buildCueStick('classic-maple');
     this.buildAimingGuides();
     this.buildBallInHandHelpers();
+    this.buildPocketCallMarkers();
 
     window.addEventListener('resize', this.handleResize);
   }
@@ -1169,6 +1172,28 @@ export class PoolScene {
     this.returnTransits = [];
   }
 
+  public snapshotReturnTransits(): ReturnBallTransit[] {
+    return this.returnTransits.map((tr) => ({
+      id: tr.id,
+      slotIndex: tr.slotIndex,
+      waypoints: tr.waypoints.map((w) => w.clone()),
+      segmentIndex: tr.segmentIndex,
+      segmentProgress: tr.segmentProgress,
+      arrived: tr.arrived,
+    }));
+  }
+
+  public restoreReturnTransits(snap: ReturnBallTransit[]): void {
+    this.returnTransits = snap.map((tr) => ({
+      id: tr.id,
+      slotIndex: tr.slotIndex,
+      waypoints: tr.waypoints.map((w) => w.clone()),
+      segmentIndex: tr.segmentIndex,
+      segmentProgress: tr.segmentProgress,
+      arrived: tr.arrived,
+    }));
+  }
+
   /**
    * Builds the precision tournament electromechanical under-table ball return system:
    * - 6 flanged steel collector funnels under every pocket well + CNC twin-rail stainless gullies
@@ -1842,6 +1867,59 @@ export class PoolScene {
     this.scene.add(this.kitchenOverlay);
   }
 
+  private buildPocketCallMarkers(): void {
+    const HL = TABLE.HALF_LENGTH;
+    const HW = TABLE.HALF_WIDTH;
+    const cOff = TABLE.CORNER_POCKET_OFFSET;
+    const sOff = TABLE.SIDE_POCKET_OFFSET;
+
+    this.pocketCallCoords = [
+      { x: -HL - cOff, z: -HW - cOff }, // 0: Top-Left
+      { x: HL + cOff, z: -HW - cOff },  // 1: Top-Right
+      { x: HL + cOff, z: HW + cOff },   // 2: Bottom-Right
+      { x: -HL - cOff, z: HW + cOff },  // 3: Bottom-Left
+      { x: 0, z: -HW - sOff },          // 4: Top-Side
+      { x: 0, z: HW + sOff },           // 5: Bottom-Side
+    ];
+
+    const ringGeo = new THREE.RingGeometry(0.056, 0.082, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+
+    for (const pt of this.pocketCallCoords) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.position.set(pt.x, TABLE.RAIL_HEIGHT + 0.012, pt.z);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.pocketCallRings.push(mesh);
+    }
+  }
+
+  /**
+   * Returns the pocket index (0..5) if the user tapped/clicked cleanly over a 3D pocket mouth, else null.
+   */
+  public pickPocketAtScreen(clientX: number, clientY: number): number | null {
+    const pt = this.screenToTablePoint(clientX, clientY);
+    if (!pt) return null;
+    let bestIdx: number | null = null;
+    let bestDist = 0.24; // Generous mobile tap tolerance over pocket corner/side
+    for (let i = 0; i < this.pocketCallCoords.length; i++) {
+      const pk = this.pocketCallCoords[i];
+      const d = Math.hypot(pt.x - pk.x, pt.z - pk.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   public setCueSkin(skinId: CueSkin): void {
     const skin = CUE_SKINS[skinId];
     this.cueTipMat.color.set(skin.tip);
@@ -2418,8 +2496,11 @@ export class PoolScene {
           closestDist < proxThresh
             ? Math.max(0, Math.min(1, (proxThresh - closestDist) / (R * 0.65)))
             : 0;
-        decal.scale.setScalar(1 + proximity * 0.14);
-        (decal.material as THREE.MeshBasicMaterial).opacity = 0.84 + proximity * 0.14;
+        const airHeight = Math.max(0, b.y - R);
+        const airFade = Math.max(0.22, 1 - airHeight * 3.4);
+        const airScale = Math.max(0.62, 1 - airHeight * 1.4);
+        decal.scale.setScalar((1 + proximity * 0.14) * airScale);
+        (decal.material as THREE.MeshBasicMaterial).opacity = (0.84 + proximity * 0.14) * airFade;
       }
     }
   }
@@ -2443,6 +2524,8 @@ export class PoolScene {
       slowMoFocus?: { x: number; z: number } | null;
       menuShowcase?: boolean;
       remoteSpectate?: boolean;
+      showPocketCall?: boolean;
+      calledPocket?: number | null;
     }
   ): void {
     const cue = physics.getCueBall();
@@ -2527,23 +2610,24 @@ export class PoolScene {
       );
       const yLine = TABLE.BALL_RADIUS;
 
-      const setPolyline = (line: THREE.Line, pts: Array<{ x: number; z: number }>) => {
+      const setPolyline = (line: THREE.Line, pts: Array<{ x: number; y?: number; z: number }>) => {
         const count = Math.min(this.maxAimPoints, pts.length);
         const attr = line.geometry.attributes.position as THREE.BufferAttribute;
         for (let i = 0; i < count; i++) {
-          attr.setXYZ(i, pts[i].x, yLine, pts[i].z);
+          attr.setXYZ(i, pts[i].x, pts[i].y ?? yLine, pts[i].z);
         }
         attr.needsUpdate = true;
         line.geometry.setDrawRange(0, count);
       };
 
-      // Main cue-ball aim line (always shown in 'full' and 'line-only')
+      // Main cue-ball aim line (always shown in 'full' and 'line-only', supports 3D Jump Shot arcs & Masse curves!)
       setPolyline(this.mainAimLine, pred.pathPoints);
       this.mainAimLine.computeLineDistances();
 
-      const isMasseCurve = options.elevationDeg > 10 && Math.abs(options.spinX) > 0.06;
+      const isJumpArc = Boolean(pred.isJumpShot);
+      const isMasseCurve = !isJumpArc && options.elevationDeg > 10 && Math.abs(options.spinX) > 0.06;
       (this.mainAimLine.material as THREE.LineDashedMaterial).color.set(
-        isMasseCurve ? '#c084fc' : '#ffffff'
+        isJumpArc ? '#22d3ee' : isMasseCurve ? '#c084fc' : '#ffffff'
       );
 
       this.ghostBallMesh.position.set(pred.ghostX, TABLE.BALL_RADIUS, pred.ghostZ);
@@ -2552,9 +2636,11 @@ export class PoolScene {
 
       const accentColor = options.isIllegalTarget
         ? '#f87171'
-        : isMasseCurve
-          ? '#c084fc'
-          : '#ffffff';
+        : isJumpArc
+          ? '#22d3ee'
+          : isMasseCurve
+            ? '#c084fc'
+            : '#ffffff';
       (this.ghostRingMesh.material as THREE.MeshBasicMaterial).color.set(accentColor);
       (this.ghostBallMesh.material as THREE.MeshBasicMaterial).color.set(accentColor);
 
@@ -2648,6 +2734,31 @@ export class PoolScene {
       const stateColor = options.placementValid ? '#4ade80' : '#f87171';
       (this.cuePlaceRing.material as THREE.MeshBasicMaterial).color.set(stateColor);
       (this.cuePlaceCrosshair.material as THREE.LineBasicMaterial).color.set(stateColor);
+    }
+
+    // 3b. Call Pocket 3D pulsing beacons over all 6 pockets
+    const showPockets = Boolean(options.showPocketCall) && !options.menuShowcase;
+    const calledIdx = options.calledPocket ?? null;
+    const nowPulse = performance.now() * 0.006;
+    for (let i = 0; i < this.pocketCallRings.length; i++) {
+      const ring = this.pocketCallRings[i];
+      const isChosen = calledIdx === i;
+      ring.visible = showPockets || (calledIdx === i && !options.menuShowcase);
+      if (!ring.visible) continue;
+      const mat = ring.material as THREE.MeshBasicMaterial;
+      if (isChosen) {
+        mat.color.set('#facc15');
+        mat.opacity = 0.88 + Math.sin(nowPulse * 1.4) * 0.12;
+        const sc = 1.18 + Math.sin(nowPulse * 1.4) * 0.12;
+        ring.scale.set(sc, 1, sc);
+        ring.position.y = TABLE.RAIL_HEIGHT + 0.018 + Math.sin(nowPulse * 1.4) * 0.006;
+      } else {
+        mat.color.set('#38bdf8');
+        mat.opacity = 0.36 + Math.sin(nowPulse + i * 0.7) * 0.12;
+        const sc = 0.94 + Math.sin(nowPulse + i * 0.7) * 0.06;
+        ring.scale.set(sc, 1, sc);
+        ring.position.y = TABLE.RAIL_HEIGHT + 0.012;
+      }
     }
 
     // 4. Update chalk particles

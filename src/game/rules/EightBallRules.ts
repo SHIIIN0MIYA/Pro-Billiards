@@ -1,4 +1,4 @@
-import { BALL_SPECS } from '../constants';
+import { BALL_SPECS, CallPocketMode, POCKET_NAMES } from '../constants';
 import { BallState, ShotTelemetry } from '../physics/BilliardsPhysics';
 
 export type GameMode = 'ai' | 'pvp' | 'practice' | 'lan';
@@ -81,7 +81,9 @@ export class EightBallRules {
   public evaluateShot(
     telemetry: ShotTelemetry,
     balls: BallState[],
-    hadClearedGroupBeforeShot: boolean
+    hadClearedGroupBeforeShot: boolean,
+    callPocketMode: CallPocketMode = 'off',
+    calledPocket: number | null = null
   ): ShotOutcome {
     const p = this.currentPlayer;
     const opp = 1 - p;
@@ -287,6 +289,31 @@ export class EightBallRules {
         };
       }
 
+      // Call Pocket check on 8-ball!
+      const requireEightCall = callPocketMode === 'eight-only' || callPocketMode === 'all';
+      const eightPocket = telemetry.pocketedPockets.get(8);
+      if (
+        requireEightCall &&
+        calledPocket !== null &&
+        eightPocket !== undefined &&
+        eightPocket !== calledPocket
+      ) {
+        this.winner = opp;
+        const reason = `${this.getPlayerName(p)} 黑8未打入指定袋口（指定：${POCKET_NAMES[calledPocket] || ''}）`;
+        return {
+          foul: true,
+          foulReason: reason,
+          ballInHand: false,
+          behindHeadString: false,
+          continueTurn: false,
+          groupAssigned: null,
+          winner: opp,
+          winReason: reason,
+          message: `黑8进错袋！${this.getPlayerName(opp)} 获胜！`,
+          pottedOwnCount: 0,
+        };
+      }
+
       // Clean 8-ball win!
       this.winner = p;
       return {
@@ -334,14 +361,22 @@ export class EightBallRules {
     }
 
     const activeGroup = this.playerGroups[p];
-    const ownPottedCount =
+    const ownPottedIds =
       activeGroup === 'solid'
-        ? pottedSolids.length
+        ? pottedSolids
         : activeGroup === 'stripe'
-          ? pottedStripes.length
-          : 0;
+          ? pottedStripes
+          : [];
+    const ownPottedCount = ownPottedIds.length;
 
-    if (ownPottedCount > 0) {
+    // In 'all' Call Pocket mode, at least one own ball must enter the called pocket to continue turn!
+    const missedCalledPocket =
+      callPocketMode === 'all' &&
+      calledPocket !== null &&
+      ownPottedCount > 0 &&
+      !ownPottedIds.some((id) => telemetry.pocketedPockets.get(id) === calledPocket);
+
+    if (ownPottedCount > 0 && !missedCalledPocket) {
       this.streaks[p] += ownPottedCount;
       const groupText =
         groupAssigned !== null
@@ -377,7 +412,9 @@ export class EightBallRules {
       groupAssigned,
       winner: null,
       winReason: null,
-      message: `轮到 ${this.getPlayerName(opp)}`,
+      message: missedCalledPocket
+        ? `未打入指定袋口，轮到 ${this.getPlayerName(opp)}`
+        : `轮到 ${this.getPlayerName(opp)}`,
       pottedOwnCount: 0,
     };
   }

@@ -2,9 +2,11 @@ import {
   AvatarEmoji,
   AvatarHaloColor,
   AvatarMood,
+  CallPocketMode,
   CueSkin,
   FeltTheme,
   MatchFormat,
+  POCKET_NAMES,
   TABLE,
 } from './constants';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
@@ -13,6 +15,22 @@ import { AimGuideMode, CameraMode, PoolScene } from './graphics/PoolScene';
 import { hapticImpact, initMobileNativeUI } from './native/MobileBridge';
 import { LanClient, LanMessage, LanSeatRole, SyncedBallData } from './net/LanClient';
 import { BallState, BilliardsPhysics } from './physics/BilliardsPhysics';
+import {
+  applyBakedTimelineToBalls,
+  BakedPotEvent,
+  BakedReplayTimeline,
+  BakedShotSegment,
+  bakeReplayTimeline,
+  captureBallsSnapshot,
+  deleteReplayRecord,
+  exportReplayToJsonFile,
+  loadReplayHistory,
+  MatchReplayRecord,
+  parseImportedReplayJson,
+  RecordedShot,
+  SampledReplayState,
+  saveReplayRecord,
+} from './replay/ReplayManager';
 import { AIDifficulty, EightBallRules, GameMode, PlayerGroup, ShotOutcome } from './rules/EightBallRules';
 
 export type TurnPhase = 'aiming' | 'ball-in-hand' | 'shooting' | 'ai-thinking' | 'remote-turn' | 'game-over';
@@ -46,6 +64,23 @@ export interface HudSnapshot {
   rackWinner: number | null;
   matchWinner: number | null;
   reconnectNotice: string | null;
+  callPocketMode: CallPocketMode;
+  calledPocket: number | null;
+  needsCallPocket: boolean;
+  canReplay: boolean;
+  isReplaying: boolean;
+  replayPaused: boolean;
+  replaySpeed: number;
+  replayFinished: boolean;
+  replayShooterName: string | null;
+  replayTime: number;
+  replayDuration: number;
+  replayShotIndex: number;
+  replayShotCount: number;
+  replayTitle: string | null;
+  replayPots: BakedPotEvent[];
+  replayShots: BakedShotSegment[];
+  savedReplayCount: number;
   muted: boolean;
   spinX: number;
   spinY: number;
@@ -64,6 +99,7 @@ export interface GameCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string, variant?: 'info' | 'good' | 'foul' | 'win') => void;
   onEmote: (playerIndex: number, text: string) => void;
+  onReplayTick?: (timeSec: number, totalSec: number, shotIdx: number, shotCount: number, shooterName: string) => void;
 }
 
 export class PoolGame {
@@ -96,6 +132,43 @@ export class PoolGame {
   public rackWinner: number | null = null;
   public matchWinner: number | null = null;
   public reconnectNotice: string | null = null;
+  public callPocketMode: CallPocketMode = 'off';
+  public calledPocket: number | null = null;
+
+  // Full-Match Deterministic Replay & Timeline Player state (auto-saves last 10 racks!)
+  public isReplaying = false;
+  public replayPaused = false;
+  public replaySpeed = 1.0;
+  public replayFinished = false;
+  public replayTime = 0;
+  public replayTimeline: BakedReplayTimeline | null = null;
+  private replaySample: SampledReplayState | null = null;
+  private replayNextAudioIdx = 0;
+  private currentRackId = `rack_${Date.now()}`;
+  private currentRackShots: RecordedShot[] = [];
+  private currentRackSaved = false;
+  private savedLiveState: {
+    wasInMenu: boolean;
+    feltTheme: FeltTheme;
+    cueSkin: CueSkin;
+    balls: Array<{
+      id: number;
+      x: number;
+      y: number;
+      z: number;
+      qx: number;
+      qy: number;
+      qz: number;
+      qw: number;
+      pocketed: boolean;
+      pocketing: boolean;
+      pocketIndex: number;
+      pocketTime: number;
+    }>;
+    returnTransits: ReturnType<PoolScene['snapshotReturnTransits']>;
+    aimAngle: number;
+    cameraMode: CameraMode;
+  } | null = null;
 
   // Dynamic per-player avatar profiles & timed mood reactions (😤 / 🤩 / 😱 / 🥳)
   private playerAvatars: [AvatarEmoji, AvatarEmoji] = ['smile', 'robot'];
@@ -182,8 +255,9 @@ export class PoolGame {
           this.sound.playPotChime(totalCombo);
         }
 
-        // Only trigger slow-motion close-up for 8-ball (black) or cue ball (white scratch)!
+        // Only trigger slow-motion close-up for 8-ball (black) or cue ball (white scratch) during live play!
         if (
+          !this.isReplaying &&
           (ballId === 8 || ballId === 0) &&
           !this.slowMoTriggeredThisShot &&
           this.scene.cameraMode === 'orbit3d'
@@ -227,6 +301,10 @@ export class PoolGame {
       const savedFmt = Number(localStorage.getItem('pro3dbilliards_match_format'));
       if (savedFmt === 1 || savedFmt === 3 || savedFmt === 5) {
         this.matchFormat = savedFmt;
+      }
+      const savedCp = localStorage.getItem('pro3dbilliards_call_pocket') as CallPocketMode | null;
+      if (savedCp === 'off' || savedCp === 'eight-only' || savedCp === 'all') {
+        this.callPocketMode = savedCp;
       }
     } catch {}
     this.playerAvatars[0] = this.avatarEmoji;
@@ -293,6 +371,298 @@ export class PoolGame {
     this.emitHud();
   }
 
+  public setCallPocketMode(mode: CallPocketMode): void {
+    this.callPocketMode = mode;
+    if (mode === 'off') this.calledPocket = null;
+    try {
+      localStorage.setItem('pro3dbilliards_call_pocket', mode);
+    } catch {}
+    this.emitHud();
+  }
+
+  public needsCallPocket(): boolean {
+    if (this.inMenu || this.isReplaying || this.rules.mode === 'practice' || this.rules.isBreakShot) {
+      return false;
+    }
+    if (this.callPocketMode === 'off') return false;
+    if (this.callPocketMode === 'all') return true;
+    return this.rules.isPlayerOnEightBall(this.rules.currentPlayer, this.physics.balls);
+  }
+
+  public setCalledPocket(pocketIndex: number): void {
+    if (!this.isHumanTurn() || this.phase !== 'aiming' || this.isReplaying) return;
+    if (pocketIndex < 0 || pocketIndex > 5) return;
+    this.calledPocket = pocketIndex;
+    if (this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({ type: 'call-pocket', pocketIndex });
+    }
+    this.callbacks.onToast(`🎯 已指定目标袋：${POCKET_NAMES[pocketIndex]}`, 'info');
+    this.emitHud();
+  }
+
+  // ==================== FULL-MATCH REPLAY & 10-RACK HISTORY ====================
+
+  public getReplayHistory(): MatchReplayRecord[] {
+    return loadReplayHistory();
+  }
+
+  public deleteSavedReplay(id: string): MatchReplayRecord[] {
+    const next = deleteReplayRecord(id);
+    this.emitHud();
+    return next;
+  }
+
+  public exportSavedReplay(id: string): { filename: string; json: string } | null {
+    const found = loadReplayHistory().find((r) => r.id === id);
+    if (!found) return null;
+    return exportReplayToJsonFile(found);
+  }
+
+  public exportActiveReplay(): { filename: string; json: string } | null {
+    const rec = this.replayTimeline?.record ?? (this.currentRackShots.length > 0 ? this.buildCurrentRackRecord() : null);
+    if (!rec) return null;
+    return exportReplayToJsonFile(rec);
+  }
+
+  public importReplayJson(rawText: string): MatchReplayRecord | null {
+    const parsed = parseImportedReplayJson(rawText);
+    if (!parsed) return null;
+    saveReplayRecord(parsed);
+    this.emitHud();
+    return parsed;
+  }
+
+  private resetRackRecording(): void {
+    this.currentRackId = `rack_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    this.currentRackShots = [];
+    this.currentRackSaved = false;
+  }
+
+  private buildCurrentRackRecord(): MatchReplayRecord {
+    const winnerName =
+      this.rackWinner !== null ? this.rules.getPlayerName(this.rackWinner) : null;
+    return {
+      id: this.currentRackId,
+      version: 1,
+      createdAt: Date.now(),
+      mode: this.rules.mode,
+      playerNames: [this.rules.getPlayerName(0), this.rules.getPlayerName(1)],
+      winnerName,
+      winReason: this.winReason || (winnerName ? `${winnerName} 获胜` : '进行中球局'),
+      matchFormat: this.matchFormat,
+      rackNumber: this.rackNumber,
+      matchScores: [this.matchScores[0], this.matchScores[1]],
+      feltTheme: this.feltTheme,
+      cueSkin: this.cueSkin,
+      callPocketMode: this.callPocketMode,
+      shots: this.currentRackShots.map((s) => ({ ...s })),
+    };
+  }
+
+  private persistCurrentRackReplay(forceUpdate = false): void {
+    if (this.currentRackShots.length === 0) return;
+    if (this.currentRackSaved && !forceUpdate) return;
+    const record = this.buildCurrentRackRecord();
+    // Estimate lightweight duration from shot count (~4.5s avg) or exact if already baked
+    const baked = bakeReplayTimeline(record);
+    record.durationSec = Math.round(baked.totalDuration * 10) / 10;
+    saveReplayRecord(record);
+    this.currentRackSaved = true;
+  }
+
+  /**
+   * Launches full-rack deterministic Cinema Replay!
+   * - `focusLastShot = true`: jumps directly to the final/previous shot WITH its 1.25s pre-strike aiming & pull-back buffer!
+   * - `focusLastShot = false`: plays the entire rack from shot 1!
+   */
+  public startInstantReplay(focusLastShot = true): void {
+    if (this.currentRackShots.length === 0 || this.inMenu || this.phase === 'shooting' || this.phase === 'ai-thinking') {
+      return;
+    }
+    const record = this.buildCurrentRackRecord();
+    this.startSavedReplay(record, focusLastShot);
+  }
+
+  public startSavedReplay(record: MatchReplayRecord, startAtLastShot = false): void {
+    if (!record.shots || record.shots.length === 0) {
+      this.callbacks.onToast('该回放暂无有效击球记录', 'foul');
+      return;
+    }
+
+    if (!this.isReplaying) {
+      this.savedLiveState = {
+        wasInMenu: this.inMenu,
+        feltTheme: this.feltTheme,
+        cueSkin: this.cueSkin,
+        balls: this.physics.balls.map((b) => ({
+          id: b.id,
+          x: b.x,
+          y: b.y,
+          z: b.z,
+          qx: b.quaternion.x,
+          qy: b.quaternion.y,
+          qz: b.quaternion.z,
+          qw: b.quaternion.w,
+          pocketed: b.pocketed,
+          pocketing: b.pocketing,
+          pocketIndex: b.pocketIndex,
+          pocketTime: b.pocketTime,
+        })),
+        returnTransits: this.scene.snapshotReturnTransits(),
+        aimAngle: this.scene.aimAngle,
+        cameraMode: this.scene.cameraMode,
+      };
+    }
+
+    this.inMenu = false;
+    this.isReplaying = true;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    if (this.replaySpeed < 0.05 || this.replaySpeed > 1) {
+      this.replaySpeed = 1.0;
+    }
+
+    // Apply recorded table theme & cue skin cleanly during replay
+    if (record.feltTheme && record.feltTheme !== this.feltTheme) {
+      this.scene.setFeltTheme(record.feltTheme);
+    }
+    if (record.cueSkin && record.cueSkin !== this.cueSkin) {
+      this.scene.setCueSkin(record.cueSkin);
+    }
+
+    this.scene.resetBallReturnTray();
+    this.replayTimeline = bakeReplayTimeline(record);
+
+    const lastSeg = this.replayTimeline.shots[this.replayTimeline.shots.length - 1];
+    const startT = startAtLastShot && lastSeg ? lastSeg.startSec : 0;
+    this.seekReplay(startT, false);
+    this.replayPaused = false;
+    this.emitHud();
+  }
+
+  public toggleReplayPause(): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    if (this.replayFinished) {
+      this.seekReplay(0, false);
+      this.replayPaused = false;
+      this.replayFinished = false;
+    } else {
+      this.replayPaused = !this.replayPaused;
+    }
+    this.emitHud();
+  }
+
+  public setReplaySpeed(speed: number): void {
+    const clamped = Math.max(0.05, Math.min(1.0, Math.round(speed * 20) / 20));
+    this.replaySpeed = clamped;
+    this.emitHud();
+  }
+
+  public toggleReplaySpeed(): void {
+    if (!this.isReplaying) return;
+    this.setReplaySpeed(this.replaySpeed < 0.75 ? 1.0 : 0.45);
+  }
+
+  public seekReplay(timeSec: number, emitFullHud = true): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    const clamped = Math.max(0, Math.min(this.replayTimeline.totalDuration, timeSec));
+    this.replayTime = clamped;
+    this.replayFinished = clamped >= this.replayTimeline.totalDuration - 0.001;
+
+    // Advance audio event pointer past current time so scrubbing never bursts old sounds
+    const evs = this.replayTimeline.audioEvents;
+    let idx = 0;
+    while (idx < evs.length && evs[idx].timeSec <= clamped + 0.0001) {
+      idx++;
+    }
+    this.replayNextAudioIdx = idx;
+
+    this.replaySample = applyBakedTimelineToBalls(this.replayTimeline, clamped, this.physics.balls);
+    if (this.replaySample.activeShot && this.scene.cameraMode !== 'freeroam') {
+      this.scene.aimAngle = this.replaySample.cueAimAngle;
+    }
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    this.callbacks.onReplayTick?.(
+      this.replayTime,
+      this.replayTimeline.totalDuration,
+      this.replaySample.activeShot?.shotIndex ?? 0,
+      this.replayTimeline.shots.length,
+      this.replaySample.activeShot?.shooterName ?? ''
+    );
+    if (emitFullHud) {
+      this.emitHud();
+    }
+  }
+
+  public nudgeReplay(deltaSec: number): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    this.seekReplay(this.replayTime + deltaSec, true);
+  }
+
+  public jumpToReplayShot(shotIndex: number): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    const clampedIdx = Math.max(0, Math.min(this.replayTimeline.shots.length - 1, shotIndex));
+    const seg = this.replayTimeline.shots[clampedIdx];
+    if (!seg) return;
+    this.replayPaused = false;
+    this.seekReplay(seg.startSec, true);
+  }
+
+  public jumpToReplayPot(potIndex: number): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    const pot = this.replayTimeline.pots[potIndex];
+    if (!pot) return;
+    const seg = this.replayTimeline.shots[pot.shotIndex];
+    // Start slightly before the pot (or right at shot pre-strike buffer) so user sees the full buildup!
+    const targetT = seg ? Math.max(seg.startSec, pot.timeSec - 1.75) : Math.max(0, pot.timeSec - 1.75);
+    this.replayPaused = false;
+    this.seekReplay(targetT, true);
+  }
+
+  public restartCurrentReplay(): void {
+    if (!this.isReplaying || !this.replayTimeline) return;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.seekReplay(0, true);
+  }
+
+  public exitInstantReplay(): void {
+    if (!this.isReplaying) return;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.replayTime = 0;
+    this.replayNextAudioIdx = 0;
+    if (this.savedLiveState) {
+      this.inMenu = this.savedLiveState.wasInMenu;
+      this.scene.setFeltTheme(this.savedLiveState.feltTheme);
+      this.scene.setCueSkin(this.savedLiveState.cueSkin);
+      for (const sb of this.savedLiveState.balls) {
+        const b = this.physics.balls[sb.id];
+        if (!b) continue;
+        b.x = sb.x;
+        b.y = sb.y;
+        b.z = sb.z;
+        b.vx = b.vy = b.vz = 0;
+        b.wx = b.wy = b.wz = 0;
+        b.quaternion.set(sb.qx, sb.qy, sb.qz, sb.qw);
+        b.pocketed = sb.pocketed;
+        b.pocketing = sb.pocketing;
+        b.pocketIndex = sb.pocketIndex;
+        b.pocketTime = sb.pocketTime;
+      }
+      this.scene.restoreReturnTransits(this.savedLiveState.returnTransits);
+      this.scene.aimAngle = this.savedLiveState.aimAngle;
+      this.scene.cameraMode = this.savedLiveState.cameraMode;
+      this.savedLiveState = null;
+      this.scene.syncBalls(this.physics.balls, 0);
+    }
+    this.emitHud();
+  }
+
   public setExternalReconnectNotice(text: string | null): void {
     this.reconnectNotice = text;
     this.emitHud();
@@ -319,6 +689,10 @@ export class PoolGame {
   }
 
   public returnToMenu(): void {
+    if (this.isReplaying) {
+      this.exitInstantReplay();
+    }
+    this.persistCurrentRackReplay();
     this.inMenu = true;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
@@ -336,6 +710,14 @@ export class PoolGame {
     this.rackNumber = 1;
     this.rackWinner = null;
     this.matchWinner = null;
+    this.calledPocket = null;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.savedLiveState = null;
+    this.resetRackRecording();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
       { mood: 'base', timer: 0 },
@@ -361,6 +743,8 @@ export class PoolGame {
   }
 
   public startNewMatch(mode: GameMode, difficulty?: AIDifficulty): void {
+    if (this.isReplaying) this.exitInstantReplay();
+    this.persistCurrentRackReplay();
     if (difficulty) {
       this.ai.difficulty = difficulty;
     }
@@ -382,6 +766,14 @@ export class PoolGame {
     this.rackNumber = 1;
     this.rackWinner = null;
     this.matchWinner = null;
+    this.calledPocket = null;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.savedLiveState = null;
+    this.resetRackRecording();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
       { mood: 'base', timer: 0 },
@@ -449,10 +841,20 @@ export class PoolGame {
       });
     }
 
+    if (this.isReplaying) this.exitInstantReplay();
+    this.persistCurrentRackReplay();
     this.rackNumber = nextRack;
     this.rackWinner = null;
     this.matchWinner = null;
     this.winReason = null;
+    this.calledPocket = null;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.savedLiveState = null;
+    this.resetRackRecording();
     this.physics.setupRack();
     this.rules.reset(this.rules.mode, [this.rules.getPlayerName(0), this.rules.getPlayerName(1)]);
     this.rules.currentPlayer = breaker;
@@ -511,6 +913,7 @@ export class PoolGame {
       p0Halo?: AvatarHaloColor;
       p1Halo?: AvatarHaloColor;
       matchFormat?: MatchFormat;
+      callPocketMode?: CallPocketMode;
     }
   ): void {
     this.lanClient = client;
@@ -526,11 +929,22 @@ export class PoolGame {
     this.peerGraceTimer = 0;
     this.peerDisconnectedClientId = null;
     this.reconnectNotice = null;
+    if (this.isReplaying) this.exitInstantReplay();
+    this.persistCurrentRackReplay();
     this.matchFormat = opts?.matchFormat ?? this.matchFormat;
+    this.callPocketMode = opts?.callPocketMode ?? this.callPocketMode;
     this.matchScores = [0, 0];
     this.rackNumber = 1;
     this.rackWinner = null;
     this.matchWinner = null;
+    this.calledPocket = null;
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.savedLiveState = null;
+    this.resetRackRecording();
     this.playerAvatars = [
       opts?.p0Avatar ?? (seat === 'player0' ? this.avatarEmoji : 'smile'),
       opts?.p1Avatar ?? (seat === 'player1' ? this.avatarEmoji : 'cool'),
@@ -616,6 +1030,8 @@ export class PoolGame {
     }
 
     if (msg.matchFormat) this.matchFormat = msg.matchFormat;
+    if (msg.callPocketMode) this.callPocketMode = msg.callPocketMode;
+    if (msg.calledPocket !== undefined) this.calledPocket = msg.calledPocket;
     if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
     if (msg.rackNumber) this.rackNumber = msg.rackNumber;
 
@@ -674,6 +1090,8 @@ export class PoolGame {
       p0Halo: this.playerHalos[0],
       p1Halo: this.playerHalos[1],
       matchFormat: this.matchFormat,
+      callPocketMode: this.callPocketMode,
+      calledPocket: this.calledPocket,
       matchScores: [this.matchScores[0], this.matchScores[1]],
       rackNumber: this.rackNumber,
       balls: this.physics.balls.map((b) => ({
@@ -798,7 +1216,7 @@ export class PoolGame {
   }
 
   public toggleFreeRoam(): void {
-    if (this.inMenu || this.phase === 'ball-in-hand') return;
+    if (this.inMenu || (!this.isReplaying && this.phase === 'ball-in-hand')) return;
     if (this.lanSeat === 'spectator') {
       this.setSpectatorViewMode(this.spectatorViewMode === 'freeroam' ? 'follow' : 'freeroam');
       return;
@@ -855,7 +1273,16 @@ export class PoolGame {
         this.physics.placeCueBall(msg.x, msg.z);
         break;
       }
+      case 'call-pocket': {
+        this.calledPocket = msg.pocketIndex;
+        if (msg.pocketIndex !== null && POCKET_NAMES[msg.pocketIndex]) {
+          this.callbacks.onToast(`🎯 对手指定目标袋：${POCKET_NAMES[msg.pocketIndex]}`, 'info');
+        }
+        this.emitHud();
+        break;
+      }
       case 'strike': {
+        if (this.isReplaying) this.exitInstantReplay();
         this.physics.placeCueBall(msg.cueX, msg.cueZ);
         this.scene.aimAngle = Math.atan2(msg.dirZ, msg.dirX);
         this.spinX = msg.spinX;
@@ -1040,6 +1467,7 @@ export class PoolGame {
     if (msg.rackNumber) this.rackNumber = msg.rackNumber;
     this.rackWinner = msg.winner;
     this.matchWinner = msg.matchWinner ?? (msg.winner !== null && this.matchFormat === 1 ? msg.winner : null);
+    this.calledPocket = null;
     this.elevationDeg = 5;
     this.spinX = 0;
     this.spinY = 0;
@@ -1061,6 +1489,7 @@ export class PoolGame {
 
     if (msg.winner !== null) {
       this.phase = 'game-over';
+      this.persistCurrentRackReplay(true);
       this.callbacks.onToast(msg.message, 'win');
       this.emitHud();
       return;
@@ -1203,6 +1632,10 @@ export class PoolGame {
   public fireLockedShot(): void {
     if (!this.isHumanTurn() || this.phase !== 'aiming') return;
     if (this.power < 0.04) return;
+    if (this.needsCallPocket() && this.calledPocket === null) {
+      this.callbacks.onToast('🎯 请先点击球桌袋口或下方按钮指定目标袋！', 'foul');
+      return;
+    }
     const p = this.power;
     this.lastShotPower = p;
     this.executeStrike(
@@ -1218,6 +1651,7 @@ export class PoolGame {
   public isHumanTurn(): boolean {
     if (
       this.inMenu ||
+      this.isReplaying ||
       this.lanSeat === 'spectator' ||
       this.phase === 'game-over' ||
       this.phase === 'shooting' ||
@@ -1280,6 +1714,13 @@ export class PoolGame {
     }
     // In Power-Lock mode, lifting pointer keeps power locked for fine tuning instead of firing!
     if (this.powerLockMode) {
+      this.emitHud();
+      return;
+    }
+    if (this.needsCallPocket() && this.calledPocket === null) {
+      this.power = 0;
+      this.scene.setCuePullBack(0);
+      this.callbacks.onToast('🎯 请先点击球桌袋口或下方按钮指定目标袋！', 'foul');
       this.emitHud();
       return;
     }
@@ -1383,6 +1824,26 @@ export class PoolGame {
 
     this.shotStartCueX = cue.x;
     this.shotStartCueZ = cue.z;
+
+    // Capture lightweight deterministic snapshot BEFORE strike into full-rack replay history!
+    const shooterIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
+    this.currentRackShots.push({
+      shotIndex: this.currentRackShots.length,
+      shooterIndex: shooterIdx,
+      shooterName: this.rules.getPlayerName(shooterIdx),
+      ballsBefore: captureBallsSnapshot(this.physics.balls),
+      dirX,
+      dirZ,
+      power: power01,
+      spinX,
+      spinY,
+      elevationDeg,
+      aimAngle: Math.atan2(dirZ, dirX),
+      calledPocket: this.calledPocket,
+      pottedBallIds: [],
+    });
+    this.currentRackSaved = false;
+
     this.scene.triggerStrikeAnimation(power01, cue.x, cue.z);
     this.sound.playCueStrike(power01);
     hapticImpact(power01 > 0.65 ? 'heavy' : power01 > 0.25 ? 'medium' : 'light');
@@ -1407,11 +1868,19 @@ export class PoolGame {
     }
 
     const prevShooter = this.rules.currentPlayer;
+    if (this.currentRackShots.length > 0) {
+      this.currentRackShots[this.currentRackShots.length - 1].pottedBallIds = [
+        ...this.physics.telemetry.pocketedBallIds,
+      ];
+    }
     const outcome: ShotOutcome = this.rules.evaluateShot(
       this.physics.telemetry,
       this.physics.balls,
-      this.hadClearedGroupBeforeShot
+      this.hadClearedGroupBeforeShot,
+      this.callPocketMode,
+      this.calledPocket
     );
+    this.calledPocket = null;
 
     if (outcome.winner !== null) {
       this.rackWinner = outcome.winner;
@@ -1483,6 +1952,7 @@ export class PoolGame {
     if (outcome.winner !== null) {
       this.phase = 'game-over';
       this.winReason = outcome.winReason;
+      this.persistCurrentRackReplay(true);
       this.callbacks.onToast(outcome.message, 'win');
       this.emitHud();
       return;
@@ -1541,6 +2011,11 @@ export class PoolGame {
     this.aiTargetAngle = Math.atan2(this.aiPendingDecision.dirZ, this.aiPendingDecision.dirX);
     this.spinX = this.aiPendingDecision.spinX;
     this.spinY = this.aiPendingDecision.spinY;
+    if (this.needsCallPocket()) {
+      this.calledPocket = this.aiPendingDecision.targetPocket ?? 1;
+    } else {
+      this.calledPocket = null;
+    }
     this.emitHud();
   }
 
@@ -1646,7 +2121,49 @@ export class PoolGame {
       }
     }
 
-    if (this.phase === 'shooting') {
+    if (this.isReplaying && this.replayTimeline) {
+      if (!this.replayPaused && !this.replayFinished) {
+        const nextT = this.replayTime + dt * this.replaySpeed;
+        // Trigger timed replay sound effects cleanly while playing forward
+        const evs = this.replayTimeline.audioEvents;
+        while (this.replayNextAudioIdx < evs.length && evs[this.replayNextAudioIdx].timeSec <= nextT) {
+          const ev = evs[this.replayNextAudioIdx++];
+          if (ev.kind === 'strike') {
+            this.sound.playCueStrike(ev.intensity);
+          } else if (ev.kind === 'ball') {
+            this.sound.playBallClack(ev.intensity);
+          } else if (ev.kind === 'cushion') {
+            this.sound.playCushionHit(ev.intensity, Boolean(ev.isJaw));
+          } else if (ev.kind === 'pocket') {
+            this.sound.playPocketDrop(false);
+          }
+        }
+        if (nextT >= this.replayTimeline.totalDuration) {
+          this.replayTime = this.replayTimeline.totalDuration;
+          this.replayFinished = true;
+          this.replayPaused = true;
+          this.emitHud();
+        } else {
+          this.replayTime = nextT;
+        }
+      }
+
+      this.replaySample = applyBakedTimelineToBalls(
+        this.replayTimeline,
+        this.replayTime,
+        this.physics.balls
+      );
+      if (this.replaySample.showCue && this.scene.cameraMode !== 'freeroam') {
+        this.scene.aimAngle = this.replaySample.cueAimAngle;
+      }
+      this.callbacks.onReplayTick?.(
+        this.replayTime,
+        this.replayTimeline.totalDuration,
+        this.replaySample.activeShot?.shotIndex ?? 0,
+        this.replayTimeline.shots.length,
+        this.replaySample.activeShot?.shooterName ?? ''
+      );
+    } else if (this.phase === 'shooting') {
       let simDt = dt;
       if (this.slowMoTimer > 0) {
         this.slowMoTimer -= dt;
@@ -1701,33 +2218,55 @@ export class PoolGame {
     this.scene.syncBalls(this.physics.balls, dt);
     this.updatePlayerSmileyAvatars();
 
+    const replayCueActive = Boolean(this.isReplaying && this.replaySample?.showCue);
     const showCue =
       !this.inMenu &&
-      (this.phase === 'aiming' ||
-        this.phase === 'remote-turn' ||
-        (this.phase === 'ai-thinking' && this.aiStage !== 'wait'));
-    const showAim = !this.inMenu && this.phase === 'aiming' && this.isHumanTurn();
+      (replayCueActive ||
+        (!this.isReplaying &&
+          (this.phase === 'aiming' ||
+            this.phase === 'remote-turn' ||
+            (this.phase === 'ai-thinking' && this.aiStage !== 'wait'))));
+    const showAim = !this.inMenu && !this.isReplaying && this.phase === 'aiming' && this.isHumanTurn();
     const isIllegal = showAim ? this.checkAimTargetIllegal() : false;
     // Spectator in 'follow' mode sees the active shooter's behind-cue angle cleanly (not forced sideways)
     const spectatorFollowing =
       this.lanSeat === 'spectator' && this.spectatorViewMode === 'follow';
+    const showPocketCall =
+      (showAim && this.needsCallPocket()) ||
+      Boolean(replayCueActive && this.replaySample?.calledPocket !== null);
+
+    if (replayCueActive && this.replaySample) {
+      this.scene.setCuePullBack(this.replaySample.cuePower);
+    }
 
     this.scene.updateVisuals(dt, this.physics, {
       showCue,
       showAim,
-      spinX: this.spinX,
-      spinY: this.spinY,
-      elevationDeg: this.phase === 'ai-thinking' ? 5 : this.elevationDeg,
-      power: this.power,
+      spinX: replayCueActive && this.replaySample ? this.replaySample.cueSpinX : this.spinX,
+      spinY: replayCueActive && this.replaySample ? this.replaySample.cueSpinY : this.spinY,
+      elevationDeg:
+        replayCueActive && this.replaySample
+          ? this.replaySample.cueElevationDeg
+          : this.phase === 'ai-thinking'
+            ? 5
+            : this.elevationDeg,
+      power: replayCueActive && this.replaySample ? this.replaySample.cuePower : this.power,
       lastShotPower: this.lastShotPower,
       isIllegalTarget: isIllegal,
-      ballInHand: !this.inMenu && this.phase === 'ball-in-hand',
+      ballInHand: !this.inMenu && !this.isReplaying && this.phase === 'ball-in-hand',
       behindHeadString: this.behindHeadString,
       placementValid: this.placementValid,
-      ballsMoving: !this.inMenu && this.phase === 'shooting',
-      slowMoFocus: this.inMenu ? null : this.slowMoFocus,
+      ballsMoving: !this.inMenu && ((this.isReplaying && !replayCueActive) || this.phase === 'shooting'),
+      slowMoFocus: this.inMenu || this.isReplaying ? null : this.slowMoFocus,
       menuShowcase: this.inMenu,
-      remoteSpectate: !this.inMenu && this.phase === 'remote-turn' && !spectatorFollowing,
+      remoteSpectate: !this.inMenu && !this.isReplaying && this.phase === 'remote-turn' && !spectatorFollowing,
+      showPocketCall,
+      calledPocket:
+        replayCueActive && this.replaySample
+          ? this.replaySample.calledPocket
+          : this.isReplaying
+            ? null
+            : this.calledPocket,
     });
 
     this.scene.render();
@@ -1913,6 +2452,29 @@ export class PoolGame {
 
     this.keysHeld.add(e.code);
 
+    if (this.isReplaying) {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.toggleReplayPause();
+        return;
+      }
+      if (e.code === 'ArrowLeft' && this.scene.cameraMode !== 'freeroam') {
+        e.preventDefault();
+        this.nudgeReplay(-3);
+        return;
+      }
+      if (e.code === 'ArrowRight' && this.scene.cameraMode !== 'freeroam') {
+        e.preventDefault();
+        this.nudgeReplay(3);
+        return;
+      }
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.exitInstantReplay();
+        return;
+      }
+    }
+
     if (e.code === 'KeyC' || e.code === 'Tab') {
       e.preventDefault();
       this.toggleCameraMode();
@@ -2038,6 +2600,30 @@ export class PoolGame {
       rackWinner: this.rackWinner,
       matchWinner: this.matchWinner,
       reconnectNotice: this.reconnectNotice,
+      callPocketMode: this.callPocketMode,
+      calledPocket: this.calledPocket,
+      needsCallPocket: this.needsCallPocket(),
+      canReplay:
+        this.currentRackShots.length > 0 &&
+        !this.inMenu &&
+        !this.isReplaying &&
+        this.phase !== 'shooting' &&
+        this.phase !== 'ai-thinking',
+      isReplaying: this.isReplaying,
+      replayPaused: this.replayPaused,
+      replaySpeed: this.replaySpeed,
+      replayFinished: this.replayFinished,
+      replayShooterName: this.replaySample?.activeShot?.shooterName ?? null,
+      replayTime: this.replayTime,
+      replayDuration: this.replayTimeline?.totalDuration ?? 0,
+      replayShotIndex: this.replaySample?.activeShot?.shotIndex ?? 0,
+      replayShotCount: this.replayTimeline?.shots.length ?? 0,
+      replayTitle: this.replayTimeline
+        ? `${this.replayTimeline.record.playerNames[0]} vs ${this.replayTimeline.record.playerNames[1]} · 第 ${this.replayTimeline.record.rackNumber} 局`
+        : null,
+      replayPots: this.replayTimeline?.pots ?? [],
+      replayShots: this.replayTimeline?.shots ?? [],
+      savedReplayCount: loadReplayHistory().length,
       muted: this.sound.muted,
       spinX: this.spinX,
       spinY: this.spinY,
