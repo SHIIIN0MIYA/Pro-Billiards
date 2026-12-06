@@ -170,3 +170,25 @@ export const FELT_THEMES: Record<
     underglow: '#fb7185',
   },
 };
+
+export type AvatarEmoji = 'smile' | 'cool' | 'devil' | 'cowboy' | 'robot' | 'cat';
+export type AvatarMood = 'base' | 'charge' | 'happy' | 'shock' | 'win';
+export type AvatarHaloColor = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
+export type MatchFormat = 1 | 3 | 5;
+
+export const AVATAR_EMOJIS: Record<AvatarEmoji, { icon: string; name: string }> = {
+  smile: { icon: '😃', name: '笑脸' },
+  cool: { icon: '😎', name: '墨镜' },
+  devil: { icon: '😈', name: '恶魔' },
+  cowboy: { icon: '🤠', name: '牛仔' },
+  robot: { icon: '🤖', name: '机甲' },
+  cat: { icon: '🐱', name: '橘猫' },
+};
+
+export const AVATAR_HALOS: Record<AvatarHaloColor, { hex: string; name: string }> = {
+  gold: { hex: '#facc15', name: '锦标金' },
+  emerald: { hex: '#4ade80', name: '翡翠绿' },
+  cyan: { hex: '#38bdf8', name: '赛博青' },
+  violet: { hex: '#c084fc', name: '霓虹紫' },
+  crimson: { hex: '#f87171', name: '烈焰红' },
+};

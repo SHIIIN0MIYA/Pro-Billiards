@@ -1,4 +1,12 @@
-import { CueSkin, FeltTheme, TABLE } from './constants';
+import {
+  AvatarEmoji,
+  AvatarHaloColor,
+  AvatarMood,
+  CueSkin,
+  FeltTheme,
+  MatchFormat,
+  TABLE,
+} from './constants';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
 import { SoundEngine } from './audio/SoundEngine';
 import { AimGuideMode, CameraMode, PoolScene } from './graphics/PoolScene';
@@ -30,6 +38,14 @@ export interface HudSnapshot {
   aimGuideMode: AimGuideMode;
   feltTheme: FeltTheme;
   cueSkin: CueSkin;
+  avatarEmoji: AvatarEmoji;
+  avatarHalo: AvatarHaloColor;
+  matchFormat: MatchFormat;
+  matchScores: [number, number];
+  rackNumber: number;
+  rackWinner: number | null;
+  matchWinner: number | null;
+  reconnectNotice: string | null;
   muted: boolean;
   spinX: number;
   spinY: number;
@@ -72,6 +88,23 @@ export class PoolGame {
   public feltTheme: FeltTheme = 'tournament-blue';
   public cueSkin: CueSkin = 'classic-maple';
   public aimGuideMode: AimGuideMode = 'full';
+  public avatarEmoji: AvatarEmoji = 'smile';
+  public avatarHalo: AvatarHaloColor = 'gold';
+  public matchFormat: MatchFormat = 1;
+  public matchScores: [number, number] = [0, 0];
+  public rackNumber = 1;
+  public rackWinner: number | null = null;
+  public matchWinner: number | null = null;
+  public reconnectNotice: string | null = null;
+
+  // Dynamic per-player avatar profiles & timed mood reactions (😤 / 🤩 / 😱 / 🥳)
+  private playerAvatars: [AvatarEmoji, AvatarEmoji] = ['smile', 'robot'];
+  private playerHalos: [AvatarHaloColor, AvatarHaloColor] = ['gold', 'emerald'];
+  private playerMoodTimers: [{ mood: AvatarMood; timer: number }, { mood: AvatarMood; timer: number }] = [
+    { mood: 'base', timer: 0 },
+    { mood: 'base', timer: 0 },
+  ];
+  private aiPullPower = 0;
 
   // LAN multiplayer state
   private lanClient: LanClient | null = null;
@@ -81,6 +114,9 @@ export class PoolGame {
   private pendingRemoteSync: Extract<LanMessage, { type: 'state-sync' }> | null = null;
   private remoteTargetAngle = 0;
   private lastBihSentAt = 0;
+  private peerGraceTimer = 0;
+  private peerDisconnectedClientId: string | null = null;
+  private lastGraceSecondShown = -1;
   private remotePlayerFreePoses = new Map<
     number,
     { x: number; y: number; z: number; yaw: number; pitch: number; freeroam: boolean }
@@ -180,7 +216,21 @@ export class PoolGame {
       if (saved && saved.trim()) {
         this.playerNickname = saved.trim().slice(0, 12);
       }
+      const savedEmoji = localStorage.getItem('pro3dbilliards_avatar_emoji') as AvatarEmoji | null;
+      if (savedEmoji && ['smile', 'cool', 'devil', 'cowboy', 'robot', 'cat'].includes(savedEmoji)) {
+        this.avatarEmoji = savedEmoji;
+      }
+      const savedHalo = localStorage.getItem('pro3dbilliards_avatar_halo') as AvatarHaloColor | null;
+      if (savedHalo && ['gold', 'emerald', 'cyan', 'violet', 'crimson'].includes(savedHalo)) {
+        this.avatarHalo = savedHalo;
+      }
+      const savedFmt = Number(localStorage.getItem('pro3dbilliards_match_format'));
+      if (savedFmt === 1 || savedFmt === 3 || savedFmt === 5) {
+        this.matchFormat = savedFmt;
+      }
     } catch {}
+    this.playerAvatars[0] = this.avatarEmoji;
+    this.playerHalos[0] = this.avatarHalo;
   }
 
   public setPlayerNickname(name: string): void {
@@ -195,6 +245,79 @@ export class PoolGame {
     this.emitHud();
   }
 
+  public setAvatarEmoji(emoji: AvatarEmoji): void {
+    this.avatarEmoji = emoji;
+    try {
+      localStorage.setItem('pro3dbilliards_avatar_emoji', emoji);
+    } catch {}
+    if (this.localPlayerIndex === 0 || this.localPlayerIndex === 1) {
+      this.playerAvatars[this.localPlayerIndex] = emoji;
+    }
+    if (this.lanClient) {
+      this.lanClient.setLocalAvatarProfile(this.avatarEmoji, this.avatarHalo);
+      this.lanClient.send({
+        type: 'update-avatar',
+        clientId: this.lanClient.clientId,
+        avatarEmoji: this.avatarEmoji,
+        haloColor: this.avatarHalo,
+      });
+    }
+    this.emitHud();
+  }
+
+  public setAvatarHalo(halo: AvatarHaloColor): void {
+    this.avatarHalo = halo;
+    try {
+      localStorage.setItem('pro3dbilliards_avatar_halo', halo);
+    } catch {}
+    if (this.localPlayerIndex === 0 || this.localPlayerIndex === 1) {
+      this.playerHalos[this.localPlayerIndex] = halo;
+    }
+    if (this.lanClient) {
+      this.lanClient.setLocalAvatarProfile(this.avatarEmoji, this.avatarHalo);
+      this.lanClient.send({
+        type: 'update-avatar',
+        clientId: this.lanClient.clientId,
+        avatarEmoji: this.avatarEmoji,
+        haloColor: this.avatarHalo,
+      });
+    }
+    this.emitHud();
+  }
+
+  public setMatchFormat(format: MatchFormat): void {
+    this.matchFormat = format;
+    try {
+      localStorage.setItem('pro3dbilliards_match_format', String(format));
+    } catch {}
+    this.emitHud();
+  }
+
+  public setExternalReconnectNotice(text: string | null): void {
+    this.reconnectNotice = text;
+    this.emitHud();
+  }
+
+  public triggerPlayerMood(playerIndex: number, mood: AvatarMood, durationSec: number): void {
+    if (playerIndex !== 0 && playerIndex !== 1) return;
+    this.playerMoodTimers[playerIndex] = { mood, timer: durationSec };
+  }
+
+  private getEffectivePlayerMood(playerIndex: 0 | 1): AvatarMood {
+    // Live heavy power charging triggers 😤 immediately!
+    if (playerIndex === this.rules.currentPlayer) {
+      if (this.phase === 'aiming' && this.power >= 0.72) return 'charge';
+      if (this.phase === 'remote-turn' && this.power >= 0.72) return 'charge';
+      if (this.phase === 'ai-thinking' && this.aiStage === 'pull' && this.aiPullPower >= 0.68) {
+        return 'charge';
+      }
+    }
+    if (this.playerMoodTimers[playerIndex].timer > 0) {
+      return this.playerMoodTimers[playerIndex].mood;
+    }
+    return 'base';
+  }
+
   public returnToMenu(): void {
     this.inMenu = true;
     this.lanSeat = 'player0';
@@ -206,6 +329,17 @@ export class PoolGame {
     this.slowMoLabel = null;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
+    this.peerGraceTimer = 0;
+    this.peerDisconnectedClientId = null;
+    this.reconnectNotice = null;
+    this.matchScores = [0, 0];
+    this.rackNumber = 1;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
     this.remotePlayerFreePoses.clear();
     if (this.lanClient) {
       this.lanClient.disconnect().catch(() => {});
@@ -241,6 +375,19 @@ export class PoolGame {
     this.joyForward = this.joyRight = this.joyVertical = 0;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
+    this.peerGraceTimer = 0;
+    this.peerDisconnectedClientId = null;
+    this.reconnectNotice = null;
+    this.matchScores = [0, 0];
+    this.rackNumber = 1;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
+    this.playerAvatars = [this.avatarEmoji, mode === 'ai' ? 'robot' : 'cool'];
+    this.playerHalos = [this.avatarHalo, this.avatarHalo === 'emerald' ? 'cyan' : 'emerald'];
     this.remotePlayerFreePoses.clear();
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
@@ -275,13 +422,76 @@ export class PoolGame {
     this.scene.setCuePullBack(0);
     this.scene.syncBalls(this.physics.balls, 0);
 
+    const fmtLabel = this.matchFormat > 1 ? ` · Bo${this.matchFormat} 抢${Math.ceil(this.matchFormat / 2)}` : '';
     const modeTitle =
       mode === 'ai'
-        ? `人机对战 (${this.getDifficultyLabel()}) · ${this.playerNickname} 先开球！`
+        ? `人机对战 (${this.getDifficultyLabel()}${fmtLabel}) · ${this.playerNickname} 先开球！`
         : mode === 'pvp'
-          ? `双人同屏对战 · ${this.playerNickname} 开球！`
+          ? `双人同屏对战${fmtLabel} · ${this.playerNickname} 开球！`
           : '自由练习模式 · 随时练习高低杆与加塞走位';
     this.callbacks.onToast(modeTitle, 'info');
+    this.emitHud();
+  }
+
+  /**
+   * Starts the next rack in a Bo3 / Bo5 series while preserving cumulative match score & avatars!
+   */
+  public startNextRack(forcedBreaker?: number, fromRemote = false): void {
+    const nextRack = this.rackNumber + 1;
+    const breaker = forcedBreaker ?? (nextRack - 1) % 2;
+
+    if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({
+        type: 'next-rack',
+        rackNumber: nextRack,
+        breaker,
+        matchScores: [this.matchScores[0], this.matchScores[1]],
+      });
+    }
+
+    this.rackNumber = nextRack;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.winReason = null;
+    this.physics.setupRack();
+    this.rules.reset(this.rules.mode, [this.rules.getPlayerName(0), this.rules.getPlayerName(1)]);
+    this.rules.currentPlayer = breaker;
+
+    this.spinX = 0;
+    this.spinY = 0;
+    this.elevationDeg = 5;
+    this.power = 0;
+    this.lastShotPower = null;
+    this.potCountThisShot = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.slowMoLabel = null;
+    this.slowMoTriggeredThisShot = false;
+    this.behindHeadString = true;
+    this.placementValid = true;
+    this.aiPendingDecision = null;
+    this.remoteTargetAngle = 0;
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
+    this.scene.resetBallReturnTray();
+    this.scene.aimAngle = 0;
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    const breakerName = this.rules.getPlayerName(breaker);
+    if (this.rules.mode === 'ai' && breaker === 1) {
+      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· AI 开球！`, 'info');
+      this.beginAITurn(false, false);
+    } else if (this.rules.mode === 'lan' && breaker !== this.localPlayerIndex) {
+      this.phase = 'remote-turn';
+      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· 等待 ${breakerName} 开球…`, 'info');
+    } else {
+      this.phase = 'aiming';
+      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'good');
+      this.broadcastAimIfLan();
+    }
     this.emitHud();
   }
 
@@ -294,7 +504,14 @@ export class PoolGame {
     p1Name: string,
     client: LanClient,
     p0ClientId = '',
-    p1ClientId = ''
+    p1ClientId = '',
+    opts?: {
+      p0Avatar?: AvatarEmoji;
+      p1Avatar?: AvatarEmoji;
+      p0Halo?: AvatarHaloColor;
+      p1Halo?: AvatarHaloColor;
+      matchFormat?: MatchFormat;
+    }
   ): void {
     this.lanClient = client;
     this.inMenu = false;
@@ -306,6 +523,26 @@ export class PoolGame {
     this.joyForward = this.joyRight = this.joyVertical = 0;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
+    this.peerGraceTimer = 0;
+    this.peerDisconnectedClientId = null;
+    this.reconnectNotice = null;
+    this.matchFormat = opts?.matchFormat ?? this.matchFormat;
+    this.matchScores = [0, 0];
+    this.rackNumber = 1;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.playerAvatars = [
+      opts?.p0Avatar ?? (seat === 'player0' ? this.avatarEmoji : 'smile'),
+      opts?.p1Avatar ?? (seat === 'player1' ? this.avatarEmoji : 'cool'),
+    ];
+    this.playerHalos = [
+      opts?.p0Halo ?? (seat === 'player0' ? this.avatarHalo : 'gold'),
+      opts?.p1Halo ?? (seat === 'player1' ? this.avatarHalo : 'emerald'),
+    ];
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
     this.remotePlayerFreePoses.clear();
 
     this.physics.setupRack();
@@ -336,21 +573,52 @@ export class PoolGame {
     this.scene.setCuePullBack(0);
     this.scene.syncBalls(this.physics.balls, 0);
 
+    const fmtText = this.matchFormat > 1 ? `（Bo${this.matchFormat} 抢${Math.ceil(this.matchFormat / 2)}）` : '';
     const welcomeMsg =
       seat === 'spectator'
-        ? `已进入观战模式：${p0Name} VS ${p1Name}（可自由切换跟随或自由漫游视角）`
+        ? `已进入观战模式${fmtText}：${p0Name} VS ${p1Name}`
         : seat === 'player0'
-          ? `联机开始！你先开球（对手：${p1Name}）`
-          : `联机开始！等待 ${p0Name} 开球…`;
+          ? `联机开始${fmtText}！你先开球（对手：${p1Name}）`
+          : `联机开始${fmtText}！等待 ${p0Name} 开球…`;
     this.callbacks.onToast(welcomeMsg, 'good');
     this.emitHud();
   }
 
-  public joinLanMidgameAsSpectator(
+  public applyLanMidgameSync(
     msg: Extract<LanMessage, { type: 'midgame-sync' }>,
     client: LanClient
   ): void {
-    this.startLanMatch('spectator', msg.p0Name, msg.p1Name, client, msg.p0ClientId, msg.p1ClientId);
+    if (msg.targetClientId && msg.targetClientId !== client.clientId) return;
+
+    const mySeat: LanSeatRole =
+      msg.p0ClientId === client.clientId
+        ? 'player0'
+        : msg.p1ClientId === client.clientId
+          ? 'player1'
+          : 'spectator';
+
+    if (this.inMenu) {
+      this.startLanMatch(mySeat, msg.p0Name, msg.p1Name, client, msg.p0ClientId, msg.p1ClientId, {
+        p0Avatar: msg.p0Avatar,
+        p1Avatar: msg.p1Avatar,
+        p0Halo: msg.p0Halo,
+        p1Halo: msg.p1Halo,
+        matchFormat: msg.matchFormat,
+      });
+    } else {
+      this.lanClient = client;
+      this.lanSeat = mySeat;
+      this.localPlayerIndex = mySeat === 'player0' ? 0 : mySeat === 'player1' ? 1 : -1;
+      if (msg.p0Avatar) this.playerAvatars[0] = msg.p0Avatar;
+      if (msg.p1Avatar) this.playerAvatars[1] = msg.p1Avatar;
+      if (msg.p0Halo) this.playerHalos[0] = msg.p0Halo;
+      if (msg.p1Halo) this.playerHalos[1] = msg.p1Halo;
+    }
+
+    if (msg.matchFormat) this.matchFormat = msg.matchFormat;
+    if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
+    if (msg.rackNumber) this.rackNumber = msg.rackNumber;
+
     for (const sb of msg.balls) {
       const b = this.physics.balls[sb.id];
       if (!b) continue;
@@ -367,17 +635,47 @@ export class PoolGame {
     this.rules.playerGroups = [msg.playerGroups[0], msg.playerGroups[1]];
     this.rules.isBreakShot = msg.isBreakShot;
     this.rules.streaks = [msg.streaks[0], msg.streaks[1]];
+    this.behindHeadString = Boolean(msg.behindHeadString);
+    this.reconnectNotice = null;
+    this.peerGraceTimer = 0;
+    this.peerDisconnectedClientId = null;
+
+    const isMyTurn = this.localPlayerIndex === this.rules.currentPlayer;
+    if (msg.ballInHand) {
+      this.phase = isMyTurn ? 'ball-in-hand' : 'remote-turn';
+    } else {
+      this.phase = isMyTurn ? 'aiming' : 'remote-turn';
+    }
+
     this.scene.syncBalls(this.physics.balls, 0);
+    this.callbacks.onToast('✅ 已无缝恢复当前球局！', 'good');
     this.emitHud();
   }
 
-  public createMidgameSyncPacket(): Extract<LanMessage, { type: 'midgame-sync' }> {
+  public joinLanMidgameAsSpectator(
+    msg: Extract<LanMessage, { type: 'midgame-sync' }>,
+    client: LanClient
+  ): void {
+    this.applyLanMidgameSync(msg, client);
+  }
+
+  public createMidgameSyncPacket(
+    targetClientId?: string
+  ): Extract<LanMessage, { type: 'midgame-sync' }> {
     return {
       type: 'midgame-sync',
+      targetClientId,
       p0ClientId: this.lanP0ClientId,
       p1ClientId: this.lanP1ClientId,
       p0Name: this.rules.getPlayerName(0),
       p1Name: this.rules.getPlayerName(1),
+      p0Avatar: this.playerAvatars[0],
+      p1Avatar: this.playerAvatars[1],
+      p0Halo: this.playerHalos[0],
+      p1Halo: this.playerHalos[1],
+      matchFormat: this.matchFormat,
+      matchScores: [this.matchScores[0], this.matchScores[1]],
+      rackNumber: this.rackNumber,
       balls: this.physics.balls.map((b) => ({
         id: b.id,
         x: b.x,
@@ -390,6 +688,8 @@ export class PoolGame {
       playerGroups: [this.rules.playerGroups[0], this.rules.playerGroups[1]],
       isBreakShot: this.rules.isBreakShot,
       streaks: [this.rules.streaks[0], this.rules.streaks[1]],
+      ballInHand: this.phase === 'ball-in-hand',
+      behindHeadString: this.behindHeadString,
     };
   }
 
@@ -405,7 +705,14 @@ export class PoolGame {
       this.rules.getPlayerName(1),
       this.lanClient,
       this.lanP0ClientId,
-      this.lanP1ClientId
+      this.lanP1ClientId,
+      {
+        p0Avatar: this.playerAvatars[0],
+        p1Avatar: this.playerAvatars[1],
+        p0Halo: this.playerHalos[0],
+        p1Halo: this.playerHalos[1],
+        matchFormat: this.matchFormat,
+      }
     );
   }
 
@@ -457,7 +764,10 @@ export class PoolGame {
         active,
         force,
         'spectator',
-        active ? 'freeroam' : 'idle'
+        active ? 'freeroam' : 'idle',
+        this.avatarEmoji,
+        this.avatarHalo,
+        'base'
       );
       return;
     }
@@ -466,6 +776,10 @@ export class PoolGame {
     const inFree = this.scene.cameraMode === 'freeroam' && !this.inMenu;
     const isMyTurn = this.rules.currentPlayer === this.localPlayerIndex;
     const mode: 'cue' | 'freeroam' | 'idle' = inFree ? 'freeroam' : isMyTurn ? 'cue' : 'idle';
+    const myMood =
+      this.localPlayerIndex === 0 || this.localPlayerIndex === 1
+        ? this.getEffectivePlayerMood(this.localPlayerIndex)
+        : 'base';
     this.lanClient.sendSpectatorPoseThrottled(
       this.playerNickname,
       this.scene.freePos.x,
@@ -476,7 +790,10 @@ export class PoolGame {
       true,
       force,
       this.lanSeat,
-      mode
+      mode,
+      this.avatarEmoji,
+      this.avatarHalo,
+      myMood
     );
   }
 
@@ -570,6 +887,8 @@ export class PoolGame {
         const isP1 = msg.role === 'player1' || (this.lanP1ClientId && msg.clientId === this.lanP1ClientId);
         if (isP0 || isP1) {
           const pIdx = isP0 ? 0 : 1;
+          if (msg.avatarEmoji) this.playerAvatars[pIdx] = msg.avatarEmoji;
+          if (msg.haloColor) this.playerHalos[pIdx] = msg.haloColor;
           if (msg.mode === 'freeroam' && msg.active) {
             this.remotePlayerFreePoses.set(pIdx, {
               x: msg.x,
@@ -593,8 +912,47 @@ export class PoolGame {
           msg.yaw,
           msg.pitch,
           msg.active,
-          'spectator'
+          'spectator',
+          msg.avatarEmoji || 'smile',
+          msg.haloColor,
+          msg.mood || 'base'
         );
+        break;
+      }
+      case 'update-avatar': {
+        if (msg.clientId === this.lanP0ClientId) {
+          this.playerAvatars[0] = msg.avatarEmoji;
+          this.playerHalos[0] = msg.haloColor;
+        } else if (msg.clientId === this.lanP1ClientId) {
+          this.playerAvatars[1] = msg.avatarEmoji;
+          this.playerHalos[1] = msg.haloColor;
+        }
+        break;
+      }
+      case 'reconnect-request': {
+        const isP0 = msg.clientId === this.lanP0ClientId;
+        const isP1 = msg.clientId === this.lanP1ClientId;
+        if (isP0 && msg.avatarEmoji) this.playerAvatars[0] = msg.avatarEmoji;
+        if (isP0 && msg.haloColor) this.playerHalos[0] = msg.haloColor;
+        if (isP1 && msg.avatarEmoji) this.playerAvatars[1] = msg.avatarEmoji;
+        if (isP1 && msg.haloColor) this.playerHalos[1] = msg.haloColor;
+
+        if (this.peerDisconnectedClientId === msg.clientId || isP0 || isP1) {
+          this.peerGraceTimer = 0;
+          this.peerDisconnectedClientId = null;
+          this.reconnectNotice = null;
+          this.callbacks.onToast(`✅ ${msg.name || '对手'} 已重连，无缝恢复球局！`, 'good');
+          this.emitHud();
+        }
+        if (this.lanClient && this.lanClient.role === 'host') {
+          this.lanClient.send(this.createMidgameSyncPacket(msg.clientId));
+        }
+        break;
+      }
+      case 'next-rack': {
+        this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
+        this.rackNumber = Math.max(1, msg.rackNumber - 1);
+        this.startNextRack(msg.breaker, true);
         break;
       }
       case 'emote': {
@@ -613,20 +971,36 @@ export class PoolGame {
             this.rules.getPlayerName(1),
             this.lanClient,
             this.lanP0ClientId,
-            this.lanP1ClientId
+            this.lanP1ClientId,
+            {
+              p0Avatar: this.playerAvatars[0],
+              p1Avatar: this.playerAvatars[1],
+              p0Halo: this.playerHalos[0],
+              p1Halo: this.playerHalos[1],
+              matchFormat: this.matchFormat,
+            }
           );
-          this.callbacks.onToast('新一局联机对战已开始！', 'info');
+          this.callbacks.onToast('新一轮联机对战已开始！', 'info');
         }
         break;
       }
       case 'peer-left': {
         if (msg.clientId) {
           this.scene.removeSpectatorAvatar(msg.clientId);
-          // Only abort the match if one of the two active players left! Spectators can come and go freely!
+          // Only trigger grace wait if one of the two active players dropped! Spectators come and go freely!
           const isActivePlayer =
             msg.clientId === this.lanP0ClientId || msg.clientId === this.lanP1ClientId;
           if (!isActivePlayer) {
             this.callbacks.onToast('一位观战好友离开了房间', 'info');
+            return;
+          }
+          if (!this.inMenu && this.phase !== 'game-over') {
+            this.peerGraceTimer = 20;
+            this.peerDisconnectedClientId = msg.clientId;
+            this.lastGraceSecondShown = 20;
+            this.reconnectNotice = '⏳ 对手网络波动，等待重新连接 (20s)…';
+            this.callbacks.onToast('对手暂时离线，已保留座位等待 20 秒自动重连…', 'info');
+            this.emitHud();
             return;
           }
         }
@@ -655,12 +1029,17 @@ export class PoolGame {
       b.pocketIndex = sb.pocketIndex;
     }
 
+    const prevShooter = this.rules.currentPlayer;
     this.rules.currentPlayer = msg.currentPlayer;
     this.rules.playerGroups = [msg.playerGroups[0], msg.playerGroups[1]];
     this.rules.isBreakShot = msg.isBreakShot;
     this.rules.streaks = [msg.streaks[0], msg.streaks[1]];
     this.rules.winner = msg.winner;
     this.winReason = msg.winReason;
+    if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
+    if (msg.rackNumber) this.rackNumber = msg.rackNumber;
+    this.rackWinner = msg.winner;
+    this.matchWinner = msg.matchWinner ?? (msg.winner !== null && this.matchFormat === 1 ? msg.winner : null);
     this.elevationDeg = 5;
     this.spinX = 0;
     this.spinY = 0;
@@ -670,10 +1049,14 @@ export class PoolGame {
     if (msg.foul) {
       this.sound.playFoulTone();
       this.scene.triggerArenaReaction('foul');
+      this.triggerPlayerMood(prevShooter, 'shock', 2.4);
     } else if (msg.winner !== null) {
       this.scene.triggerArenaReaction('win');
+      this.triggerPlayerMood(msg.winner, 'win', 4.5);
+      this.triggerPlayerMood(1 - msg.winner, 'shock', 2.8);
     } else if (msg.pottedOwnCount > 0) {
       this.scene.triggerArenaReaction('pot');
+      this.triggerPlayerMood(prevShooter, 'happy', 2.2);
     }
 
     if (msg.winner !== null) {
@@ -1023,19 +1406,32 @@ export class PoolGame {
       return;
     }
 
+    const prevShooter = this.rules.currentPlayer;
     const outcome: ShotOutcome = this.rules.evaluateShot(
       this.physics.telemetry,
       this.physics.balls,
       this.hadClearedGroupBeforeShot
     );
 
-    if (outcome.foul) {
+    if (outcome.winner !== null) {
+      this.rackWinner = outcome.winner;
+      if (this.rules.mode !== 'practice') {
+        this.matchScores[outcome.winner]++;
+        const winsNeeded = Math.ceil(this.matchFormat / 2);
+        this.matchWinner = this.matchScores[outcome.winner] >= winsNeeded ? outcome.winner : null;
+      } else {
+        this.matchWinner = outcome.winner;
+      }
+      this.scene.triggerArenaReaction('win');
+      this.triggerPlayerMood(outcome.winner, 'win', 4.5);
+      this.triggerPlayerMood(1 - outcome.winner, 'shock', 2.8);
+    } else if (outcome.foul) {
       this.sound.playFoulTone();
       this.scene.triggerArenaReaction('foul');
-    } else if (outcome.winner !== null) {
-      this.scene.triggerArenaReaction('win');
+      this.triggerPlayerMood(prevShooter, 'shock', 2.4);
     } else if (outcome.pottedOwnCount > 0) {
       this.scene.triggerArenaReaction('pot');
+      this.triggerPlayerMood(prevShooter, 'happy', 2.2);
     }
 
     this.elevationDeg = 5;
@@ -1073,6 +1469,9 @@ export class PoolGame {
         streaks: [this.rules.streaks[0], this.rules.streaks[1]],
         winner: outcome.winner,
         winReason: outcome.winReason,
+        matchScores: [this.matchScores[0], this.matchScores[1]],
+        matchWinner: this.matchWinner,
+        rackNumber: this.rackNumber,
         ballInHand: needsBallInHand,
         behindHeadString: outcome.behindHeadString,
         message: outcome.message,
@@ -1166,10 +1565,12 @@ export class PoolGame {
     } else if (this.aiStage === 'pull') {
       const t = 1 - Math.max(0, this.aiTimer) / 0.48;
       const pullPower = this.aiPendingDecision.power * Math.sin(t * Math.PI * 0.5);
+      this.aiPullPower = pullPower;
       this.scene.setCuePullBack(pullPower);
       if (this.aiTimer <= 0) {
         const d = this.aiPendingDecision;
         this.aiPendingDecision = null;
+        this.aiPullPower = 0;
         this.executeStrike(d.dirX, d.dirZ, d.power, d.spinX, d.spinY);
       }
     }
@@ -1216,6 +1617,34 @@ export class PoolGame {
 
     this.updateKeyboard(dt);
     this.updateAI(dt);
+
+    // Tick timed avatar mood reactions (🤩 / 😱 / 🥳)
+    for (let i = 0; i < 2; i++) {
+      if (this.playerMoodTimers[i].timer > 0) {
+        this.playerMoodTimers[i].timer = Math.max(0, this.playerMoodTimers[i].timer - dt);
+        if (this.playerMoodTimers[i].timer === 0) {
+          this.playerMoodTimers[i].mood = 'base';
+        }
+      }
+    }
+
+    // Tick LAN 20-second disconnect grace countdown so backgrounded peers can seamlessly reconnect!
+    if (this.peerGraceTimer > 0 && !this.inMenu) {
+      this.peerGraceTimer = Math.max(0, this.peerGraceTimer - dt);
+      const sec = Math.ceil(this.peerGraceTimer);
+      if (sec !== this.lastGraceSecondShown && sec > 0) {
+        this.lastGraceSecondShown = sec;
+        this.reconnectNotice = `⏳ 对手网络波动，等待重新连接 (${sec}s)…`;
+        this.emitHud();
+      }
+      if (this.peerGraceTimer <= 0) {
+        this.peerDisconnectedClientId = null;
+        this.reconnectNotice = null;
+        this.callbacks.onToast('对手超时未重连，已结束当前联机房间', 'foul');
+        this.returnToMenu();
+        return;
+      }
+    }
 
     if (this.phase === 'shooting') {
       let simDt = dt;
@@ -1354,6 +1783,10 @@ export class PoolGame {
       const remoteFree =
         !isLocal && this.rules.mode === 'lan' ? this.remotePlayerFreePoses.get(pIdx) : undefined;
 
+      const baseEmoji = this.playerAvatars[pIdx];
+      const haloColor = this.playerHalos[pIdx];
+      const mood = this.getEffectivePlayerMood(pIdx);
+
       if (isLocal && this.scene.cameraMode === 'freeroam') {
         // Local player is currently walking in first-person: keep avatar synced to freePos so returning to cue glides naturally!
         this.scene.upsertSmileyAvatar({
@@ -1366,6 +1799,9 @@ export class PoolGame {
           yaw: this.scene.freeYaw,
           pitch: this.scene.freePitch,
           active: true,
+          baseEmoji,
+          haloColor,
+          mood,
           bobAmp: 0.02,
           isLocalPlayer: true,
           hideLocally: true,
@@ -1382,6 +1818,9 @@ export class PoolGame {
           yaw: remoteFree.yaw,
           pitch: remoteFree.pitch,
           active: true,
+          baseEmoji,
+          haloColor,
+          mood,
           bobAmp: 0.02,
           isLocalPlayer: false,
           hideLocally: false,
@@ -1402,6 +1841,9 @@ export class PoolGame {
             yaw,
             pitch: -0.52,
             active: true,
+            baseEmoji,
+            haloColor,
+            mood,
             bobAmp: 0.014,
             isLocalPlayer: isLocal,
             hideLocally: false,
@@ -1428,6 +1870,9 @@ export class PoolGame {
             yaw,
             pitch: pose.pitch,
             active: true,
+            baseEmoji,
+            haloColor,
+            mood,
             bobAmp: standingUp ? 0.015 : 0.006,
             isLocalPlayer: isLocal,
             hideLocally: false,
@@ -1446,6 +1891,9 @@ export class PoolGame {
           yaw: loungePose.yaw,
           pitch: loungePose.pitch,
           active: true,
+          baseEmoji,
+          haloColor,
+          mood,
           bobAmp: 0.014,
           isLocalPlayer: isLocal,
           hideLocally: false,
@@ -1582,6 +2030,14 @@ export class PoolGame {
       aimGuideMode: this.aimGuideMode,
       feltTheme: this.feltTheme,
       cueSkin: this.cueSkin,
+      avatarEmoji: this.avatarEmoji,
+      avatarHalo: this.avatarHalo,
+      matchFormat: this.matchFormat,
+      matchScores: [this.matchScores[0], this.matchScores[1]],
+      rackNumber: this.rackNumber,
+      rackWinner: this.rackWinner,
+      matchWinner: this.matchWinner,
+      reconnectNotice: this.reconnectNotice,
       muted: this.sound.muted,
       spinX: this.spinX,
       spinY: this.spinY,
@@ -1619,12 +2075,12 @@ export class PoolGame {
 
     const modeText =
       snap.mode === 'lan'
-        ? 'PRO 3D BILLIARDS · LAN MATCH'
+        ? 'PRO BILLIARDS · LAN MATCH'
         : snap.mode === 'pvp'
-          ? 'PRO 3D BILLIARDS · 2P MATCH'
+          ? 'PRO BILLIARDS · 2P MATCH'
           : snap.mode === 'practice'
-            ? 'PRO 3D BILLIARDS · PRACTICE'
-            : 'PRO 3D BILLIARDS · 8-BALL';
+            ? 'PRO BILLIARDS · PRACTICE'
+            : 'PRO BILLIARDS · 8-BALL';
 
     const practiceRem =
       snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
@@ -1640,6 +2096,9 @@ export class PoolGame {
       modeText,
       activePlayer: snap.currentPlayer,
       isPractice: snap.mode === 'practice',
+      matchFormat: snap.matchFormat,
+      matchScores: snap.matchScores,
+      rackNumber: snap.rackNumber,
     });
   }
 }

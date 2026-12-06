@@ -1,5 +1,13 @@
 import './styles.css';
-import { BALL_SPECS, CueSkin, FeltTheme } from './game/constants';
+import {
+  AVATAR_EMOJIS,
+  AvatarEmoji,
+  AvatarHaloColor,
+  BALL_SPECS,
+  CueSkin,
+  FeltTheme,
+  MatchFormat,
+} from './game/constants';
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
 import { HudSnapshot, PoolGame } from './game/PoolGame';
@@ -11,6 +19,7 @@ const container = document.getElementById('canvas-container')!;
 const homeOverlay = document.getElementById('home-overlay')!;
 const gameHud = document.getElementById('game-hud')!;
 const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
+const homeAvatarIcon = document.getElementById('home-avatar-icon')!;
 const homeAiTag = document.getElementById('home-ai-tag')!;
 const btnHomeCustomize = document.getElementById('btn-home-customize')!;
 const btnHomeMute = document.getElementById('btn-home-mute')!;
@@ -33,7 +42,12 @@ const p1Balls = document.getElementById('p1-balls')!;
 const p0Emote = document.getElementById('p0-emote')!;
 const p1Emote = document.getElementById('p1-emote')!;
 const modeLabel = document.getElementById('mode-label')!;
+const seriesScoreBadge = document.getElementById('series-score-badge')!;
 const turnStatus = document.getElementById('turn-status')!;
+const reconnectBanner = document.getElementById('reconnect-banner')!;
+const reconnectText = document.getElementById('reconnect-text')!;
+const btnReconnectAbort = document.getElementById('btn-reconnect-abort')!;
+const settingFormatGroup = document.getElementById('setting-format-group')!;
 
 const btnEmoteToggle = document.getElementById('btn-emote-toggle')!;
 const emotePicker = document.getElementById('emote-picker')!;
@@ -231,21 +245,37 @@ function updateHud(snap: HudSnapshot): void {
   gameHud.classList.toggle('hidden', snap.inMenu);
 
   const diffLabel = snap.difficulty === 'easy' ? '新手' : snap.difficulty === 'pro' ? '大师' : '进阶';
-  homeAiTag.textContent = diffLabel;
+  homeAiTag.textContent = snap.matchFormat > 1 ? `${diffLabel}·Bo${snap.matchFormat}` : diffLabel;
+  homeAvatarIcon.textContent = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
   btnMute.textContent = snap.muted ? '🔇' : '🔊';
 
-  // Hide mode switching inside settings while in LAN match or while customizing on Home screen
+  // Hide mode/format switching inside settings while in LAN match or while customizing on Home screen
   settingModeGroup.classList.toggle('hidden', snap.inMenu || snap.mode === 'lan');
+  settingFormatGroup.classList.toggle('hidden', snap.mode === 'lan');
   btnRestartMatch.classList.toggle('hidden', snap.inMenu);
   btnBackHome.classList.toggle('hidden', snap.inMenu);
 
-  // Sync settings segmented buttons
+  // Sync settings & LAN avatar/format selectors
   syncSegmented('mode-selector', 'mode', snap.mode);
   syncSegmented('diff-selector', 'diff', snap.difficulty);
+  syncSegmented('format-selector', 'format', String(snap.matchFormat));
+  syncSegmented('lan-format-selector', 'format', String(snap.matchFormat));
+  syncSegmented('avatar-emoji-selector', 'emoji', snap.avatarEmoji);
+  syncSegmented('avatar-halo-selector', 'halo', snap.avatarHalo);
+  syncSegmented('lan-emoji-selector', 'emoji', snap.avatarEmoji);
+  syncSegmented('lan-halo-selector', 'halo', snap.avatarHalo);
   syncSegmented('felt-selector', 'felt', snap.feltTheme);
   syncSegmented('cue-selector', 'cue', snap.cueSkin);
   syncSegmented('aim-selector', 'aim', snap.aimGuideMode);
+
+  // Reconnect / Peer Grace Period Banner
+  if (snap.reconnectNotice && !snap.inMenu) {
+    reconnectText.textContent = snap.reconnectNotice;
+    reconnectBanner.classList.remove('hidden');
+  } else {
+    reconnectBanner.classList.add('hidden');
+  }
 
   if (snap.inMenu) {
     gameoverModal.classList.add('hidden');
@@ -280,7 +310,7 @@ function updateHud(snap: HudSnapshot): void {
     renderMiniBalls(p1Balls, snap.playerGroups[1], snap.remainingSolids, snap.remainingStripes, snap.eightAlive);
   }
 
-  // Center pill
+  // Center pill + Bo3/Bo5 Series Score Badge
   modeLabel.textContent =
     snap.mode === 'ai'
       ? `美式 8 球 · 人机 (${diffLabel})`
@@ -289,6 +319,13 @@ function updateHud(snap: HudSnapshot): void {
         : snap.mode === 'pvp'
           ? '美式 8 球 · 双人同屏'
           : '自由练习模式';
+
+  if (snap.matchFormat > 1 && !isPractice) {
+    seriesScoreBadge.textContent = `Bo${snap.matchFormat} · 第 ${snap.rackNumber} 局 · ${snap.matchScores[0]} : ${snap.matchScores[1]}`;
+    seriesScoreBadge.classList.remove('hidden');
+  } else {
+    seriesScoreBadge.classList.add('hidden');
+  }
 
   if (snap.phase === 'game-over') {
     turnStatus.textContent = '比赛结束';
@@ -395,11 +432,23 @@ function updateHud(snap: HudSnapshot): void {
     slowmoBadge.classList.add('hidden');
   }
 
-  // Victory modal
+  // Victory / Rack-Finished modal (supports Bo3 / Bo5 next rack!)
   if (snap.phase === 'game-over' && snap.winner !== null) {
     gameoverModal.classList.remove('hidden');
-    winnerTitle.textContent = `${snap.playerNames[snap.winner]} 获胜！`;
-    winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
+    const isSeriesOngoing = snap.matchFormat > 1 && snap.matchWinner === null && snap.mode !== 'practice';
+    if (isSeriesOngoing) {
+      winnerTitle.textContent = `${snap.playerNames[snap.winner]} 拿下第 ${snap.rackNumber} 局！`;
+      winnerReason.textContent = `当前大比分 ${snap.matchScores[0]} : ${snap.matchScores[1]}（Bo${snap.matchFormat} 抢${Math.ceil(snap.matchFormat / 2)}）· ${snap.winReason || ''}`;
+      btnPlayAgain.textContent = `开始第 ${snap.rackNumber + 1} 局`;
+    } else {
+      const scoreSuffix =
+        snap.matchFormat > 1 && snap.mode !== 'practice'
+          ? `（总比分 ${snap.matchScores[0]} : ${snap.matchScores[1]}）`
+          : '';
+      winnerTitle.textContent = `🏆 ${snap.playerNames[snap.winner]} 夺得胜利${scoreSuffix}`;
+      winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
+      btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
+    }
   } else {
     gameoverModal.classList.add('hidden');
   }
@@ -432,6 +481,7 @@ function broadcastRosterFromHost(): void {
     type: 'room-roster',
     members: roomMembers,
     matchStarted: lanMatchStarted,
+    matchFormat: game.matchFormat,
   });
   renderRoomRoster();
 }
@@ -459,13 +509,16 @@ function renderRoomRoster(): void {
   const p1 = roomMembers.find((m) => m.role === 'player1');
   const specs = roomMembers.filter((m) => m.role === 'spectator');
 
+  const iconOf = (m?: LanRoomMember) =>
+    (m?.avatarEmoji && AVATAR_EMOJIS[m.avatarEmoji]?.icon) || '😃';
+
   rosterP0.classList.toggle('filled', Boolean(p0));
   rosterP1.classList.toggle('filled', Boolean(p1));
   rosterP0Name.textContent = p0
-    ? `${p0.name}${p0.clientId === lanClient.clientId ? ' (我)' : ''}`
+    ? `${iconOf(p0)} ${p0.name}${p0.clientId === lanClient.clientId ? ' (我)' : ''}`
     : '等待选手入座…';
   rosterP1Name.textContent = p1
-    ? `${p1.name}${p1.clientId === lanClient.clientId ? ' (我)' : ''}`
+    ? `${iconOf(p1)} ${p1.name}${p1.clientId === lanClient.clientId ? ' (我)' : ''}`
     : '等待选手入座…';
 
   if (specs.length === 0) {
@@ -474,12 +527,19 @@ function renderRoomRoster(): void {
     rosterSpecList.innerHTML = specs
       .map(
         (s) =>
-          `<span class="spec-pill">😃 ${escapeHtml(s.name)}${s.clientId === lanClient.clientId ? ' (我)' : ''}</span>`
+          `<span class="spec-pill">${iconOf(s)} ${escapeHtml(s.name)}${s.clientId === lanClient.clientId ? ' (我)' : ''}</span>`
       )
       .join('');
   }
 
   const isHost = lanClient.role === 'host';
+  const lanFmtWrap = document.getElementById('lan-format-selector');
+  if (lanFmtWrap) {
+    lanFmtWrap.querySelectorAll('button').forEach((b) => {
+      (b as HTMLButtonElement).disabled = !isHost;
+      b.style.opacity = isHost ? '1' : '0.68';
+    });
+  }
   btnLanStartMatch.classList.toggle('hidden', !isHost);
   if (isHost) {
     const ready = Boolean(p0 && p1);
@@ -492,25 +552,50 @@ function renderRoomRoster(): void {
 const lanClient = new LanClient({
   onRoomsUpdated: (rooms) => renderLanRoomList(rooms),
   onMessage: (msg: LanMessage) => {
-    // 1. Host manages multi-client room roster & late-joining spectators!
+    // 1. Host manages multi-client room roster, avatar updates & late-joining spectators!
     if (msg.type === 'hello') {
       if (lanClient.role === 'host' && msg.clientId !== lanClient.clientId) {
         if (!roomMembers.some((m) => m.clientId === msg.clientId)) {
           // If match already started, new joiner enters as spectator immediately!
           if (lanMatchStarted) {
-            roomMembers.push({ clientId: msg.clientId, name: msg.name || '观战者', role: 'spectator' });
+            roomMembers.push({
+              clientId: msg.clientId,
+              name: msg.name || '观战者',
+              role: 'spectator',
+              avatarEmoji: msg.avatarEmoji || 'smile',
+              haloColor: msg.haloColor || 'cyan',
+            });
             broadcastRosterFromHost();
-            lanClient.send(game.createMidgameSyncPacket());
-            showToast(`😃 ${msg.name || '好友'} 进入房间观战！`, 'info');
+            lanClient.send(game.createMidgameSyncPacket(msg.clientId));
+            showToast(`${AVATAR_EMOJIS[msg.avatarEmoji || 'smile']?.icon || '😃'} ${msg.name || '好友'} 进入房间观战！`, 'info');
             return;
           }
           const p0Taken = roomMembers.some((m) => m.role === 'player0');
           const p1Taken = roomMembers.some((m) => m.role === 'player1');
           const autoRole = !p0Taken ? 'player0' : !p1Taken ? 'player1' : 'spectator';
-          roomMembers.push({ clientId: msg.clientId, name: msg.name || '玩家', role: autoRole });
+          roomMembers.push({
+            clientId: msg.clientId,
+            name: msg.name || '玩家',
+            role: autoRole,
+            avatarEmoji: msg.avatarEmoji || 'smile',
+            haloColor: msg.haloColor || (autoRole === 'player1' ? 'emerald' : 'cyan'),
+          });
           broadcastRosterFromHost();
         }
       }
+      return;
+    }
+
+    if (msg.type === 'update-avatar') {
+      if (lanClient.role === 'host') {
+        const m = roomMembers.find((x) => x.clientId === msg.clientId);
+        if (m) {
+          m.avatarEmoji = msg.avatarEmoji;
+          m.haloColor = msg.haloColor;
+          broadcastRosterFromHost();
+        }
+      }
+      game.handleLanMessage(msg);
       return;
     }
 
@@ -525,6 +610,9 @@ const lanClient = new LanClient({
     if (msg.type === 'room-roster') {
       roomMembers = msg.members;
       lanMatchStarted = msg.matchStarted;
+      if (msg.matchFormat) {
+        game.setMatchFormat(msg.matchFormat);
+      }
       lanRoomLobby.classList.remove('hidden');
       renderRoomRoster();
       return;
@@ -539,30 +627,47 @@ const lanClient = new LanClient({
             ? 'player1'
             : 'spectator';
       closeLanLobby(false);
-      game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId);
+      game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId, {
+        p0Avatar: msg.p0Avatar,
+        p1Avatar: msg.p1Avatar,
+        p0Halo: msg.p0Halo,
+        p1Halo: msg.p1Halo,
+        matchFormat: msg.matchFormat,
+      });
       return;
     }
 
     if (msg.type === 'midgame-sync') {
-      if (game.inMenu) {
+      if (!msg.targetClientId || msg.targetClientId === lanClient.clientId) {
         lanMatchStarted = true;
         closeLanLobby(false);
-        game.joinLanMidgameAsSpectator(msg, lanClient);
+        game.applyLanMidgameSync(msg, lanClient);
       }
       return;
     }
 
     if (msg.type === 'peer-left' && lanClient.role === 'host' && msg.clientId) {
-      roomMembers = roomMembers.filter((m) => m.clientId !== msg.clientId);
-      broadcastRosterFromHost();
+      if (!lanMatchStarted) {
+        roomMembers = roomMembers.filter((m) => m.clientId !== msg.clientId);
+        broadcastRosterFromHost();
+      }
     }
 
     game.handleLanMessage(msg);
   },
   onStatusChange: (status, detail) => {
+    if (status === 'reconnecting' && !game.inMenu && game.rules.mode === 'lan') {
+      game.setExternalReconnectNotice(`🔄 ${detail || '网络中断，正在自动重连…'}`);
+      return;
+    }
+    if (status === 'connected' && !game.inMenu && game.rules.mode === 'lan') {
+      game.setExternalReconnectNotice(null);
+      return;
+    }
     if (status === 'disconnected' && !game.inMenu && game.rules.mode === 'lan') {
       lanMatchStarted = false;
       roomMembers = [];
+      game.setExternalReconnectNotice(null);
       showToast(detail || '局域网连接已断开', 'foul');
       game.returnToMenu();
     }
@@ -654,7 +759,7 @@ lanRoomList.addEventListener('click', async (e) => {
   btn.disabled = true;
   btn.textContent = '连接中…';
   try {
-    await lanClient.joinRoom(btn.dataset.joinAddr, game.playerNickname);
+    await lanClient.joinRoom(btn.dataset.joinAddr, game.playerNickname, game.avatarEmoji, game.avatarHalo);
     lanRoomLobby.classList.remove('hidden');
     btn.textContent = '已连接';
   } catch (err) {
@@ -674,7 +779,7 @@ btnLanConnect.addEventListener('click', async () => {
   (btnLanConnect as HTMLButtonElement).disabled = true;
   btnLanConnect.textContent = '连接中…';
   try {
-    await lanClient.joinRoom(addr, game.playerNickname);
+    await lanClient.joinRoom(addr, game.playerNickname, game.avatarEmoji, game.avatarHalo);
     lanRoomLobby.classList.remove('hidden');
   } catch (err) {
     showLanError(err instanceof Error ? err.message : '连接失败');
@@ -688,9 +793,17 @@ btnLanCreate.addEventListener('click', async () => {
   showLanError(null);
   (btnLanCreate as HTMLButtonElement).disabled = true;
   try {
-    const info = await lanClient.createHostRoom(game.playerNickname);
+    const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo);
     lanMatchStarted = false;
-    roomMembers = [{ clientId: lanClient.clientId, name: game.playerNickname, role: 'player0' }];
+    roomMembers = [
+      {
+        clientId: lanClient.clientId,
+        name: game.playerNickname,
+        role: 'player0',
+        avatarEmoji: game.avatarEmoji,
+        haloColor: game.avatarHalo,
+      },
+    ];
     lanHostRoomName.textContent = `${info.roomName} · 等待好友加入…`;
     lanHostIp.textContent = `${info.ip}:${info.port}`;
     lanHostCode.textContent = `#${info.roomCode}`;
@@ -739,6 +852,11 @@ btnLanStartMatch.addEventListener('click', () => {
     p1ClientId: p1.clientId,
     hostName: p0.name,
     guestName: p1.name,
+    p0Avatar: p0.avatarEmoji || 'smile',
+    p1Avatar: p1.avatarEmoji || 'cool',
+    p0Halo: p0.haloColor || 'gold',
+    p1Halo: p1.haloColor || 'emerald',
+    matchFormat: game.matchFormat,
   });
   const mySeat =
     p0.clientId === lanClient.clientId
@@ -747,7 +865,13 @@ btnLanStartMatch.addEventListener('click', () => {
         ? 'player1'
         : 'spectator';
   closeLanLobby(false);
-  game.startLanMatch(mySeat, p0.name, p1.name, lanClient, p0.clientId, p1.clientId);
+  game.startLanMatch(mySeat, p0.name, p1.name, lanClient, p0.clientId, p1.clientId, {
+    p0Avatar: p0.avatarEmoji || 'smile',
+    p1Avatar: p1.avatarEmoji || 'cool',
+    p0Halo: p0.haloColor || 'gold',
+    p1Halo: p1.haloColor || 'emerald',
+    matchFormat: game.matchFormat,
+  });
 });
 
 btnLanLeaveRoom.addEventListener('click', async () => {
@@ -1121,6 +1245,12 @@ btnBackHome.addEventListener('click', () => {
 
 btnPlayAgain.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
+  const isSeriesOngoing =
+    game.matchFormat > 1 && game.matchWinner === null && game.rules.mode !== 'practice';
+  if (isSeriesOngoing) {
+    game.startNextRack();
+    return;
+  }
   if (game.rules.mode === 'lan') {
     game.requestLanRematch();
   } else {
@@ -1131,6 +1261,84 @@ btnGameoverHome.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
   game.returnToMenu();
 });
+
+btnReconnectAbort.addEventListener('click', () => {
+  lanMatchStarted = false;
+  roomMembers = [];
+  game.returnToMenu();
+});
+
+// v1.1.0 Format & Dynamic 3D Avatar Emoji/Halo Selectors
+const bindFormatSelector = (elId: string, isLanLobby = false) => {
+  document.getElementById(elId)?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+    if (!btn?.dataset.format || btn.disabled) return;
+    const fmt = Number(btn.dataset.format) as MatchFormat;
+    if (fmt !== 1 && fmt !== 3 && fmt !== 5) return;
+    game.setMatchFormat(fmt);
+    if (isLanLobby && lanClient.role === 'host') {
+      broadcastRosterFromHost();
+    }
+    showToast(`赛制已切换为：${fmt === 1 ? '单局决胜' : `Bo${fmt} (${fmt}局${Math.ceil(fmt / 2)}胜)`}`, 'info');
+  });
+};
+bindFormatSelector('format-selector', false);
+bindFormatSelector('lan-format-selector', true);
+
+const applyLocalEmojiChange = (emoji: AvatarEmoji) => {
+  game.setAvatarEmoji(emoji);
+  lanClient.setLocalAvatarProfile(game.avatarEmoji, game.avatarHalo);
+  if (lanClient.role === 'host') {
+    const me = roomMembers.find((m) => m.clientId === lanClient.clientId);
+    if (me) {
+      me.avatarEmoji = emoji;
+      broadcastRosterFromHost();
+    }
+  } else if (lanClient.connected) {
+    lanClient.send({
+      type: 'update-avatar',
+      clientId: lanClient.clientId,
+      avatarEmoji: game.avatarEmoji,
+      haloColor: game.avatarHalo,
+    });
+  }
+  showToast(`已切换 3D 表情：${AVATAR_EMOJIS[emoji].icon} ${AVATAR_EMOJIS[emoji].name}`, 'info');
+};
+
+const applyLocalHaloChange = (halo: AvatarHaloColor) => {
+  game.setAvatarHalo(halo);
+  lanClient.setLocalAvatarProfile(game.avatarEmoji, game.avatarHalo);
+  if (lanClient.role === 'host') {
+    const me = roomMembers.find((m) => m.clientId === lanClient.clientId);
+    if (me) {
+      me.haloColor = halo;
+      broadcastRosterFromHost();
+    }
+  } else if (lanClient.connected) {
+    lanClient.send({
+      type: 'update-avatar',
+      clientId: lanClient.clientId,
+      avatarEmoji: game.avatarEmoji,
+      haloColor: game.avatarHalo,
+    });
+  }
+};
+
+for (const id of ['avatar-emoji-selector', 'lan-emoji-selector']) {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button');
+    if (!btn?.dataset.emoji) return;
+    applyLocalEmojiChange(btn.dataset.emoji as AvatarEmoji);
+  });
+}
+
+for (const id of ['avatar-halo-selector', 'lan-halo-selector']) {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button');
+    if (!btn?.dataset.halo) return;
+    applyLocalHaloChange(btn.dataset.halo as AvatarHaloColor);
+  });
+}
 
 document.getElementById('mode-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');

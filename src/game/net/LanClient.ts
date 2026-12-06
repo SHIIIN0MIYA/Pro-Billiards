@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core';
+import { AvatarEmoji, AvatarHaloColor, AvatarMood, MatchFormat } from '../constants';
 import { PlayerGroup } from '../rules/EightBallRules';
 
 export interface DiscoveredRoom {
@@ -24,6 +25,8 @@ export interface LanRoomMember {
   clientId: string;
   name: string;
   role: LanSeatRole;
+  avatarEmoji?: AvatarEmoji;
+  haloColor?: AvatarHaloColor;
 }
 
 interface LanNativePlugin {
@@ -50,27 +53,67 @@ export interface SyncedBallData {
 }
 
 export type LanMessage =
-  | { type: 'hello'; clientId: string; name: string; isHost?: boolean }
+  | {
+      type: 'hello';
+      clientId: string;
+      name: string;
+      isHost?: boolean;
+      avatarEmoji?: AvatarEmoji;
+      haloColor?: AvatarHaloColor;
+    }
+  | {
+      type: 'reconnect-request';
+      clientId: string;
+      name: string;
+      avatarEmoji?: AvatarEmoji;
+      haloColor?: AvatarHaloColor;
+    }
+  | {
+      type: 'update-avatar';
+      clientId: string;
+      avatarEmoji: AvatarEmoji;
+      haloColor: AvatarHaloColor;
+    }
   | { type: 'select-role'; clientId: string; desired: 'player' | 'spectator' }
-  | { type: 'room-roster'; members: LanRoomMember[]; matchStarted: boolean }
+  | {
+      type: 'room-roster';
+      members: LanRoomMember[];
+      matchStarted: boolean;
+      matchFormat?: MatchFormat;
+    }
   | {
       type: 'start-match';
       p0ClientId: string;
       p1ClientId: string;
       hostName: string;
       guestName: string;
+      p0Avatar?: AvatarEmoji;
+      p1Avatar?: AvatarEmoji;
+      p0Halo?: AvatarHaloColor;
+      p1Halo?: AvatarHaloColor;
+      matchFormat?: MatchFormat;
     }
   | {
       type: 'midgame-sync';
+      targetClientId?: string;
       p0ClientId: string;
       p1ClientId: string;
       p0Name: string;
       p1Name: string;
+      p0Avatar?: AvatarEmoji;
+      p1Avatar?: AvatarEmoji;
+      p0Halo?: AvatarHaloColor;
+      p1Halo?: AvatarHaloColor;
+      matchFormat?: MatchFormat;
+      matchScores?: [number, number];
+      rackNumber?: number;
       balls: SyncedBallData[];
       currentPlayer: number;
       playerGroups: [PlayerGroup, PlayerGroup];
       isBreakShot: boolean;
       streaks: [number, number];
+      ballInHand?: boolean;
+      behindHeadString?: boolean;
     }
   | {
       type: 'aim';
@@ -102,6 +145,9 @@ export type LanMessage =
       streaks: [number, number];
       winner: number | null;
       winReason: string | null;
+      matchScores?: [number, number];
+      matchWinner?: number | null;
+      rackNumber?: number;
       ballInHand: boolean;
       behindHeadString: boolean;
       message: string;
@@ -109,11 +155,20 @@ export type LanMessage =
       pottedOwnCount: number;
     }
   | {
+      type: 'next-rack';
+      rackNumber: number;
+      breaker: number;
+      matchScores: [number, number];
+    }
+  | {
       type: 'spectator-pose';
       clientId: string;
       name: string;
       role?: LanSeatRole;
       mode?: 'cue' | 'freeroam' | 'idle';
+      avatarEmoji?: AvatarEmoji;
+      haloColor?: AvatarHaloColor;
+      mood?: AvatarMood;
       x: number;
       y: number;
       z: number;
@@ -129,7 +184,7 @@ export interface LanClientCallbacks {
   onRoomsUpdated?: (rooms: DiscoveredRoom[]) => void;
   onMessage?: (msg: LanMessage) => void;
   onStatusChange?: (
-    status: 'idle' | 'hosting' | 'connecting' | 'connected' | 'disconnected',
+    status: 'idle' | 'hosting' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected',
     detail?: string
   ) => void;
 }
@@ -146,7 +201,38 @@ export class LanClient {
   private lastAimSentAt = 0;
   private lastPoseSentAt = 0;
 
-  constructor(private readonly callbacks: LanClientCallbacks) {}
+  // Seamless auto-reconnect state (for guests backgrounding/locking phone mid-match)
+  private lastUrl = '';
+  private lastName = '球手';
+  private lastAvatar: AvatarEmoji = 'smile';
+  private lastHalo: AvatarHaloColor = 'gold';
+  private manualDisconnect = false;
+  private reconnecting = false;
+  private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
+  private readonly maxReconnectAttempts = 10; // ~15 seconds total
+
+  constructor(private readonly callbacks: LanClientCallbacks) {
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          this.checkConnectionOnResume();
+        }
+      });
+    }
+  }
+
+  public setLocalAvatarProfile(avatarEmoji: AvatarEmoji, haloColor: AvatarHaloColor): void {
+    this.lastAvatar = avatarEmoji;
+    this.lastHalo = haloColor;
+  }
+
+  private checkConnectionOnResume(): void {
+    if (this.manualDisconnect || this.role !== 'guest' || !this.lastUrl) return;
+    if (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING) {
+      this.startAutoReconnect();
+    }
+  }
 
   public async getLocalIp(): Promise<string> {
     if (!this.isNative) return '127.0.0.1';
@@ -158,8 +244,17 @@ export class LanClient {
     }
   }
 
-  public async createHostRoom(hostName: string): Promise<HostInfo> {
+  public async createHostRoom(
+    hostName: string,
+    avatarEmoji: AvatarEmoji = this.lastAvatar,
+    haloColor: AvatarHaloColor = this.lastHalo
+  ): Promise<HostInfo> {
     await this.disconnect();
+    this.manualDisconnect = false;
+    this.lastName = hostName;
+    this.lastAvatar = avatarEmoji;
+    this.lastHalo = haloColor;
+
     if (!this.isNative) {
       throw new Error('电脑浏览器无法作为本地服务器建房，请在安卓手机端点击创建房间，或输入手机IP直接加入！');
     }
@@ -171,14 +266,21 @@ export class LanClient {
     });
     this.role = 'host';
     this.hostInfo = info;
+    this.lastUrl = `ws://127.0.0.1:${info.port}`;
     this.callbacks.onStatusChange?.('hosting', `${info.ip}:${info.port}`);
 
-    await this.connectWebSocket(`ws://127.0.0.1:${info.port}`, hostName, true);
+    await this.connectWebSocket(this.lastUrl, hostName, true, false);
     return info;
   }
 
-  public async joinRoom(address: string, myName: string): Promise<void> {
+  public async joinRoom(
+    address: string,
+    myName: string,
+    avatarEmoji: AvatarEmoji = this.lastAvatar,
+    haloColor: AvatarHaloColor = this.lastHalo
+  ): Promise<void> {
     await this.disconnect();
+    this.manualDisconnect = false;
     let clean = address.trim();
     if (!clean) throw new Error('请输入房主的局域网 IP 地址');
     if (!clean.startsWith('ws://') && !clean.startsWith('wss://')) {
@@ -187,17 +289,26 @@ export class LanClient {
     }
 
     this.role = 'guest';
+    this.lastUrl = clean;
+    this.lastName = myName;
+    this.lastAvatar = avatarEmoji;
+    this.lastHalo = haloColor;
     this.callbacks.onStatusChange?.('connecting', clean);
-    await this.connectWebSocket(clean, myName, false);
+    await this.connectWebSocket(clean, myName, false, false);
   }
 
-  private connectWebSocket(url: string, myName: string, isHost: boolean): Promise<void> {
+  private connectWebSocket(
+    url: string,
+    myName: string,
+    isHost: boolean,
+    isReconnect: boolean
+  ): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
       const ws = new WebSocket(url);
       this.ws = ws;
 
-      const timer = setTimeout(() => {
+      const timer = window.setTimeout(() => {
         if (!settled) {
           settled = true;
           try {
@@ -205,16 +316,40 @@ export class LanClient {
           } catch {}
           reject(new Error('连接超时，请确认双方在同一 Wi-Fi 或同一手机热点下'));
         }
-      }, 6500);
+      }, isReconnect ? 3200 : 6500);
 
       ws.onopen = () => {
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         if (!settled) {
           settled = true;
           this.connected = true;
-          this.send({ type: 'hello', clientId: this.clientId, name: myName, isHost });
-          if (!isHost) {
-            this.callbacks.onStatusChange?.('connected', url);
+          this.reconnecting = false;
+          this.reconnectAttempts = 0;
+          if (this.reconnectTimer !== null) {
+            window.clearTimeout(this.reconnectTimer);
+            this.reconnectTimer = null;
+          }
+          if (isReconnect) {
+            this.send({
+              type: 'reconnect-request',
+              clientId: this.clientId,
+              name: myName,
+              avatarEmoji: this.lastAvatar,
+              haloColor: this.lastHalo,
+            });
+            this.callbacks.onStatusChange?.('connected', '重连成功');
+          } else {
+            this.send({
+              type: 'hello',
+              clientId: this.clientId,
+              name: myName,
+              isHost,
+              avatarEmoji: this.lastAvatar,
+              haloColor: this.lastHalo,
+            });
+            if (!isHost) {
+              this.callbacks.onStatusChange?.('connected', url);
+            }
           }
           resolve();
         }
@@ -228,7 +363,7 @@ export class LanClient {
       };
 
       ws.onerror = () => {
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         if (!settled) {
           settled = true;
           reject(new Error('连接房间失败，请检查房主 IP 与网络状态'));
@@ -236,15 +371,52 @@ export class LanClient {
       };
 
       ws.onclose = () => {
-        clearTimeout(timer);
+        window.clearTimeout(timer);
         const wasConnected = this.connected;
         this.connected = false;
         if (this.ws === ws) this.ws = null;
-        if (wasConnected) {
+
+        if (!this.manualDisconnect && this.role === 'guest' && this.lastUrl && (wasConnected || this.reconnecting)) {
+          this.startAutoReconnect();
+          return;
+        }
+        if (wasConnected && !this.manualDisconnect) {
           this.callbacks.onStatusChange?.('disconnected', '连接已断开');
         }
       };
     });
+  }
+
+  private startAutoReconnect(): void {
+    if (this.manualDisconnect || this.role !== 'guest' || !this.lastUrl) return;
+    if (this.reconnectTimer !== null) return;
+    this.reconnecting = true;
+
+    const attempt = () => {
+      if (this.manualDisconnect || this.connected) {
+        this.reconnecting = false;
+        this.reconnectTimer = null;
+        return;
+      }
+      this.reconnectAttempts++;
+      if (this.reconnectAttempts > this.maxReconnectAttempts) {
+        this.reconnecting = false;
+        this.reconnectTimer = null;
+        this.callbacks.onStatusChange?.('disconnected', '重连超时，与房主断开连接');
+        return;
+      }
+      this.callbacks.onStatusChange?.(
+        'reconnecting',
+        `网络中断，正在自动重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})…`
+      );
+      this.connectWebSocket(this.lastUrl, this.lastName, false, true).catch(() => {
+        if (!this.manualDisconnect && !this.connected) {
+          this.reconnectTimer = window.setTimeout(attempt, 1500);
+        }
+      });
+    };
+
+    this.reconnectTimer = window.setTimeout(attempt, 600);
   }
 
   public async startDiscovery(): Promise<void> {
@@ -299,10 +471,13 @@ export class LanClient {
     active: boolean,
     force = false,
     role: LanSeatRole = 'spectator',
-    mode: 'cue' | 'freeroam' | 'idle' = active ? 'freeroam' : 'idle'
+    mode: 'cue' | 'freeroam' | 'idle' = active ? 'freeroam' : 'idle',
+    avatarEmoji: AvatarEmoji = this.lastAvatar,
+    haloColor: AvatarHaloColor = this.lastHalo,
+    mood: AvatarMood = 'base'
   ): void {
     const now = performance.now();
-    if (!force && now - this.lastPoseSentAt < 65) return; // ~15Hz smooth floating 😃 updates
+    if (!force && now - this.lastPoseSentAt < 65) return; // ~15Hz smooth floating avatar updates
     this.lastPoseSentAt = now;
     this.send({
       type: 'spectator-pose',
@@ -310,6 +485,9 @@ export class LanClient {
       name,
       role,
       mode,
+      avatarEmoji,
+      haloColor,
+      mood,
       x,
       y,
       z,
@@ -320,6 +498,13 @@ export class LanClient {
   }
 
   public async disconnect(): Promise<void> {
+    this.manualDisconnect = true;
+    this.reconnecting = false;
+    this.reconnectAttempts = 0;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.connected = false;
     if (this.ws) {
       try {
@@ -332,6 +517,7 @@ export class LanClient {
     }
     this.role = 'none';
     this.hostInfo = null;
+    this.lastUrl = '';
     this.callbacks.onStatusChange?.('idle');
   }
 }

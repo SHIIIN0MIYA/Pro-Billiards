@@ -1,5 +1,15 @@
 import * as THREE from 'three';
-import { CUE_SKINS, CueSkin, FELT_THEMES, FeltTheme, TABLE } from '../constants';
+import {
+  AVATAR_HALOS,
+  AvatarEmoji,
+  AvatarHaloColor,
+  AvatarMood,
+  CUE_SKINS,
+  CueSkin,
+  FELT_THEMES,
+  FeltTheme,
+  TABLE,
+} from '../constants';
 import { AimPrediction, BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { RefereeCharacter, RefereeGesture, SpectatorCrowd } from './ArenaCharacters';
 import {
@@ -12,9 +22,9 @@ import {
   createConveyorBeltTexture,
   createDynamicArenaScoreboard,
   createFeltTextures,
-  createSmileyFaceTexture,
   createSpectatorNameTagTexture,
   createWoodTextures,
+  getAvatarFaceTexture,
   ScoreboardRenderData,
 } from './ProceduralTextures';
 
@@ -27,6 +37,10 @@ interface FloatingSmileyAvatar {
   clientId: string;
   name: string;
   role: SmileyAvatarRole;
+  baseEmoji: AvatarEmoji;
+  mood: AvatarMood;
+  haloHex: string;
+  moodPop: number;
   group: THREE.Group;
   headMesh: THREE.Mesh;
   headMat: THREE.MeshPhysicalMaterial;
@@ -146,9 +160,8 @@ export class PoolScene {
   public freeYaw = 0;
   public freePitch = -0.32;
 
-  // Floating 3D 😃 avatars for participating players & remote LAN spectators
+  // Floating 3D dynamic-mood emoji avatars for participating players & remote LAN spectators
   private spectatorAvatars = new Map<string, FloatingSmileyAvatar>();
-  private smileyTex: THREE.CanvasTexture | null = null;
 
   private smoothCamPos = new THREE.Vector3(-2.1, 1.05, 0);
   private smoothCamLook = new THREE.Vector3(0, 0.04, 0);
@@ -2002,7 +2015,7 @@ export class PoolScene {
   }
 
   /**
-   * Updates or spawns a floating 3D 😃 avatar for a participating player or a remote LAN spectator.
+   * Updates or spawns a floating 3D dynamic-mood emoji avatar for a participating player or a remote LAN spectator.
    */
   public upsertSmileyAvatar(opts: {
     clientId: string;
@@ -2014,6 +2027,9 @@ export class PoolScene {
     yaw: number;
     pitch: number;
     active: boolean;
+    baseEmoji?: AvatarEmoji;
+    mood?: AvatarMood;
+    haloColor?: AvatarHaloColor;
     bobAmp?: number;
     isLocalPlayer?: boolean;
     hideLocally?: boolean;
@@ -2023,18 +2039,26 @@ export class PoolScene {
       return;
     }
 
+    const baseEmoji: AvatarEmoji = opts.baseEmoji || 'smile';
+    const mood: AvatarMood = opts.mood || 'base';
+    const defaultHaloHex =
+      opts.role === 'player0'
+        ? '#facc15'
+        : opts.role === 'player1'
+          ? '#4ade80'
+          : '#38bdf8';
+    const haloHex = opts.haloColor && AVATAR_HALOS[opts.haloColor] ? AVATAR_HALOS[opts.haloColor].hex : defaultHaloHex;
+    const faceTex = getAvatarFaceTexture(baseEmoji, mood);
+
     let avatar = this.spectatorAvatars.get(opts.clientId);
     if (!avatar) {
-      if (!this.smileyTex) {
-        this.smileyTex = createSmileyFaceTexture();
-      }
       const group = new THREE.Group();
-      // Compact sleek 3D 😃 scale (~1/4 visual screen area of previous size)
+      // Compact sleek 3D avatar scale
       const radius = opts.role === 'spectator' ? 0.058 : 0.052;
 
-      // Glossy 3D 😃 Sphere Head (u=0.5 faces local +X, matching yaw = atan2(z, x) via rotation.y = -yaw!)
+      // Glossy 3D Sphere Head (u=0.5 faces local +X, matching yaw = atan2(z, x) via rotation.y = -yaw!)
       const headMat = new THREE.MeshPhysicalMaterial({
-        map: this.smileyTex,
+        map: faceTex,
         roughness: 0.18,
         metalness: 0.04,
         clearcoat: 0.9,
@@ -2046,17 +2070,11 @@ export class PoolScene {
       headMesh.castShadow = true;
       group.add(headMesh);
 
-      // Soft glowing role-colored levitation ring floating cleanly beneath the 😃
-      const haloColor =
-        opts.role === 'player0'
-          ? '#facc15'
-          : opts.role === 'player1'
-            ? '#4ade80'
-            : '#38bdf8';
+      // Soft glowing levitation ring floating cleanly beneath the avatar
       const haloGeo = new THREE.RingGeometry(radius * 0.7, radius * 0.96, 24);
       haloGeo.rotateX(-Math.PI / 2);
       const haloMat = new THREE.MeshBasicMaterial({
-        color: haloColor,
+        color: haloHex,
         transparent: true,
         opacity: 0.72,
         side: THREE.DoubleSide,
@@ -2066,10 +2084,11 @@ export class PoolScene {
       halo.position.y = -(radius + 0.016);
       group.add(halo);
 
-      // Floating nickname badge sprite above the 😃
+      // Floating nickname badge sprite above the avatar
       const tagTex = createSpectatorNameTagTexture(
         opts.name || (opts.role === 'spectator' ? '观战者' : '选手'),
-        opts.role
+        opts.role,
+        haloHex
       );
       const tagMat = new THREE.SpriteMaterial({
         map: tagTex,
@@ -2088,6 +2107,10 @@ export class PoolScene {
         clientId: opts.clientId,
         name: opts.name,
         role: opts.role,
+        baseEmoji,
+        mood,
+        haloHex,
+        moodPop: 0,
         group,
         headMesh,
         headMat,
@@ -2103,23 +2126,28 @@ export class PoolScene {
       };
       this.spectatorAvatars.set(opts.clientId, avatar);
     } else {
-      if (avatar.name !== opts.name || avatar.role !== opts.role) {
+      if (avatar.baseEmoji !== baseEmoji || avatar.mood !== mood) {
+        if (avatar.mood !== mood && mood !== 'base') {
+          avatar.moodPop = 1.0; // Trigger expressive scale pop on mood switch!
+        }
+        avatar.baseEmoji = baseEmoji;
+        avatar.mood = mood;
+        avatar.headMat.map = faceTex;
+        avatar.headMat.needsUpdate = true;
+      }
+      if (avatar.name !== opts.name || avatar.role !== opts.role || avatar.haloHex !== haloHex) {
         avatar.name = opts.name;
         avatar.role = opts.role;
+        avatar.haloHex = haloHex;
         const oldMap = avatar.tagSprite.material.map;
         avatar.tagSprite.material.map = createSpectatorNameTagTexture(
           opts.name || (opts.role === 'spectator' ? '观战者' : '选手'),
-          opts.role
+          opts.role,
+          haloHex
         );
         avatar.tagSprite.material.needsUpdate = true;
         oldMap?.dispose();
-        avatar.haloMat.color.set(
-          opts.role === 'player0'
-            ? '#facc15'
-            : opts.role === 'player1'
-              ? '#4ade80'
-              : '#38bdf8'
-        );
+        avatar.haloMat.color.set(haloHex);
       }
       avatar.targetPos.set(opts.x, opts.y, opts.z);
       avatar.targetYaw = opts.yaw;
@@ -2139,7 +2167,10 @@ export class PoolScene {
     yaw: number,
     pitch: number,
     active: boolean,
-    role: SmileyAvatarRole = 'spectator'
+    role: SmileyAvatarRole = 'spectator',
+    baseEmoji: AvatarEmoji = 'smile',
+    haloColor?: AvatarHaloColor,
+    mood: AvatarMood = 'base'
   ): void {
     this.upsertSmileyAvatar({
       clientId,
@@ -2151,6 +2182,9 @@ export class PoolScene {
       yaw,
       pitch,
       active,
+      baseEmoji,
+      haloColor,
+      mood,
       bobAmp: 0.02,
       isLocalPlayer: false,
       hideLocally: false,
@@ -2680,6 +2714,14 @@ export class PoolScene {
 
     for (const av of this.spectatorAvatars.values()) {
       av.bobPhase += dt * 2.8;
+      // Smooth expressive scale pop on mood switch (e.g. 🤩 / 😱 / 🥳 / 😤)
+      if (av.moodPop > 0) {
+        av.moodPop = Math.max(0, av.moodPop - dt * 3.4);
+        const popScale = 1 + Math.sin(av.moodPop * Math.PI) * 0.22;
+        av.headMesh.scale.setScalar(popScale);
+      } else if (av.headMesh.scale.x !== 1) {
+        av.headMesh.scale.setScalar(1);
+      }
       // When hidden locally in first-person free-roam, still track targetPos smoothly so returning to cue glides naturally!
       av.group.position.lerp(av.targetPos, avPosAlpha);
       av.headMesh.position.y = Math.sin(av.bobPhase) * av.bobAmp;

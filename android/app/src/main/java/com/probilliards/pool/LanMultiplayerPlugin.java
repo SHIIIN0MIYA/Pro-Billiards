@@ -360,11 +360,23 @@ public class LanMultiplayerPlugin extends Plugin {
             if (session != null) {
                 clients.remove(session);
                 session.close();
-                String leftJson = session.clientId != null
-                        ? "{\"type\":\"peer-left\",\"clientId\":\"" + session.clientId.replace("\"", "") + "\"}"
-                        : "{\"type\":\"peer-left\"}";
-                for (WsClientSession peer : clients) {
-                    peer.sendText(leftJson);
+                // Do NOT broadcast peer-left if the same clientId already reconnected on a fresh socket!
+                boolean hasNewerSession = false;
+                if (session.clientId != null) {
+                    for (WsClientSession peer : clients) {
+                        if (session.clientId.equals(peer.clientId)) {
+                            hasNewerSession = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasNewerSession) {
+                    String leftJson = session.clientId != null
+                            ? "{\"type\":\"peer-left\",\"clientId\":\"" + session.clientId.replace("\"", "") + "\"}"
+                            : "{\"type\":\"peer-left\"}";
+                    for (WsClientSession peer : clients) {
+                        peer.sendText(leftJson);
+                    }
                 }
             } else {
                 try {

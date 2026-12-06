@@ -18,7 +18,7 @@
       <section id="home-overlay" class="home-overlay">
         <div class="home-topbar">
           <div class="nickname-box" title="修改你的昵称（联机时显示在对方计分牌上）">
-            <span class="nick-avatar">🎱</span>
+            <span class="nick-avatar" id="home-avatar-icon">😃</span>
             <input
               id="nickname-input"
               class="nickname-input"
@@ -105,6 +105,7 @@
 
           <div class="center-pill">
             <div class="mode-title" id="mode-label">美式 8 球 · 人机对战</div>
+            <div class="series-score-badge hidden" id="series-score-badge">Bo3 · 第 1 局 · 0 : 0</div>
             <div class="turn-status" id="turn-status">准备开球</div>
           </div>
 
@@ -303,6 +304,13 @@
       <!-- Global Animated Shot Toast Callout -->
       <div id="toast-container" class="toast-container"></div>
 
+      <!-- LAN Reconnect / Peer Grace Period Banner -->
+      <div class="reconnect-banner hidden" id="reconnect-banner">
+        <span class="reconnect-spinner"></span>
+        <span id="reconnect-text">网络中断，正在自动重连…</span>
+        <button class="secondary-btn reconnect-abort-btn" id="btn-reconnect-abort">退出房间</button>
+      </div>
+
       <!-- ==================== LAN MULTIPLAYER LOBBY MODAL ==================== -->
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
@@ -381,8 +389,40 @@
             </div>
 
             <div class="roster-spec-box">
-              <div class="roster-spec-title">😃 观战席（进入后可切换自由移动视角，场内显示为悬浮 😃）</div>
+              <div class="roster-spec-title">😃 观战席（进入后可切换自由移动视角，场内显示为悬浮 3D 表情）</div>
               <div class="roster-spec-list" id="roster-spec-list">暂无观战者</div>
+            </div>
+
+            <!-- LAN Series Format Selector (Host editable, Guests view live sync) -->
+            <div class="lan-inline-setting">
+              <span class="lan-inline-label">抢局赛制</span>
+              <div class="segmented" id="lan-format-selector">
+                <button data-format="1" class="active">单局</button>
+                <button data-format="3">Bo3 (3局2胜)</button>
+                <button data-format="5">Bo5 (5局3胜)</button>
+              </div>
+            </div>
+
+            <!-- Quick 3D Avatar Emoji & Halo Picker inside LAN Lobby -->
+            <div class="lan-inline-setting">
+              <span class="lan-inline-label">我的 3D 表情与光环</span>
+              <div class="avatar-picker-compact">
+                <div class="emoji-row" id="lan-emoji-selector">
+                  <button type="button" data-emoji="smile" class="active" title="经典笑脸">😃</button>
+                  <button type="button" data-emoji="cool" title="墨镜大佬">😎</button>
+                  <button type="button" data-emoji="devil" title="搞怪小恶魔">😈</button>
+                  <button type="button" data-emoji="cowboy" title="西部牛仔">🤠</button>
+                  <button type="button" data-emoji="robot" title="机械智脑">🤖</button>
+                  <button type="button" data-emoji="cat" title="橘猫球手">🐱</button>
+                </div>
+                <div class="halo-row" id="lan-halo-selector">
+                  <button type="button" data-halo="gold" class="active" style="--halo:#facc15" title="锦标金"></button>
+                  <button type="button" data-halo="emerald" style="--halo:#4ade80" title="翡翠绿"></button>
+                  <button type="button" data-halo="cyan" style="--halo:#38bdf8" title="赛博青"></button>
+                  <button type="button" data-halo="violet" style="--halo:#c084fc" title="霓虹紫"></button>
+                  <button type="button" data-halo="crimson" style="--halo:#f87171" title="烈焰红"></button>
+                </div>
+              </div>
             </div>
 
             <div class="role-switch-row">
@@ -423,6 +463,36 @@
               <button data-diff="easy">新手</button>
               <button data-diff="normal" class="active">进阶</button>
               <button data-diff="pro">大师</button>
+            </div>
+          </div>
+
+          <div class="setting-group" id="setting-format-group">
+            <label>比赛赛制（人机 / 双人同屏）</label>
+            <div class="segmented" id="format-selector">
+              <button data-format="1" class="active">单局决胜</button>
+              <button data-format="3">Bo3 · 3局2胜</button>
+              <button data-format="5">Bo5 · 5局3胜</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>我的 3D 动态表情与光环（蓄力 😤 · 进球 🤩 · 犯规 😱 · 绝杀 🥳）</label>
+            <div class="avatar-picker-compact">
+              <div class="emoji-row" id="avatar-emoji-selector">
+                <button type="button" data-emoji="smile" class="active" title="经典笑脸">😃</button>
+                <button type="button" data-emoji="cool" title="墨镜大佬">😎</button>
+                <button type="button" data-emoji="devil" title="搞怪小恶魔">😈</button>
+                <button type="button" data-emoji="cowboy" title="西部牛仔">🤠</button>
+                <button type="button" data-emoji="robot" title="机械智脑">🤖</button>
+                <button type="button" data-emoji="cat" title="橘猫球手">🐱</button>
+              </div>
+              <div class="halo-row" id="avatar-halo-selector">
+                <button type="button" data-halo="gold" class="active" style="--halo:#facc15" title="锦标金"></button>
+                <button type="button" data-halo="emerald" style="--halo:#4ade80" title="翡翠绿"></button>
+                <button type="button" data-halo="cyan" style="--halo:#38bdf8" title="赛博青"></button>
+                <button type="button" data-halo="violet" style="--halo:#c084fc" title="霓虹紫"></button>
+                <button type="button" data-halo="crimson" style="--halo:#f87171" title="烈焰红"></button>
+              </div>
             </div>
           </div>
 
