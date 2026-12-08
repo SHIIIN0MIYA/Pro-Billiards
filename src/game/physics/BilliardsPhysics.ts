@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { PHYSICS, TABLE, BALL_SPECS, BallGroup, RuleVariant } from '../constants';
+import {
+  BALL_SPECS,
+  BallGroup,
+  getSnookerColorSpot,
+  PHYSICS,
+  RuleVariant,
+  SNOOKER,
+  TABLE,
+} from '../constants';
 
 export interface BallState {
   id: number;
@@ -204,13 +212,56 @@ export class BilliardsPhysics {
   public setupRack(variant: RuleVariant = '8ball'): void {
     this.balls = [];
     const R = TABLE.BALL_RADIUS;
-    const gap = R * 2.008; // Tiny realistic tolerance so break distributes cleanly
+    // Slight realistic rack-frame clearance + sub-mm micro-jitter so no two break shots ever scatter identically!
+    const gap = R * 2.024;
     const rowDx = gap * Math.sqrt(3) * 0.5;
+    const jitter = () => (Math.random() - 0.5) * 0.00054; // ±0.27mm
 
-    // Cue ball (id 0)
-    this.balls.push(this.createBall(0, TABLE.HEAD_STRING_X, 0));
+    const makeOffTable = (id: number): BallState => {
+      const off = this.createBall(id, 0, 0);
+      off.y = -2;
+      off.pocketed = true;
+      off.pocketing = false;
+      off.pocketIndex = -1;
+      return off;
+    };
 
-    if (variant === '9ball') {
+    if (variant === 'snooker') {
+      // Official 15-Red Championship Snooker Rack (22 balls: cue 0, reds 1..15, colors 16..21)
+      this.balls.push(this.createBall(0, SNOOKER.BAULK_X - 0.088, -0.095));
+
+      // 15 Red balls packed in a 5-row pyramid immediately behind the Pink spot toward Black
+      let redId = 1;
+      const apexX = SNOOKER.PINK_SPOT.x + R * 2.1;
+      for (let row = 0; row < 5; row++) {
+        const count = row + 1;
+        const x = apexX + row * rowDx;
+        for (let col = 0; col < count; col++) {
+          const z = (col - (count - 1) * 0.5) * gap;
+          const red = this.createBall(redId++, x + jitter(), z + jitter());
+          red.group = 'snooker-red';
+          this.balls.push(red);
+        }
+      }
+
+      // 6 Color balls on their exact WPBSA spots (Yellow 16 .. Black 21)
+      const colorSpots: Array<[number, { x: number; z: number }]> = [
+        [16, SNOOKER.YELLOW_SPOT],
+        [17, SNOOKER.GREEN_SPOT],
+        [18, SNOOKER.BROWN_SPOT],
+        [19, SNOOKER.BLUE_SPOT],
+        [20, SNOOKER.PINK_SPOT],
+        [21, SNOOKER.BLACK_SPOT],
+      ];
+      for (const [cid, sp] of colorSpots) {
+        const cb = this.createBall(cid, sp.x, sp.z);
+        cb.group = 'snooker-color';
+        this.balls.push(cb);
+      }
+    } else if (variant === '9ball') {
+      // Cue ball (id 0)
+      this.balls.push(this.createBall(0, TABLE.HEAD_STRING_X, 0));
+
       // Official WPA Nine-Ball Diamond Rack:
       // 1-ball at apex (foot spot), 9-ball dead center (row 2 col 1), 2–8 randomized cleanly around diamond
       const middlePool = [2, 3, 4, 5, 6, 7, 8];
@@ -232,7 +283,7 @@ export class BilliardsPhysics {
         const x = TABLE.FOOT_SPOT_X + row * rowDx;
         for (let col = 0; col < count; col++) {
           const z = (col - (count - 1) * 0.5) * gap;
-          const ball = this.createBall(ids[col], x, z);
+          const ball = this.createBall(ids[col], x + jitter(), z + jitter());
           ball.quaternion.setFromEuler(
             new THREE.Euler(
               (Math.random() - 0.5) * 1.2,
@@ -244,25 +295,44 @@ export class BilliardsPhysics {
         }
       }
 
-      // Unused balls 10–15 stay cleanly off-table with pocketIndex = -1 (so they never enter the return tray!)
-      for (let id = 10; id <= 15; id++) {
-        const off = this.createBall(id, 0, 0);
-        off.y = -2;
-        off.pocketed = true;
-        off.pocketing = false;
-        off.pocketIndex = -1;
-        this.balls.push(off);
+      // Unused balls 10–21 stay cleanly off-table with pocketIndex = -1 (never enter the return tray!)
+      for (let id = 10; id < SNOOKER.TOTAL_BALLS; id++) {
+        this.balls.push(makeOffTable(id));
       }
     } else {
-      // Standard WPA 8-ball triangle rack:
-      // Apex = 1 (or any solid), center of row 3 = 8, back corners = 1 solid + 1 stripe
-      const rackOrder = [
-        1,
-        9, 2,
-        10, 8, 3,
-        4, 11, 5, 12,
-        13, 6, 14, 7, 15,
-      ];
+      // Cue ball (id 0)
+      this.balls.push(this.createBall(0, TABLE.HEAD_STRING_X, 0));
+
+      // Official WPA 8-ball triangle rack:
+      // 1-ball at apex (idx 0), 8-ball dead center (idx 4), opposite-group balls at back corners (idx 10 & 14),
+      // and all other 11 balls freshly shuffled every rack!
+      const solids = [2, 3, 4, 5, 6, 7];
+      const stripes = [9, 10, 11, 12, 13, 14, 15];
+      const shuffle = (arr: number[]) => {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+      };
+      shuffle(solids);
+      shuffle(stripes);
+      const cornerSolid = solids.pop()!;
+      const cornerStripe = stripes.pop()!;
+      const swapCorners = Math.random() < 0.5;
+      const restPool = [...solids, ...stripes];
+      shuffle(restPool);
+
+      const rackOrder = new Array<number>(15);
+      rackOrder[0] = 1;
+      rackOrder[4] = 8;
+      rackOrder[10] = swapCorners ? cornerStripe : cornerSolid;
+      rackOrder[14] = swapCorners ? cornerSolid : cornerStripe;
+      let pIdx = 0;
+      for (let k = 0; k < 15; k++) {
+        if (rackOrder[k] === undefined) {
+          rackOrder[k] = restPool[pIdx++];
+        }
+      }
 
       let idx = 0;
       for (let row = 0; row < 5; row++) {
@@ -271,8 +341,7 @@ export class BilliardsPhysics {
         for (let col = 0; col < count; col++) {
           const z = (col - (count - 1) * 0.5) * gap;
           const ballId = rackOrder[idx++];
-          const ball = this.createBall(ballId, x, z);
-          // Random realistic rack orientation for numbered balls
+          const ball = this.createBall(ballId, x + jitter(), z + jitter());
           ball.quaternion.setFromEuler(
             new THREE.Euler(
               (Math.random() - 0.5) * 1.2,
@@ -282,6 +351,11 @@ export class BilliardsPhysics {
           );
           this.balls.push(ball);
         }
+      }
+
+      // Unused Snooker color slots 16–21 stay cleanly off-table
+      for (let id = 16; id < SNOOKER.TOTAL_BALLS; id++) {
+        this.balls.push(makeOffTable(id));
       }
     }
 
@@ -294,7 +368,10 @@ export class BilliardsPhysics {
    * Places a custom subset of balls at exact coordinates (powers Puzzle Mode & rapid QA test tables!).
    * Unspecified ball IDs stay hidden off-table with pocketIndex = -1 so they never enter the return tray.
    */
-  public setupCustomLayout(placed: Array<{ id: number; x: number; z: number }>): void {
+  public setupCustomLayout(
+    placed: Array<{ id: number; x: number; z: number }>,
+    isSnooker = false
+  ): void {
     this.balls = [];
     const byId = new Map<number, { x: number; z: number }>();
     for (const item of placed) {
@@ -304,18 +381,22 @@ export class BilliardsPhysics {
     const maxX = TABLE.HALF_LENGTH - R - 0.006;
     const maxZ = TABLE.HALF_WIDTH - R - 0.006;
 
-    for (let id = 0; id <= 15; id++) {
+    for (let id = 0; id < SNOOKER.TOTAL_BALLS; id++) {
       const pos = byId.get(id);
       if (pos) {
         const cx = Math.max(-maxX, Math.min(maxX, pos.x));
         const cz = Math.max(-maxZ, Math.min(maxZ, pos.z));
         const b = this.createBall(id, cx, cz);
+        if (isSnooker && id >= 1 && id <= 15) b.group = 'snooker-red';
+        else if (isSnooker && id >= 16) b.group = 'snooker-color';
         if (id !== 0) {
           b.quaternion.setFromEuler(new THREE.Euler(0.25, id * 0.7, -0.18));
         }
         this.balls.push(b);
       } else {
         const off = this.createBall(id, 0, 0);
+        if (isSnooker && id >= 1 && id <= 15) off.group = 'snooker-red';
+        else if (isSnooker && id >= 16) off.group = 'snooker-color';
         off.y = -2;
         off.pocketed = true;
         off.pocketing = false;
@@ -327,8 +408,9 @@ export class BilliardsPhysics {
   }
 
   /**
-   * Respots a ball (e.g. illegally pocketed 9-ball) on the foot spot, or shifted cleanly
-   * along the long string toward the foot rail if occupied (official WPA respot rule).
+   * Respots a ball:
+   * - For Snooker color balls (16..21): official WPBSA rule (own spot -> highest free color spot -> closest toward top cushion).
+   * - For Pool balls (e.g. 9-ball): foot spot or shifted toward foot rail along long string.
    */
   public respotBall(ballId: number): void {
     const ball = this.balls[ballId];
@@ -336,9 +418,6 @@ export class BilliardsPhysics {
     const R = TABLE.BALL_RADIUS;
     const minDistSq = (R * 2.04) * (R * 2.04);
     const maxX = TABLE.HALF_LENGTH - R - 0.008;
-
-    let spotX: number = TABLE.FOOT_SPOT_X;
-    let spotZ = 0;
 
     const isFree = (x: number, z: number): boolean => {
       if (Math.abs(x) > maxX || Math.abs(z) > TABLE.HALF_WIDTH - R - 0.008) return false;
@@ -351,9 +430,55 @@ export class BilliardsPhysics {
       return true;
     };
 
-    if (!isFree(spotX, spotZ)) {
+    let spotX: number = TABLE.FOOT_SPOT_X;
+    let spotZ = 0;
+
+    const snookerOwn = getSnookerColorSpot(ballId);
+    if (snookerOwn) {
+      spotX = snookerOwn.x;
+      spotZ = snookerOwn.z;
+      if (!isFree(spotX, spotZ)) {
+        // WPBSA rule: highest-value unoccupied spot first (Black 21 -> Pink 20 -> ... -> Yellow 16)
+        const prioritySpots = [
+          SNOOKER.BLACK_SPOT,
+          SNOOKER.PINK_SPOT,
+          SNOOKER.BLUE_SPOT,
+          SNOOKER.BROWN_SPOT,
+          SNOOKER.GREEN_SPOT,
+          SNOOKER.YELLOW_SPOT,
+        ];
+        let found = false;
+        for (const cand of prioritySpots) {
+          if (isFree(cand.x, cand.z)) {
+            spotX = cand.x;
+            spotZ = cand.z;
+            found = true;
+            break;
+          }
+        }
+        // Fallback: closest free point along straight line toward top cushion (+X) from own spot
+        if (!found) {
+          for (let x = snookerOwn.x + 0.01; x <= maxX; x += 0.012) {
+            if (isFree(x, snookerOwn.z)) {
+              spotX = x;
+              spotZ = snookerOwn.z;
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found) {
+          for (let x = snookerOwn.x - 0.01; x >= -maxX; x -= 0.012) {
+            if (isFree(x, snookerOwn.z)) {
+              spotX = x;
+              spotZ = snookerOwn.z;
+              break;
+            }
+          }
+        }
+      }
+    } else if (!isFree(spotX, spotZ)) {
       let found = false;
-      // Slide toward foot rail along long string first (official WPA rule)
       for (let x = TABLE.FOOT_SPOT_X + 0.01; x <= maxX; x += 0.012) {
         if (isFree(x, 0)) {
           spotX = x;
@@ -367,7 +492,6 @@ export class BilliardsPhysics {
           if (isFree(x, 0)) {
             spotX = x;
             spotZ = 0;
-            found = true;
             break;
           }
         }
@@ -426,12 +550,27 @@ export class BilliardsPhysics {
     return false;
   }
 
-  public isValidCuePlacement(x: number, z: number, behindHeadString: boolean): boolean {
+  public isInSnookerD(x: number, z: number): boolean {
+    if (x > SNOOKER.BAULK_X + 0.003) return false;
+    const dx = x - SNOOKER.BAULK_X;
+    return dx * dx + z * z <= (SNOOKER.D_RADIUS + 0.003) * (SNOOKER.D_RADIUS + 0.003);
+  }
+
+  public isValidCuePlacement(
+    x: number,
+    z: number,
+    behindHeadString: boolean,
+    inSnookerD = false
+  ): boolean {
     const R = TABLE.BALL_RADIUS;
     const margin = R + 0.004;
     if (x < -TABLE.HALF_LENGTH + margin || x > TABLE.HALF_LENGTH - margin) return false;
     if (z < -TABLE.HALF_WIDTH + margin || z > TABLE.HALF_WIDTH - margin) return false;
-    if (behindHeadString && x > TABLE.HEAD_STRING_X) return false;
+    if (inSnookerD) {
+      if (!this.isInSnookerD(x, z)) return false;
+    } else if (behindHeadString && x > TABLE.HEAD_STRING_X) {
+      return false;
+    }
 
     const minDistSq = (R * 2.04) * (R * 2.04);
     for (let i = 1; i < this.balls.length; i++) {
@@ -457,7 +596,26 @@ export class BilliardsPhysics {
     cue.pocketTime = 0;
   }
 
-  public findSafeCueSpot(behindHeadString: boolean): { x: number; z: number } {
+  public findSafeCueSpot(behindHeadString: boolean, inSnookerD = false): { x: number; z: number } {
+    if (inSnookerD) {
+      const preferred: Array<[number, number]> = [
+        [SNOOKER.BAULK_X - 0.088, -0.095],
+        [SNOOKER.BAULK_X - 0.088, 0.095],
+        [SNOOKER.BAULK_X - 0.11, 0],
+      ];
+      for (const [px, pz] of preferred) {
+        if (this.isValidCuePlacement(px, pz, false, true)) return { x: px, z: pz };
+      }
+      for (let r = 0.03; r <= SNOOKER.D_RADIUS - 0.01; r += 0.025) {
+        for (let a = Math.PI * 0.55; a <= Math.PI * 1.45; a += Math.PI / 10) {
+          const x = SNOOKER.BAULK_X + Math.cos(a) * r;
+          const z = Math.sin(a) * r;
+          if (this.isValidCuePlacement(x, z, false, true)) return { x, z };
+        }
+      }
+      return { x: SNOOKER.BAULK_X - 0.088, z: -0.095 };
+    }
+
     const startX = behindHeadString ? TABLE.HEAD_STRING_X - 0.12 : TABLE.HEAD_STRING_X;
     if (this.isValidCuePlacement(startX, 0, behindHeadString)) {
       return { x: startX, z: 0 };

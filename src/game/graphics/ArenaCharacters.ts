@@ -17,8 +17,11 @@ export class RefereeCharacter {
   private readonly rightArmPivot = new THREE.Group();
   private readonly leftForearmPivot = new THREE.Group();
   private readonly rightForearmPivot = new THREE.Group();
+  private readonly eyelids: THREE.Mesh[] = [];
 
   private breathPhase = 0;
+  private blinkTimer = 3.2;
+  private blinkProgress = 0;
   private gesture: RefereeGesture = 'idle';
   private gestureTimer = 0;
   private gestureDuration = 0;
@@ -35,33 +38,48 @@ export class RefereeCharacter {
 
   private buildModel(): void {
     const suitBlack = new THREE.MeshPhysicalMaterial({
-      color: '#181c26',
-      roughness: 0.62,
+      color: '#141822',
+      roughness: 0.56,
       metalness: 0.08,
-      clearcoat: 0.12,
+      clearcoat: 0.16,
+    });
+    const jacketMat = new THREE.MeshPhysicalMaterial({
+      color: '#191f2d',
+      roughness: 0.52,
+      metalness: 0.10,
+      clearcoat: 0.18,
     });
     const lapelMat = new THREE.MeshPhysicalMaterial({
-      color: '#10131a',
-      roughness: 0.35,
-      metalness: 0.15,
-      clearcoat: 0.45,
-    });
-    const trouserMat = new THREE.MeshStandardMaterial({ color: '#1d222e', roughness: 0.76 });
-    const shoeMat = new THREE.MeshPhysicalMaterial({
-      color: '#12141a',
-      roughness: 0.24,
+      color: '#0c0f17',
+      roughness: 0.28,
       metalness: 0.18,
-      clearcoat: 0.75,
+      clearcoat: 0.62,
     });
-    const shirtWhite = new THREE.MeshStandardMaterial({ color: '#f4f7fb', roughness: 0.58 });
-    const gloveWhite = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.42 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#e6bda0', roughness: 0.58 });
-    const skinShadeMat = new THREE.MeshStandardMaterial({ color: '#d4a382', roughness: 0.62 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: '#1c1716', roughness: 0.68 });
-    const silverMat = new THREE.MeshStandardMaterial({ color: '#d8e0eb', roughness: 0.22, metalness: 0.92 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#e2be68', roughness: 0.25, metalness: 0.9 });
+    const trouserMat = new THREE.MeshStandardMaterial({ color: '#171c27', roughness: 0.72 });
+    const shoeMat = new THREE.MeshPhysicalMaterial({
+      color: '#101218',
+      roughness: 0.22,
+      metalness: 0.20,
+      clearcoat: 0.82,
+    });
+    const shirtWhite = new THREE.MeshStandardMaterial({ color: '#f5f8fc', roughness: 0.52 });
+    const gloveWhite = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
+      roughness: 0.36,
+      clearcoat: 0.15,
+    });
+    const skinMat = new THREE.MeshPhysicalMaterial({
+      color: '#e8bfa2',
+      roughness: 0.54,
+      clearcoat: 0.08,
+    });
+    const skinShadeMat = new THREE.MeshStandardMaterial({ color: '#d4a180', roughness: 0.60 });
+    const lipMat = new THREE.MeshStandardMaterial({ color: '#c48674', roughness: 0.55 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: '#1a1514', roughness: 0.62 });
+    const silverMat = new THREE.MeshStandardMaterial({ color: '#dce4ef', roughness: 0.20, metalness: 0.94 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#eab84e', roughness: 0.22, metalness: 0.92 });
     const scleraMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
-    const irisMat = new THREE.MeshStandardMaterial({ color: '#1a1513', roughness: 0.2 });
+    const irisMat = new THREE.MeshPhysicalMaterial({ color: '#1a1412', roughness: 0.12, clearcoat: 1.0 });
 
     // 1. Polished Oxford Dress Shoes & Tailored Tapered Trousers (height 0.0 -> 0.86m)
     for (const sx of [-1, 1]) {
@@ -118,53 +136,70 @@ export class RefereeCharacter {
     buckle.position.set(0, 0.945, 0.115);
     this.root.add(buckle);
 
-    // 2. Articulated Torso Pivot (waist at y = 0.955m)
+    // 2. Articulated Torso Pivot (waist at y = 0.955m) — Tailored Crucible Tuxedo Jacket & Waistcoat!
     this.torsoPivot.position.set(0, 0.955, 0);
     this.root.add(this.torsoPivot);
 
-    // Sculpted athletic tailored waistcoat torso
-    const vestLowerGeo = new THREE.CylinderGeometry(0.172, 0.152, 0.24, 20);
-    vestLowerGeo.scale(1.12, 1, 0.67);
-    const vestLower = new THREE.Mesh(vestLowerGeo, suitBlack);
-    vestLower.position.set(0, 0.12, 0);
+    // Sculpted athletic tailored suit jacket torso + flared tuxedo skirt hem
+    const jacketSkirtGeo = new THREE.CylinderGeometry(0.168, 0.186, 0.18, 22);
+    jacketSkirtGeo.scale(1.13, 1, 0.69);
+    const jacketSkirt = new THREE.Mesh(jacketSkirtGeo, jacketMat);
+    jacketSkirt.position.set(0, -0.04, -0.008);
+    jacketSkirt.castShadow = true;
+    this.torsoPivot.add(jacketSkirt);
+
+    const vestLowerGeo = new THREE.CylinderGeometry(0.174, 0.156, 0.24, 22);
+    vestLowerGeo.scale(1.13, 1, 0.68);
+    const vestLower = new THREE.Mesh(vestLowerGeo, jacketMat);
+    vestLower.position.set(0, 0.125, 0);
     vestLower.castShadow = true;
     this.torsoPivot.add(vestLower);
 
-    const vestUpperGeo = new THREE.CylinderGeometry(0.194, 0.172, 0.25, 20);
-    vestUpperGeo.scale(1.14, 1, 0.66);
-    const vestUpper = new THREE.Mesh(vestUpperGeo, suitBlack);
+    const vestUpperGeo = new THREE.CylinderGeometry(0.198, 0.174, 0.25, 22);
+    vestUpperGeo.scale(1.15, 1, 0.67);
+    const vestUpper = new THREE.Mesh(vestUpperGeo, jacketMat);
     vestUpper.position.set(0, 0.36, 0);
     vestUpper.castShadow = true;
     this.torsoPivot.add(vestUpper);
 
-    // Waistcoat bottom V-points
-    for (const sx of [-1, 1]) {
-      const point = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.09, 4), suitBlack);
-      point.rotation.x = Math.PI;
-      point.rotation.y = Math.PI / 4;
-      point.scale.set(1.1, 1, 0.28);
-      point.position.set(sx * 0.056, -0.025, 0.10);
-      this.torsoPivot.add(point);
+    // Inner dark waistcoat vest front peeking beneath the open jacket lapels
+    const innerVestGeo = new THREE.BoxGeometry(0.165, 0.27, 0.03);
+    const innerVest = new THREE.Mesh(innerVestGeo, suitBlack);
+    innerVest.position.set(0, 0.195, 0.114);
+    this.torsoPivot.add(innerVest);
 
-      // Satin V-neck waistcoat lapels
-      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.22, 0.018), lapelMat);
-      lapel.position.set(sx * 0.052, 0.375, 0.118);
-      lapel.rotation.z = -sx * 0.27;
-      lapel.rotation.y = sx * 0.18;
+    for (const sx of [-1, 1]) {
+      // Sculpted satin tuxedo peak lapels
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.255, 0.020), lapelMat);
+      lapel.position.set(sx * 0.064, 0.355, 0.118);
+      lapel.rotation.z = -sx * 0.26;
+      lapel.rotation.y = sx * 0.22;
       this.torsoPivot.add(lapel);
 
-      // Subtle welt chest/waist pocket trims
-      const pocketWelt = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.011, 0.012), lapelMat);
-      pocketWelt.position.set(sx * 0.105, 0.115, 0.108);
-      pocketWelt.rotation.y = sx * 0.34;
+      // Subtle welt waist pocket trims
+      const pocketWelt = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.011, 0.012), lapelMat);
+      pocketWelt.position.set(sx * 0.115, 0.085, 0.108);
+      pocketWelt.rotation.y = sx * 0.36;
       this.torsoPivot.add(pocketWelt);
     }
 
+    // Crisp folded white silk pocket square + official gold WPBSA referee lapel pin!
+    const pocketSquare = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.018, 0.008), shirtWhite);
+    pocketSquare.position.set(0.112, 0.345, 0.118);
+    pocketSquare.rotation.z = -0.14;
+    pocketSquare.rotation.y = 0.28;
+    this.torsoPivot.add(pocketSquare);
+
+    const lapelPin = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.005, 14), goldMat);
+    lapelPin.rotation.x = Math.PI / 2;
+    lapelPin.position.set(-0.072, 0.382, 0.128);
+    this.torsoPivot.add(lapelPin);
+
     // Classic gold referee pocket-watch chain draped subtly across lower waistcoat!
     const chainCurve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(0.008, 0.145, 0.126),
-      new THREE.Vector3(0.068, 0.088, 0.128),
-      new THREE.Vector3(0.122, 0.122, 0.114)
+      new THREE.Vector3(0.008, 0.145, 0.129),
+      new THREE.Vector3(0.068, 0.088, 0.131),
+      new THREE.Vector3(0.122, 0.122, 0.118)
     );
     const chainGeo = new THREE.TubeGeometry(chainCurve, 14, 0.0032, 6, false);
     const chain = new THREE.Mesh(chainGeo, goldMat);
@@ -175,7 +210,7 @@ export class RefereeCharacter {
     shirtBib.rotation.x = Math.PI;
     shirtBib.rotation.y = Math.PI / 4;
     shirtBib.scale.set(1.05, 1, 0.22);
-    shirtBib.position.set(0, 0.38, 0.114);
+    shirtBib.position.set(0, 0.38, 0.118);
     this.torsoPivot.add(shirtBib);
 
     const collarBase = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.084, 0.055, 18), shirtWhite);
@@ -195,122 +230,131 @@ export class RefereeCharacter {
       const bowWing = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.044, 8), lapelMat);
       bowWing.rotation.z = sx * (Math.PI / 2);
       bowWing.scale.set(1, 1, 0.45);
-      bowWing.position.set(sx * 0.022, 0.474, 0.112);
+      bowWing.position.set(sx * 0.022, 0.474, 0.116);
       this.torsoPivot.add(bowWing);
     }
     const bowKnot = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.016), lapelMat);
-    bowKnot.position.set(0, 0.474, 0.115);
+    bowKnot.position.set(0, 0.474, 0.119);
     this.torsoPivot.add(bowKnot);
 
-    // 4 polished silver waistcoat buttons
-    for (let i = 0; i < 4; i++) {
+    // 3 polished silver waistcoat buttons
+    for (let i = 0; i < 3; i++) {
       const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.006, 12), silverMat);
       btn.rotation.x = Math.PI / 2;
-      btn.position.set(0, 0.245 - i * 0.058, 0.123 - i * 0.003);
+      btn.position.set(0, 0.235 - i * 0.062, 0.130);
       this.torsoPivot.add(btn);
     }
 
-    // Smooth upper shoulder yoke blending seamlessly into shirt sleeves
-    const shoulderYoke = new THREE.Mesh(new THREE.CapsuleGeometry(0.066, 0.31, 10, 14), shirtWhite);
+    // Tailored charcoal tuxedo shoulder yoke blending seamlessly into black suit sleeves
+    const shoulderYoke = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.31, 12, 16), jacketMat);
     shoulderYoke.rotation.z = Math.PI / 2;
-    shoulderYoke.scale.set(1, 1, 0.85);
+    shoulderYoke.scale.set(1, 1, 0.86);
     shoulderYoke.position.set(0, 0.44, 0);
     shoulderYoke.castShadow = true;
     this.torsoPivot.add(shoulderYoke);
 
-    // 3. Sculpted Head Pivot (refined jawline, styled layered hair, expressive eyes & brows)
+    // 3. Sculpted Head Pivot (refined oval jawline, cheekbones, layered hair, blinking eyes)
     this.headPivot.position.set(0, 0.525, 0);
     this.torsoPivot.add(this.headPivot);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.085, 16), skinMat);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.088, 18), skinMat);
     neck.position.set(0, 0.032, 0);
     this.headPivot.add(neck);
 
-    // Cranium + tapered lower jaw/chin
-    const craniumGeo = new THREE.SphereGeometry(0.104, 24, 20);
-    craniumGeo.scale(0.92, 1.04, 0.98);
+    const craniumGeo = new THREE.SphereGeometry(0.104, 28, 22);
+    craniumGeo.scale(0.90, 1.05, 0.98);
     const cranium = new THREE.Mesh(craniumGeo, skinMat);
-    cranium.position.set(0, 0.158, 0.004);
+    cranium.position.set(0, 0.160, 0.004);
     cranium.castShadow = true;
     this.headPivot.add(cranium);
 
-    const jawGeo = new THREE.SphereGeometry(0.076, 18, 14);
-    jawGeo.scale(0.86, 0.92, 0.92);
+    const jawGeo = new THREE.SphereGeometry(0.074, 22, 16);
+    jawGeo.scale(0.84, 0.94, 0.90);
     const jaw = new THREE.Mesh(jawGeo, skinMat);
-    jaw.position.set(0, 0.108, 0.022);
+    jaw.position.set(0, 0.106, 0.024);
     this.headPivot.add(jaw);
 
-    // Styled swept-back layered hair (crown + swept top + neat sideburns + back taper)
-    const hairCrownGeo = new THREE.SphereGeometry(0.109, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.54);
-    hairCrownGeo.scale(0.95, 1.03, 1.04);
+    // Styled swept-back layered hair (crown + swept pompadour wave + neat sideburns + back taper)
+    const hairCrownGeo = new THREE.SphereGeometry(0.109, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    hairCrownGeo.scale(0.93, 1.04, 1.04);
     const hairCrown = new THREE.Mesh(hairCrownGeo, hairMat);
-    hairCrown.position.set(0, 0.172, -0.008);
+    hairCrown.position.set(0, 0.174, -0.008);
     hairCrown.rotation.x = -0.24;
     this.headPivot.add(hairCrown);
 
-    const hairSweep = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.085, 8, 12), hairMat);
+    const hairSweep = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.088, 10, 14), hairMat);
     hairSweep.rotation.z = Math.PI / 2 - 0.14;
     hairSweep.scale.set(1, 0.85, 1.25);
-    hairSweep.position.set(-0.012, 0.242, 0.026);
+    hairSweep.position.set(-0.012, 0.244, 0.026);
     this.headPivot.add(hairSweep);
 
-    const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), hairMat);
-    hairBack.scale.set(0.94, 0.92, 0.72);
-    hairBack.position.set(0, 0.152, -0.045);
+    const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.094, 18, 14), hairMat);
+    hairBack.scale.set(0.92, 0.94, 0.72);
+    hairBack.position.set(0, 0.152, -0.046);
     this.headPivot.add(hairBack);
 
     for (const sx of [-1, 1]) {
-      // Sideburns
-      const sb = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.056, 0.026), hairMat);
-      sb.position.set(sx * 0.090, 0.162, 0.012);
+      const sb = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.056, 0.024), hairMat);
+      sb.position.set(sx * 0.088, 0.162, 0.012);
       this.headPivot.add(sb);
 
-      // Sculpted ears
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 10), skinShadeMat);
-      ear.scale.set(0.48, 1.22, 0.82);
-      ear.position.set(sx * 0.096, 0.148, -0.004);
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 10), skinShadeMat);
+      ear.scale.set(0.46, 1.24, 0.80);
+      ear.position.set(sx * 0.094, 0.148, -0.004);
       this.headPivot.add(ear);
 
-      // Refined eyebrows
-      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.007, 0.012), hairMat);
-      brow.position.set(sx * 0.036, 0.184, 0.096);
-      brow.rotation.z = -sx * 0.06;
+      // Arched eyebrows
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0038, 0.024, 6, 8), hairMat);
+      brow.rotation.z = Math.PI / 2 - sx * 0.08;
+      brow.position.set(sx * 0.035, 0.185, 0.096);
       this.headPivot.add(brow);
 
-      // Expressive eyes (sclera + dark iris)
-      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), scleraMat);
-      sclera.scale.set(1.15, 0.85, 0.6);
-      sclera.position.set(sx * 0.036, 0.165, 0.093);
+      // Expressive eyes (sclera + glossy iris + subtle catchlight + animated upper eyelid!)
+      const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 10), scleraMat);
+      sclera.scale.set(1.15, 0.82, 0.58);
+      sclera.position.set(sx * 0.035, 0.165, 0.093);
       this.headPivot.add(sclera);
 
-      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 10, 8), irisMat);
-      iris.position.set(sx * 0.036, 0.165, 0.099);
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0074, 12, 10), irisMat);
+      iris.position.set(sx * 0.035, 0.165, 0.099);
       this.headPivot.add(iris);
+
+      const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.0145, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), skinShadeMat);
+      eyelid.scale.set(1.16, 0.88, 0.72);
+      eyelid.position.set(sx * 0.035, 0.166, 0.094);
+      eyelid.rotation.x = -0.35; // Resting open; rotates downward cleanly during blink!
+      this.headPivot.add(eyelid);
+      this.eyelids.push(eyelid);
     }
 
-    // Refined nose bridge + tip & subtle calm mouth
-    const noseBridge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.038, 0.024), skinShadeMat);
+    // Refined nose bridge + rounded tip & calm natural mouth
+    const noseBridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.0072, 0.026, 6, 10), skinShadeMat);
     noseBridge.position.set(0, 0.148, 0.098);
-    noseBridge.rotation.x = -0.18;
+    noseBridge.rotation.x = -0.22;
     this.headPivot.add(noseBridge);
 
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.0055, 0.008), skinShadeMat);
+    const noseTip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 10, 8), skinShadeMat);
+    noseTip.position.set(0, 0.133, 0.104);
+    this.headPivot.add(noseTip);
+
+    const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.0032, 0.024, 6, 8), lipMat);
+    mouth.rotation.z = Math.PI / 2;
     mouth.position.set(0, 0.106, 0.091);
     this.headPivot.add(mouth);
 
-    // 4. Sculpted Articulated Arms with Crisp Shirt Cuffs, Silver Cufflinks & Contoured White Gloves!
+    // 4. Tailored Tuxedo Suit Sleeves + Crisp French Shirt Cuffs + Silver Cufflinks + Contoured White Gloves!
     const buildArm = (
       side: -1 | 1,
       armPivot: THREE.Group,
       forearmPivot: THREE.Group
     ) => {
-      armPivot.position.set(side * 0.212, 0.435, 0);
+      armPivot.position.set(side * 0.210, 0.435, 0);
       this.torsoPivot.add(armPivot);
 
-      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.058, 14, 12), shirtWhite);
+      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.060, 16, 14), jacketMat);
       armPivot.add(shoulderCap);
 
-      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.043, 0.27, 14), shirtWhite);
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.27, 16), jacketMat);
       upperArm.position.set(0, -0.135, 0);
       upperArm.castShadow = true;
       armPivot.add(upperArm);
@@ -318,39 +362,43 @@ export class RefereeCharacter {
       forearmPivot.position.set(0, -0.27, 0);
       armPivot.add(forearmPivot);
 
-      const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), shirtWhite);
+      const elbowCap = new THREE.Mesh(new THREE.SphereGeometry(0.044, 14, 12), jacketMat);
       forearmPivot.add(elbowCap);
 
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.033, 0.235, 14), shirtWhite);
-      forearm.position.set(0, -0.118, 0);
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.035, 0.22, 16), jacketMat);
+      forearm.position.set(0, -0.11, 0);
       forearm.castShadow = true;
       forearmPivot.add(forearm);
 
-      // Tailored white shirt cuff + silver cufflink
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, 0.036, 14), shirtWhite);
-      cuff.position.set(0, -0.232, 0);
+      // Crisp 1.8cm white French shirt cuff peeking past suit sleeve + silver cufflink
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.032, 0.028, 16), shirtWhite);
+      cuff.position.set(0, -0.228, 0);
       forearmPivot.add(cuff);
-      const cufflink = new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 8), silverMat);
-      cufflink.position.set(side * 0.035, -0.232, 0);
+      const cufflink = new THREE.Mesh(new THREE.SphereGeometry(0.0058, 8, 8), silverMat);
+      cufflink.position.set(side * 0.034, -0.228, 0);
       forearmPivot.add(cufflink);
 
-      // Contoured White Tournament Referee Glove (palm + fingers + articulated thumb)
+      // Contoured White Tournament Referee Glove (sculpted palm + 4 fingers + articulated thumb)
       const gloveGroup = new THREE.Group();
-      gloveGroup.position.set(0, -0.268, 0.004);
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.062, 0.028), gloveWhite);
+      gloveGroup.position.set(0, -0.260, 0.004);
+      const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.022, 8, 12), gloveWhite);
+      palm.scale.set(1.12, 1.0, 0.62);
       palm.castShadow = true;
       gloveGroup.add(palm);
 
-      const fingers = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.032, 6, 10), gloveWhite);
-      fingers.scale.set(1.18, 1, 0.58);
-      fingers.position.set(0, -0.046, 0.004);
-      fingers.rotation.x = 0.16;
-      gloveGroup.add(fingers);
+      for (let f = 0; f < 4; f++) {
+        const fx = -0.018 + f * 0.012;
+        const fLen = f === 1 || f === 2 ? 0.032 : 0.026;
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, fLen, 6, 8), gloveWhite);
+        finger.position.set(fx, -0.036 - fLen * 0.25, 0.004);
+        finger.rotation.x = 0.18;
+        gloveGroup.add(finger);
+      }
 
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.028, 6, 8), gloveWhite);
-      thumb.position.set(-side * 0.032, -0.006, 0.012);
-      thumb.rotation.z = side * 0.48;
-      thumb.rotation.x = 0.25;
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.024, 6, 8), gloveWhite);
+      thumb.position.set(-side * 0.028, -0.006, 0.010);
+      thumb.rotation.z = side * 0.42;
+      thumb.rotation.x = 0.22;
       gloveGroup.add(thumb);
       forearmPivot.add(gloveGroup);
     };
@@ -358,11 +406,11 @@ export class RefereeCharacter {
     buildArm(-1, this.leftArmPivot, this.leftForearmPivot);
     buildArm(1, this.rightArmPivot, this.rightForearmPivot);
 
-    // Poised tournament referee stance
-    this.leftArmPivot.rotation.set(-0.26, 0, 0.16);
-    this.leftForearmPivot.rotation.set(-0.72, 0, -0.34);
-    this.rightArmPivot.rotation.set(-0.26, 0, -0.16);
-    this.rightForearmPivot.rotation.set(-0.72, 0, 0.34);
+    // Classic poised World Snooker referee stance: hands respectfully clasped in front of waist!
+    this.leftArmPivot.rotation.set(-0.18, 0, -0.08);
+    this.leftForearmPivot.rotation.set(-0.78, 0, 0.44);
+    this.rightArmPivot.rotation.set(-0.18, 0, 0.08);
+    this.rightForearmPivot.rotation.set(-0.78, 0, -0.44);
   }
 
   public triggerGesture(type: RefereeGesture): void {
@@ -395,16 +443,30 @@ export class RefereeCharacter {
     this.headPivot.rotation.y = this.currentHeadYaw;
     this.headPivot.rotation.x = this.currentHeadPitch;
 
-    // Default poised referee arm pose targets
-    let lArmX = -0.26;
-    let lArmZ = 0.16;
-    let lForeX = -0.72;
-    let lForeZ = -0.34;
+    // Natural subtle eye blink every 3.5–5.5 seconds
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.blinkProgress += dt * 7.5;
+      if (this.blinkProgress >= Math.PI) {
+        this.blinkProgress = 0;
+        this.blinkTimer = 3.4 + Math.random() * 2.4;
+      }
+      const blinkAmt = Math.sin(this.blinkProgress);
+      for (const lid of this.eyelids) {
+        lid.rotation.x = -0.35 + blinkAmt * 0.68;
+      }
+    }
 
-    let rArmX = -0.26;
-    let rArmZ = -0.16;
-    let rForeX = -0.72;
-    let rForeZ = 0.34;
+    // Default poised Crucible referee arm pose (hands gracefully clasped in front of waist!)
+    let lArmX = -0.18;
+    let lArmZ = -0.08;
+    let lForeX = -0.78;
+    let lForeZ = 0.44;
+
+    let rArmX = -0.18;
+    let rArmZ = 0.08;
+    let rForeX = -0.78;
+    let rForeZ = -0.44;
 
     if (this.gesture !== 'idle') {
       this.gestureTimer += dt;
@@ -415,28 +477,28 @@ export class RefereeCharacter {
         const env = Math.sin(p * Math.PI); // Smooth 0 -> 1 -> 0 envelope
 
         if (this.gesture === 'pot') {
-          // Subtle respectful nod + poised right-hand acknowledgement toward table
-          this.headPivot.rotation.x += Math.sin(p * Math.PI * 2) * 0.11 * env;
-          rArmX = THREE.MathUtils.lerp(-0.26, -0.75, env);
-          rArmZ = THREE.MathUtils.lerp(-0.16, -0.32, env);
-          rForeX = THREE.MathUtils.lerp(-0.72, -0.35, env);
-          rForeZ = THREE.MathUtils.lerp(0.34, 0.08, env);
+          // Subtle respectful nod + poised right-hand presentation toward table
+          this.headPivot.rotation.x += Math.sin(p * Math.PI * 2) * 0.10 * env;
+          rArmX = THREE.MathUtils.lerp(-0.18, -0.72, env);
+          rArmZ = THREE.MathUtils.lerp(0.08, 0.22, env);
+          rForeX = THREE.MathUtils.lerp(-0.78, -0.32, env);
+          rForeZ = THREE.MathUtils.lerp(-0.44, -0.10, env);
         } else if (this.gesture === 'foul') {
           // Official referee foul call: raises right white-gloved hand cleanly upward!
-          rArmX = THREE.MathUtils.lerp(-0.26, -1.65, env);
-          rArmZ = THREE.MathUtils.lerp(-0.16, -0.24, env);
-          rForeX = THREE.MathUtils.lerp(-0.72, -0.45, env);
-          rForeZ = THREE.MathUtils.lerp(0.34, 0.05, env);
+          rArmX = THREE.MathUtils.lerp(-0.18, -1.72, env);
+          rArmZ = THREE.MathUtils.lerp(0.08, 0.18, env);
+          rForeX = THREE.MathUtils.lerp(-0.78, -0.38, env);
+          rForeZ = THREE.MathUtils.lerp(-0.44, -0.06, env);
           this.headPivot.rotation.y += Math.sin(p * Math.PI * 3) * 0.12 * env;
         } else if (this.gesture === 'win') {
-          // Tournament victory applause / open-arm presentation
-          const clap = Math.sin(this.gestureTimer * 13) * 0.14 * env;
-          lArmX = THREE.MathUtils.lerp(-0.26, -0.92, env);
-          rArmX = THREE.MathUtils.lerp(-0.26, -0.92, env);
-          lForeX = THREE.MathUtils.lerp(-0.72, -1.05, env);
-          rForeX = THREE.MathUtils.lerp(-0.72, -1.05, env);
-          lForeZ = THREE.MathUtils.lerp(-0.34, -0.58 + clap, env);
-          rForeZ = THREE.MathUtils.lerp(0.34, 0.58 - clap, env);
+          // Tournament victory applause / respectful clapping in front of chest
+          const clap = Math.sin(this.gestureTimer * 13) * 0.16 * env;
+          lArmX = THREE.MathUtils.lerp(-0.18, -0.82, env);
+          rArmX = THREE.MathUtils.lerp(-0.18, -0.82, env);
+          lForeX = THREE.MathUtils.lerp(-0.78, -1.05, env);
+          rForeX = THREE.MathUtils.lerp(-0.78, -1.05, env);
+          lForeZ = THREE.MathUtils.lerp(0.44, 0.62 - clap, env);
+          rForeZ = THREE.MathUtils.lerp(-0.44, -0.62 + clap, env);
         }
       }
     }

@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { CallPocketMode, CueSkin, FeltTheme, MatchFormat, POCKET_NAMES, RuleVariant, TABLE } from '../constants';
+import {
+  CallPocketMode,
+  CueSkin,
+  FeltTheme,
+  MatchFormat,
+  POCKET_NAMES,
+  RuleVariant,
+  SNOOKER,
+  TABLE,
+} from '../constants';
 import { BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { GameMode } from '../rules/EightBallRules';
 
@@ -116,8 +125,9 @@ const REPLAY_PULLBACK_START_SEC = 0.55;
 const REPLAY_STRIKE_THRUST_SEC = 0.10;
 const REPLAY_TAIL_SEC = 0.45;
 const BAKE_FPS = 60;
+const REPLAY_BALL_COUNT = SNOOKER.TOTAL_BALLS;
 const STRIDE_PER_BALL = 9;
-const FLOATS_PER_FRAME = 16 * STRIDE_PER_BALL;
+const FLOATS_PER_FRAME = REPLAY_BALL_COUNT * STRIDE_PER_BALL;
 
 export function captureBallsSnapshot(balls: BallState[]): ReplayBallSnapshot[] {
   return balls.map((b) => ({
@@ -284,8 +294,9 @@ export function bakeReplayTimeline(record: MatchReplayRecord): BakedReplayTimeli
 
   const pushCurrentPhysicsFrame = () => {
     const arr = new Float32Array(FLOATS_PER_FRAME);
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < REPLAY_BALL_COUNT; i++) {
       const b = sim.balls[i];
+      if (!b) continue;
       const off = i * STRIDE_PER_BALL;
       arr[off] = b.x;
       arr[off + 1] = b.y;
@@ -301,6 +312,18 @@ export function bakeReplayTimeline(record: MatchReplayRecord): BakedReplayTimeli
   };
 
   const applySnapshotToSim = (snaps: ReplayBallSnapshot[]) => {
+    // Default any unsaved slots (e.g. old 16-ball replays) to cleanly off-table
+    for (const b of sim.balls) {
+      b.x = 0;
+      b.y = -2;
+      b.z = 0;
+      b.vx = b.vy = b.vz = 0;
+      b.wx = b.wy = b.wz = 0;
+      b.pocketed = true;
+      b.pocketing = false;
+      b.pocketIndex = -1;
+      b.pocketTime = 0;
+    }
     for (const snap of snaps) {
       const b = sim.balls[snap.id];
       if (!b) continue;
@@ -438,7 +461,7 @@ export function applyBakedTimelineToBalls(
     activeShot.shotIndex < timeline.shots.length - 1;
   const blend = crossesShotCut ? 0 : alpha;
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < REPLAY_BALL_COUNT; i++) {
     const b = targetBalls[i];
     if (!b) continue;
     const o0 = base0 + i * STRIDE_PER_BALL;

@@ -1,17 +1,34 @@
 import {
+  ARENA_THEMES,
+  ArenaTheme,
   AvatarEmoji,
   AvatarHaloColor,
   AvatarMood,
   CallPocketMode,
   CueSkin,
   FeltTheme,
+  GRAPHICS_QUALITIES,
+  GraphicsQuality,
   MatchFormat,
   POCKET_NAMES,
   RuleVariant,
+  SNOOKER,
   TABLE,
 } from './constants';
+import {
+  ACHIEVEMENTS,
+  ARENA_UNLOCK_REQUIREMENT,
+  CareerStats,
+  CUE_UNLOCK_REQUIREMENT,
+  evaluateCareerAchievements,
+  isArenaThemeUnlocked,
+  isCueSkinUnlocked,
+  loadCareerStats,
+  saveCareerStats,
+} from './career/CareerManager';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
 import { SoundEngine } from './audio/SoundEngine';
+import { BGM_TRACK_LABELS, BgmTrack } from './audio/BgmEngine';
 import { AimGuideMode, CameraMode, PoolScene } from './graphics/PoolScene';
 import { hapticImpact, initMobileNativeUI } from './native/MobileBridge';
 import { LanClient, LanMessage, LanSeatRole, SyncedBallData } from './net/LanClient';
@@ -43,7 +60,14 @@ import {
   SampledReplayState,
   saveReplayRecord,
 } from './replay/ReplayManager';
-import { AIDifficulty, EightBallRules, GameMode, PlayerGroup, ShotOutcome } from './rules/EightBallRules';
+import {
+  AIDifficulty,
+  EightBallRules,
+  GameMode,
+  PlayerGroup,
+  ShotOutcome,
+  SnookerTargetPhase,
+} from './rules/EightBallRules';
 
 export type TurnPhase =
   | 'aiming'
@@ -83,6 +107,11 @@ export interface HudSnapshot {
   aimGuideMode: AimGuideMode;
   feltTheme: FeltTheme;
   cueSkin: CueSkin;
+  arenaTheme: ArenaTheme;
+  graphicsQuality: GraphicsQuality;
+  careerStats: CareerStats;
+  unlockedAchievementCount: number;
+  totalAchievementCount: number;
   avatarEmoji: AvatarEmoji;
   avatarHalo: AvatarHaloColor;
   matchFormat: MatchFormat;
@@ -109,14 +138,26 @@ export interface HudSnapshot {
   replayShots: BakedShotSegment[];
   savedReplayCount: number;
   muted: boolean;
+  bgmTrack: BgmTrack;
+  bgmVolume: number;
   spinX: number;
   spinY: number;
   elevationDeg: number;
   power: number;
   lastShotPower: number | null;
   powerLockMode: boolean;
+  cueLocked: boolean;
   placementValid: boolean;
   behindHeadString: boolean;
+  inSnookerD: boolean;
+  // Snooker (v1.6.0)
+  snookerScores: [number, number];
+  snookerBreak: number;
+  snookerTargetPhase: SnookerTargetPhase;
+  snookerRedsRemaining: number;
+  snookerRemainingPoints: number;
+  snookerTargetLabel: string;
+  snookerColorsAlive: number[];
   slowMoLabel: string | null;
   winner: number | null;
   winReason: string | null;
@@ -159,8 +200,21 @@ export class PoolGame {
   public power = 0;
   public lastShotPower: number | null = null;
   public powerLockMode = false;
+  public cueLocked = false;
   public feltTheme: FeltTheme = 'tournament-blue';
   public cueSkin: CueSkin = 'classic-maple';
+  public arenaTheme: ArenaTheme = 'tournament';
+  public graphicsQuality: GraphicsQuality = 'ultra';
+  public careerStats: CareerStats = loadCareerStats();
+  private lastChalkAt = 0;
+  private lastStrikeMeta: {
+    elevationDeg: number;
+    spinX: number;
+    power: number;
+    shooterIndex: number;
+    wasBreak: boolean;
+  } | null = null;
+  private rackHadOtherPlayerShot = false;
   public aimGuideMode: AimGuideMode = 'full';
   public avatarEmoji: AvatarEmoji = 'smile';
   public avatarHalo: AvatarHaloColor = 'gold';
@@ -206,6 +260,7 @@ export class PoolGame {
   public replaySpeed = 1.0;
   public replayFinished = false;
   public replayTime = 0;
+  public replayBarCollapsed = false;
   public replayTimeline: BakedReplayTimeline | null = null;
   private replaySample: SampledReplayState | null = null;
   private replayNextAudioIdx = 0;
@@ -266,6 +321,8 @@ export class PoolGame {
   private joyVertical = 0;
 
   private behindHeadString = false;
+  private inSnookerD = false;
+  private preSnookerFelt: FeltTheme | null = null;
   private placementValid = true;
   private hadClearedGroupBeforeShot = false;
   private winReason: string | null = null;
@@ -279,12 +336,14 @@ export class PoolGame {
   private slowMoLabel: string | null = null;
   private slowMoTriggeredThisShot = false;
 
-  // AI animation state
+  // AI animation & non-blocking Web Worker state
   private aiPendingDecision: AIShotDecision | null = null;
-  private aiStage: 'wait' | 'aim' | 'pull' = 'wait';
+  private aiStage: 'thinking' | 'wait' | 'aim' | 'pull' = 'wait';
   private aiTimer = 0;
   private aiStartAngle = 0;
   private aiTargetAngle = 0;
+  private aiWorker: Worker | null = null;
+  private aiRequestId = 0;
 
   // Keyboard charging state
   private keysHeld = new Set<string>();
@@ -325,11 +384,19 @@ export class PoolGame {
           }
         }
 
-        // Only trigger slow-motion close-up for 8-ball (in 8-ball) / 9-ball (in 9-ball) or cue ball during live play!
+        // Only trigger slow-motion close-up for money ball (8 in 8-ball, 9 in 9-ball, final Black 21 in Snooker) or cue scratch!
+        const isSnookerFinalBlack =
+          this.rules.ruleVariant === 'snooker' &&
+          ballId === 21 &&
+          (this.rules.snookerTargetPhase === 'colors-order' ||
+            this.rules.snookerTargetPhase === 'respotted-black');
         const moneyBallId = this.rules.ruleVariant === '9ball' ? 9 : 8;
+        const isHighlightBall =
+          ballId === 0 ||
+          (this.rules.ruleVariant === 'snooker' ? isSnookerFinalBlack : ballId === moneyBallId);
         if (
           !this.isReplaying &&
-          (ballId === moneyBallId || ballId === 0) &&
+          isHighlightBall &&
           !this.slowMoTriggeredThisShot &&
           this.scene.cameraMode === 'orbit3d'
         ) {
@@ -341,9 +408,11 @@ export class PoolGame {
             this.slowMoLabel =
               ballId === 0
                 ? '✦ 母球洗袋特写'
-                : this.rules.ruleVariant === '9ball'
-                  ? '✦ 九号绝杀特写'
-                  : '✦ 黑八绝杀特写';
+                : this.rules.ruleVariant === 'snooker'
+                  ? '✦ 决胜黑球特写'
+                  : this.rules.ruleVariant === '9ball'
+                    ? '✦ 九号绝杀特写'
+                    : '✦ 黑八绝杀特写';
             this.emitHud();
           }
         }
@@ -384,12 +453,72 @@ export class PoolGame {
         this.callPocketMode = savedCp;
       }
       const savedRule = localStorage.getItem('pro3dbilliards_rule_variant') as RuleVariant | null;
-      if (savedRule === '8ball' || savedRule === '9ball') {
+      if (savedRule === '8ball' || savedRule === '9ball' || savedRule === 'snooker') {
         this.ruleVariant = savedRule;
+      }
+      const savedFelt = localStorage.getItem('pro3dbilliards_felt_theme') as FeltTheme | null;
+      if (savedFelt && ['tournament-blue', 'classic-emerald', 'royal-burgundy'].includes(savedFelt)) {
+        this.feltTheme = savedFelt;
+      }
+      const savedCue = localStorage.getItem('pro3dbilliards_cue_skin') as CueSkin | null;
+      if (savedCue && ['classic-maple', 'carbon-pro', 'royal-master', 'obsidian-violet'].includes(savedCue)) {
+        if (isCueSkinUnlocked(savedCue, this.careerStats)) {
+          this.cueSkin = savedCue;
+        }
+      }
+      const savedArena = localStorage.getItem('pro3dbilliards_arena_theme') as ArenaTheme | null;
+      if (savedArena && ['tournament', 'cyber-neon', 'vintage-lodge'].includes(savedArena)) {
+        if (isArenaThemeUnlocked(savedArena, this.careerStats)) {
+          this.arenaTheme = savedArena;
+        }
+      }
+      const savedQuality = localStorage.getItem('pro3dbilliards_graphics_quality') as GraphicsQuality | null;
+      if (savedQuality === 'ultra' || savedQuality === 'balanced' || savedQuality === 'saver') {
+        this.graphicsQuality = savedQuality;
+      } else {
+        const isTouchMobile = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+        this.graphicsQuality = isTouchMobile ? 'balanced' : 'ultra';
+      }
+      const savedBgmTrack = localStorage.getItem('pro3dbilliards_bgm_track') as BgmTrack | null;
+      if (
+        savedBgmTrack === 'jazz-lounge' ||
+        savedBgmTrack === 'lofi-chill' ||
+        savedBgmTrack === 'crucible-focus' ||
+        savedBgmTrack === 'off'
+      ) {
+        this.sound.bgm.track = savedBgmTrack;
+      }
+      const savedBgmVol = localStorage.getItem('pro3dbilliards_bgm_volume');
+      if (savedBgmVol !== null) {
+        const parsed = Number(savedBgmVol);
+        if (Number.isFinite(parsed)) {
+          this.sound.bgm.volume = Math.max(0, Math.min(1, parsed));
+        }
       }
     } catch {}
     this.playerAvatars[0] = this.avatarEmoji;
     this.playerHalos[0] = this.avatarHalo;
+    this.scene.setFeltTheme(this.feltTheme);
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
+    this.scene.setCueSkin(this.cueSkin);
+    this.scene.setArenaTheme(this.arenaTheme);
+    this.scene.setGraphicsQuality(this.graphicsQuality);
+  }
+
+  private applyVisualModeForRule(variant: RuleVariant, autoGreen = false): void {
+    const isSnooker = variant === 'snooker';
+    if (autoGreen) {
+      if (isSnooker && this.feltTheme !== 'classic-emerald') {
+        this.preSnookerFelt = this.feltTheme;
+        this.feltTheme = 'classic-emerald';
+        this.scene.setFeltTheme('classic-emerald');
+      } else if (!isSnooker && this.preSnookerFelt) {
+        this.feltTheme = this.preSnookerFelt;
+        this.preSnookerFelt = null;
+        this.scene.setFeltTheme(this.feltTheme);
+      }
+    }
+    this.scene.setSnookerMode(isSnooker);
   }
 
   public setPlayerNickname(name: string): void {
@@ -457,6 +586,7 @@ export class PoolGame {
     try {
       localStorage.setItem('pro3dbilliards_rule_variant', variant);
     } catch {}
+    this.applyVisualModeForRule(variant, true);
     if (this.inMenu) {
       this.rules.ruleVariant = variant;
       this.physics.setupRack(variant);
@@ -529,6 +659,7 @@ export class PoolGame {
     if (
       this.inMenu ||
       this.isReplaying ||
+      this.rules.ruleVariant === 'snooker' ||
       this.rules.mode === 'practice' ||
       this.rules.mode === 'puzzle' ||
       this.rules.isBreakShot ||
@@ -588,6 +719,7 @@ export class PoolGame {
     this.currentRackId = `rack_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     this.currentRackShots = [];
     this.currentRackSaved = false;
+    this.rackHadOtherPlayerShot = false;
   }
 
   private buildCurrentRackRecord(): MatchReplayRecord {
@@ -675,10 +807,11 @@ export class PoolGame {
       this.replaySpeed = 1.0;
     }
 
-    // Apply recorded table theme & cue skin cleanly during replay
+    // Apply recorded table theme, Snooker visuals & cue skin cleanly during replay
     if (record.feltTheme && record.feltTheme !== this.feltTheme) {
       this.scene.setFeltTheme(record.feltTheme);
     }
+    this.scene.setSnookerMode(record.ruleVariant === 'snooker');
     if (record.cueSkin && record.cueSkin !== this.cueSkin) {
       this.scene.setCueSkin(record.cueSkin);
     }
@@ -731,7 +864,9 @@ export class PoolGame {
     this.replayNextAudioIdx = idx;
 
     this.replaySample = applyBakedTimelineToBalls(this.replayTimeline, clamped, this.physics.balls);
-    if (this.replaySample.activeShot && this.scene.cameraMode !== 'freeroam') {
+    // Always sync 3D cue stick angle to the recorded shot direction (even in Free-Roam walking view,
+    // because Free-Roam camera uses freeYaw/freePitch independently of aimAngle!).
+    if (this.replaySample.activeShot) {
       this.scene.aimAngle = this.replaySample.cueAimAngle;
     }
     this.scene.syncBalls(this.physics.balls, 0);
@@ -780,11 +915,16 @@ export class PoolGame {
     this.seekReplay(0, true);
   }
 
+  public setReplayBarCollapsed(collapsed: boolean): void {
+    this.replayBarCollapsed = collapsed;
+  }
+
   public exitInstantReplay(): void {
     if (!this.isReplaying) return;
     this.isReplaying = false;
     this.replayPaused = false;
     this.replayFinished = false;
+    this.replayBarCollapsed = false;
     this.replayTimeline = null;
     this.replaySample = null;
     this.replayTime = 0;
@@ -792,6 +932,7 @@ export class PoolGame {
     if (this.savedLiveState) {
       this.inMenu = this.savedLiveState.wasInMenu;
       this.scene.setFeltTheme(this.savedLiveState.feltTheme);
+      this.scene.setSnookerMode(this.rules.ruleVariant === 'snooker' && this.rules.mode !== 'puzzle');
       this.scene.setCueSkin(this.savedLiveState.cueSkin);
       for (const sb of this.savedLiveState.balls) {
         const b = this.physics.balls[sb.id];
@@ -890,7 +1031,9 @@ export class PoolGame {
     }
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
+    this.inSnookerD = false;
     this.rules.ruleVariant = this.ruleVariant;
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
     this.physics.setupRack(this.ruleVariant);
     this.scene.resetBallReturnTray();
     this.scene.syncBalls(this.physics.balls, 0);
@@ -901,11 +1044,19 @@ export class PoolGame {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    if (this.aiWorker) {
+      this.aiWorker.terminate();
+      this.aiWorker = null;
+    }
+    this.sound.dispose();
     this.scene.dispose();
   }
 
   public startNewMatch(mode: GameMode, difficulty?: AIDifficulty): void {
     if (this.isReplaying) this.exitInstantReplay();
+    this.aiRequestId++;
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
     this.persistCurrentRackReplay();
     if (difficulty) {
       this.ai.difficulty = difficulty;
@@ -948,8 +1099,18 @@ export class PoolGame {
       { mood: 'base', timer: 0 },
       { mood: 'base', timer: 0 },
     ];
-    this.playerAvatars = [this.avatarEmoji, mode === 'ai' ? 'robot' : 'cool'];
-    this.playerHalos = [this.avatarHalo, this.avatarHalo === 'emerald' ? 'cyan' : 'emerald'];
+    this.playerAvatars = [
+      this.avatarEmoji,
+      mode === 'ai' ? (difficulty === 'grandmaster' ? 'devil' : 'robot') : 'cool',
+    ];
+    this.playerHalos = [
+      this.avatarHalo,
+      mode === 'ai' && difficulty === 'grandmaster'
+        ? 'crimson'
+        : this.avatarHalo === 'emerald'
+          ? 'cyan'
+          : 'emerald',
+    ];
     this.remotePlayerFreePoses.clear();
     this.activePuzzle = null;
     this.puzzleShotsTaken = 0;
@@ -957,6 +1118,8 @@ export class PoolGame {
     this.puzzleStarsEarned = 0;
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
     this.physics.setupRack(this.ruleVariant);
 
     const names: [string | null, string | null] =
@@ -977,19 +1140,24 @@ export class PoolGame {
     this.slowMoFocus = null;
     this.slowMoLabel = null;
     this.slowMoTriggeredThisShot = false;
-    this.behindHeadString = true;
+    this.behindHeadString = this.ruleVariant !== 'snooker';
     this.placementValid = true;
     this.winReason = null;
     this.aiPendingDecision = null;
     this.scene.resetBallReturnTray();
-    this.scene.aimAngle = 0; // Point straight at rack apex
+    this.scene.aimAngle = 0; // In Snooker: grazes red pack edge cleanly past Blue & Pink; in Pool: aims straight at rack apex
     this.scene.camElevation = 0.42;
     this.scene.camDistance = 1.38;
     this.scene.setCuePullBack(0);
     this.scene.syncBalls(this.physics.balls, 0);
 
     const fmtLabel = this.matchFormat > 1 ? ` · Bo${this.matchFormat} 抢${Math.ceil(this.matchFormat / 2)}` : '';
-    const ruleLabel = this.ruleVariant === '9ball' ? '美式 9 球' : '美式 8 球';
+    const ruleLabel =
+      this.ruleVariant === 'snooker'
+        ? '斯诺克 (15红)'
+        : this.ruleVariant === '9ball'
+          ? '美式 9 球'
+          : '美式 8 球';
     const modeTitle =
       mode === 'ai'
         ? `${ruleLabel} · 人机对战 (${this.getDifficultyLabel()}${fmtLabel}) · ${this.playerNickname} 先开球！`
@@ -1056,6 +1224,8 @@ export class PoolGame {
     this.remotePlayerFreePoses.clear();
     this.scene.cameraMode = 'orbit3d';
     this.scene.clearAllSpectatorAvatars();
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(false);
 
     this.physics.setupCustomLayout(level.balls);
     this.rules.reset('puzzle', [this.playerNickname, null], '8ball');
@@ -1316,9 +1486,18 @@ export class PoolGame {
    */
   public loadCustomTestLayout(
     balls: Array<{ id: number; x: number; z: number }>,
-    opts?: { isBreakShot?: boolean; aimAngle?: number; spinX?: number; spinY?: number; elevationDeg?: number }
+    opts?: {
+      isBreakShot?: boolean;
+      aimAngle?: number;
+      spinX?: number;
+      spinY?: number;
+      elevationDeg?: number;
+      snookerPhase?: SnookerTargetPhase;
+      snookerScores?: [number, number];
+    }
   ): void {
-    this.physics.setupCustomLayout(balls);
+    const isSnooker = this.rules.ruleVariant === 'snooker';
+    this.physics.setupCustomLayout(balls, isSnooker);
     this.scene.resetBallReturnTray();
     this.scene.syncBalls(this.physics.balls, 0);
     if (opts?.isBreakShot !== undefined) this.rules.isBreakShot = opts.isBreakShot;
@@ -1326,6 +1505,8 @@ export class PoolGame {
     if (opts?.spinX !== undefined) this.spinX = opts.spinX;
     if (opts?.spinY !== undefined) this.spinY = opts.spinY;
     if (opts?.elevationDeg !== undefined) this.elevationDeg = opts.elevationDeg;
+    if (opts?.snookerPhase) this.rules.snookerTargetPhase = opts.snookerPhase;
+    if (opts?.snookerScores) this.rules.snookerScores = [opts.snookerScores[0], opts.snookerScores[1]];
     this.phase = 'aiming';
     this.emitHud();
   }
@@ -1360,6 +1541,8 @@ export class PoolGame {
     this.replaySample = null;
     this.savedLiveState = null;
     this.resetRackRecording();
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
     this.physics.setupRack(this.ruleVariant);
     this.rules.reset(
       this.rules.mode,
@@ -1469,6 +1652,8 @@ export class PoolGame {
       { mood: 'base', timer: 0 },
     ];
     this.remotePlayerFreePoses.clear();
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
 
     this.physics.setupRack(this.ruleVariant);
     this.rules.reset('lan', [p0Name || '选手 1', p1Name || '选手 2'], this.ruleVariant);
@@ -1545,6 +1730,7 @@ export class PoolGame {
     if (msg.ruleVariant) {
       this.ruleVariant = msg.ruleVariant;
       this.rules.ruleVariant = msg.ruleVariant;
+      this.scene.setSnookerMode(msg.ruleVariant === 'snooker');
     }
     if (msg.calledPocket !== undefined) this.calledPocket = msg.calledPocket;
     if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
@@ -1571,7 +1757,11 @@ export class PoolGame {
     this.rules.pushOutActive = Boolean(msg.pushOutActive);
     this.rules.awaitingPushOutDecision = Boolean(msg.awaitingPushOutDecision);
     if (msg.pushOutShooter !== undefined) this.rules.pushOutShooter = msg.pushOutShooter;
+    if (msg.snookerScores) this.rules.snookerScores = [msg.snookerScores[0], msg.snookerScores[1]];
+    if (msg.snookerBreak !== undefined) this.rules.snookerBreak = msg.snookerBreak;
+    if (msg.snookerTargetPhase) this.rules.snookerTargetPhase = msg.snookerTargetPhase;
     this.behindHeadString = Boolean(msg.behindHeadString);
+    this.inSnookerD = Boolean(msg.inSnookerD);
     this.reconnectNotice = null;
     this.peerGraceTimer = 0;
     this.peerDisconnectedClientId = null;
@@ -1636,7 +1826,47 @@ export class PoolGame {
       pushOutShooter: this.rules.pushOutShooter,
       ballInHand: this.phase === 'ball-in-hand',
       behindHeadString: this.behindHeadString,
+      inSnookerD: this.inSnookerD,
+      snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
+      snookerBreak: this.rules.snookerBreak,
+      snookerTargetPhase: this.rules.snookerTargetPhase,
     };
+  }
+
+  /**
+   * Concedes the current Snooker frame (authentic pro courtesy when trailing beyond remaining points).
+   */
+  public concedeSnookerFrame(fromRemote = false, remotePlayerIdx?: number): void {
+    if (this.inMenu || this.isReplaying || this.rules.ruleVariant !== 'snooker' || this.rules.mode === 'practice') {
+      return;
+    }
+    if (this.phase === 'game-over') return;
+    const conceder =
+      fromRemote && remotePlayerIdx !== undefined
+        ? remotePlayerIdx
+        : this.rules.mode === 'lan'
+          ? Math.max(0, this.localPlayerIndex)
+          : this.rules.mode === 'ai'
+            ? 0
+            : this.rules.currentPlayer;
+    const winner = 1 - conceder;
+
+    if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({ type: 'snooker-concede', playerIndex: conceder });
+    }
+
+    this.rules.winner = winner;
+    this.rackWinner = winner;
+    this.matchScores[winner]++;
+    const winsNeeded = Math.ceil(this.matchFormat / 2);
+    this.matchWinner = this.matchScores[winner] >= winsNeeded ? winner : null;
+    this.phase = 'game-over';
+    this.winReason = `${this.rules.getPlayerName(conceder)} 主动认输（比分 ${this.rules.snookerScores[0]} : ${this.rules.snookerScores[1]}），${this.rules.getPlayerName(winner)} 拿下本局！`;
+    this.persistCurrentRackReplay(true);
+    this.scene.triggerArenaReaction('win');
+    this.triggerPlayerMood(winner, 'win', 4.5);
+    this.callbacks.onToast(`🏳️ ${this.rules.getPlayerName(conceder)} 认输，${this.rules.getPlayerName(winner)} 赢得本局！`, 'win');
+    this.emitHud();
   }
 
   public requestLanRematch(): void {
@@ -1822,6 +2052,10 @@ export class PoolGame {
       }
       case 'push-out-decision': {
         this.resolvePushOutDecision(msg.action, true);
+        break;
+      }
+      case 'snooker-concede': {
+        this.concedeSnookerFrame(true, msg.playerIndex);
         break;
       }
       case 'strike': {
@@ -2015,6 +2249,9 @@ export class PoolGame {
     if (msg.pushOutShooter !== undefined) {
       this.rules.pushOutShooter = msg.pushOutShooter;
     }
+    if (msg.snookerScores) this.rules.snookerScores = [msg.snookerScores[0], msg.snookerScores[1]];
+    if (msg.snookerBreak !== undefined) this.rules.snookerBreak = msg.snookerBreak;
+    if (msg.snookerTargetPhase) this.rules.snookerTargetPhase = msg.snookerTargetPhase;
     this.rules.winner = msg.winner;
     this.winReason = msg.winReason;
     if (msg.matchScores) this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
@@ -2057,6 +2294,7 @@ export class PoolGame {
       this.phase = isMyTurn ? 'push-out-decision' : 'remote-turn';
     } else if (msg.ballInHand) {
       this.behindHeadString = msg.behindHeadString;
+      this.inSnookerD = Boolean(msg.inSnookerD);
       this.placementValid = true;
       this.phase = isMyTurn ? 'ball-in-hand' : 'remote-turn';
     } else if (isMyTurn) {
@@ -2084,26 +2322,118 @@ export class PoolGame {
   private getDifficultyLabel(): string {
     return this.ai.difficulty === 'easy'
       ? '新手 AI'
-      : this.ai.difficulty === 'pro'
-        ? '大师 AI'
-        : '进阶 AI';
+      : this.ai.difficulty === 'grandmaster'
+        ? '超级大师 AI'
+        : this.ai.difficulty === 'pro'
+          ? '大师 AI'
+          : '进阶 AI';
   }
 
   public setDifficulty(diff: AIDifficulty): void {
     this.ai.difficulty = diff;
+    if (this.rules.mode === 'ai') {
+      this.playerAvatars[1] = diff === 'grandmaster' ? 'devil' : 'robot';
+      this.playerHalos[1] = diff === 'grandmaster' ? 'crimson' : this.avatarHalo === 'emerald' ? 'cyan' : 'emerald';
+    }
     this.emitHud();
   }
 
   public setFeltTheme(theme: FeltTheme): void {
     this.feltTheme = theme;
+    try {
+      localStorage.setItem('pro3dbilliards_felt_theme', theme);
+    } catch {}
     this.scene.setFeltTheme(theme);
     this.emitHud();
   }
 
-  public setCueSkin(skin: CueSkin): void {
+  public setCueSkin(skin: CueSkin): boolean {
+    if (!isCueSkinUnlocked(skin, this.careerStats)) {
+      const req = CUE_UNLOCK_REQUIREMENT[skin];
+      this.callbacks.onToast(`🔒 需达成 ${req.label} 解锁（可在「生涯成就」开启自由切换）`, 'info');
+      return false;
+    }
     this.cueSkin = skin;
+    try {
+      localStorage.setItem('pro3dbilliards_cue_skin', skin);
+    } catch {}
     this.scene.setCueSkin(skin);
     this.emitHud();
+    return true;
+  }
+
+  public setArenaTheme(theme: ArenaTheme): boolean {
+    if (!isArenaThemeUnlocked(theme, this.careerStats)) {
+      const req = ARENA_UNLOCK_REQUIREMENT[theme];
+      this.callbacks.onToast(`🔒 需达成 ${req.label} 解锁「${ARENA_THEMES[theme].name}」（可在生涯面板开启自由切换）`, 'info');
+      return false;
+    }
+    this.arenaTheme = theme;
+    try {
+      localStorage.setItem('pro3dbilliards_arena_theme', theme);
+    } catch {}
+    this.scene.setArenaTheme(theme);
+    this.callbacks.onToast(`🏛 已切换球馆：${ARENA_THEMES[theme].name}`, 'info');
+    this.emitHud();
+    return true;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    try {
+      localStorage.setItem('pro3dbilliards_graphics_quality', quality);
+    } catch {}
+    this.scene.setGraphicsQuality(quality);
+    const info = GRAPHICS_QUALITIES[quality];
+    this.callbacks.onToast(`🎞 画质已切至「${info.name}」：${info.desc}`, 'info');
+    this.emitHud();
+  }
+
+  public setFreeUnlockAll(enabled: boolean): void {
+    this.careerStats.freeUnlockAll = enabled;
+    saveCareerStats(this.careerStats);
+    this.callbacks.onToast(
+      enabled
+        ? '🔓 已开启自由装扮模式：所有球杆与限定球馆均可直接切换'
+        : '🏆 已开启成就解锁模式：完成对应生涯成就即可解锁限定装扮',
+      'info'
+    );
+    this.emitHud();
+  }
+
+  /**
+   * Interactive Cue Chalking Ritual (button or X hotkey): dry chalk sound, 3D blue chalk dust & cue rub!
+   */
+  public applyChalk(): boolean {
+    if (this.inMenu || this.isReplaying || this.isPuzzleDemo) return false;
+    const now = performance.now();
+    if (now - this.lastChalkAt < 950) return false;
+    this.lastChalkAt = now;
+
+    const cue = this.physics.getCueBall();
+    this.sound.playChalkRub();
+    this.scene.triggerChalkEffect(cue.x, cue.z);
+    hapticImpact('light');
+
+    this.careerStats.chalkCount++;
+    const newlyUnlocked = this.checkAndToastAchievements();
+    if (newlyUnlocked === 0) {
+      this.callbacks.onToast('🟦 已为皮头轻擦巧粉 · 抓球感拉满！', 'info');
+    }
+    this.emitHud();
+    return true;
+  }
+
+  private checkAndToastAchievements(): number {
+    const unlocked = evaluateCareerAchievements(this.careerStats);
+    if (unlocked.length > 0) {
+      this.sound.playPotChime(6);
+      for (const ach of unlocked) {
+        const reward = ach.rewardText ? ` · ${ach.rewardText}` : '';
+        this.callbacks.onToast(`🏆 成就解锁：${ach.icon} ${ach.title}${reward}`, 'win');
+      }
+    }
+    return unlocked.length;
   }
 
   public setAimGuideMode(mode: AimGuideMode): void {
@@ -2124,12 +2454,54 @@ export class PoolGame {
     this.scene.cameraMode = 'orbit3d';
     this.scene.camElevation = 0.42;
     this.scene.camDistance = 1.38;
+    this.scene.viewYawOffset = 0;
+    this.cueLocked = false;
     if (wasFree) this.broadcastSpectatorPose(true);
     this.emitHud();
   }
 
+  public toggleCueLock(): void {
+    if (this.inMenu || this.isReplaying || this.isPuzzleDemo || this.lanSeat === 'spectator') return;
+    this.cueLocked = !this.cueLocked;
+    if (!this.cueLocked) {
+      this.scene.viewYawOffset = 0;
+      this.callbacks.onToast('🔓 已解锁球杆 · 视角回到球杆后方', 'info');
+    } else {
+      if (this.scene.cameraMode === 'freeroam') {
+        this.scene.cameraMode = 'orbit3d';
+      }
+      this.callbacks.onToast('🔒 球杆已锁定 · 拖屏自由环视，左侧微调轮仍可调角', 'info');
+    }
+    this.emitHud();
+  }
+
+  public adjustCameraOrbitYaw(deltaRad: number): void {
+    this.scene.viewYawOffset = this.normalizeAngle(this.scene.viewYawOffset + deltaRad);
+  }
+
   public toggleMute(): void {
     this.sound.muted = !this.sound.muted;
+    this.emitHud();
+  }
+
+  public setBgmTrack(track: BgmTrack): void {
+    this.sound.setBgmTrack(track);
+    try {
+      localStorage.setItem('pro3dbilliards_bgm_track', track);
+    } catch {}
+    this.callbacks.onToast(
+      track === 'off' ? '🔇 已关闭背景音乐' : `🎵 背景音乐已切换：${BGM_TRACK_LABELS[track]}`,
+      'info'
+    );
+    this.emitHud();
+  }
+
+  public setBgmVolume(vol01: number): void {
+    const clamped = Math.max(0, Math.min(1, vol01));
+    this.sound.setBgmVolume(clamped);
+    try {
+      localStorage.setItem('pro3dbilliards_bgm_volume', clamped.toFixed(2));
+    } catch {}
     this.emitHud();
   }
 
@@ -2302,9 +2674,24 @@ export class PoolGame {
   public moveBallInHand(worldX: number, worldZ: number): void {
     if (!this.isHumanTurn() || this.phase !== 'ball-in-hand') return;
     const margin = TABLE.BALL_RADIUS + 0.005;
-    const maxX = this.behindHeadString ? TABLE.HEAD_STRING_X : TABLE.HALF_LENGTH - margin;
-    const x = Math.max(-TABLE.HALF_LENGTH + margin, Math.min(maxX, worldX));
-    const z = Math.max(-TABLE.HALF_WIDTH + margin, Math.min(TABLE.HALF_WIDTH - margin, worldZ));
+    let x: number;
+    let z: number;
+    if (this.inSnookerD) {
+      // Clamp cleanly inside the Snooker Baulk D-Zone semicircle!
+      x = Math.min(SNOOKER.BAULK_X, worldX);
+      z = worldZ;
+      const dx = x - SNOOKER.BAULK_X;
+      const dist = Math.hypot(dx, z);
+      if (dist > SNOOKER.D_RADIUS) {
+        const scale = SNOOKER.D_RADIUS / dist;
+        x = SNOOKER.BAULK_X + dx * scale;
+        z = z * scale;
+      }
+    } else {
+      const maxX = this.behindHeadString ? TABLE.HEAD_STRING_X : TABLE.HALF_LENGTH - margin;
+      x = Math.max(-TABLE.HALF_LENGTH + margin, Math.min(maxX, worldX));
+      z = Math.max(-TABLE.HALF_WIDTH + margin, Math.min(TABLE.HALF_WIDTH - margin, worldZ));
+    }
 
     const cue = this.physics.getCueBall();
     cue.x = x;
@@ -2313,7 +2700,7 @@ export class PoolGame {
     cue.pocketed = false;
     cue.pocketing = false;
 
-    this.placementValid = this.physics.isValidCuePlacement(x, z, this.behindHeadString);
+    this.placementValid = this.physics.isValidCuePlacement(x, z, this.behindHeadString, this.inSnookerD);
     if (this.rules.mode === 'lan' && this.lanClient) {
       const now = performance.now();
       if (now - this.lastBihSentAt > 50) {
@@ -2327,8 +2714,11 @@ export class PoolGame {
   public confirmBallInHand(): boolean {
     if (!this.isHumanTurn() || this.phase !== 'ball-in-hand') return false;
     const cue = this.physics.getCueBall();
-    if (!this.physics.isValidCuePlacement(cue.x, cue.z, this.behindHeadString)) {
-      this.callbacks.onToast('该位置与其他球重叠，请挪动到绿色有效区', 'foul');
+    if (!this.physics.isValidCuePlacement(cue.x, cue.z, this.behindHeadString, this.inSnookerD)) {
+      this.callbacks.onToast(
+        this.inSnookerD ? '请将母球摆放在 D 区内且不与其他球重叠的位置' : '该位置与其他球重叠，请挪动到绿色有效区',
+        'foul'
+      );
       return false;
     }
     this.physics.placeCueBall(cue.x, cue.z);
@@ -2337,6 +2727,7 @@ export class PoolGame {
     }
     this.phase = 'aiming';
     this.behindHeadString = false;
+    this.inSnookerD = false;
     this.pointAimAtNearestLegalBall();
     this.broadcastAimIfLan();
     this.callbacks.onToast('母球已放好，请瞄准击球', 'info');
@@ -2366,6 +2757,21 @@ export class PoolGame {
     this.lowestBallBeforeShot = this.rules.getLowestBallId(this.physics.balls);
 
     const cue = this.physics.getCueBall();
+
+    // Natural high-power break-shot micro-dispersion (only on opening break, non-puzzle, local shot).
+    // Applied BEFORE LAN broadcast & replay recording so replays and LAN peers stay 100% deterministic!
+    if (!fromRemote && this.rules.isBreakShot && this.rules.mode !== 'puzzle' && power01 >= 0.45) {
+      const angJitter = (Math.random() - 0.5) * 0.0098; // ±0.28°
+      const c = Math.cos(angJitter);
+      const s = Math.sin(angJitter);
+      const nx = dirX * c - dirZ * s;
+      const nz = dirX * s + dirZ * c;
+      dirX = nx;
+      dirZ = nz;
+      power01 = Math.max(0.45, Math.min(1, power01 * (1 + (Math.random() - 0.5) * 0.03)));
+      spinX = Math.max(-0.88, Math.min(0.88, spinX + (Math.random() - 0.5) * 0.05));
+    }
+
     if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
       this.lanClient.send({
         type: 'strike',
@@ -2385,6 +2791,16 @@ export class PoolGame {
 
     // Capture lightweight deterministic snapshot BEFORE strike into full-rack replay history!
     const shooterIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
+    this.lastStrikeMeta = {
+      elevationDeg,
+      spinX,
+      power: power01,
+      shooterIndex: shooterIdx,
+      wasBreak: this.rules.isBreakShot,
+    };
+    if (shooterIdx !== (this.rules.mode === 'lan' ? this.localPlayerIndex : 0)) {
+      this.rackHadOtherPlayerShot = true;
+    }
     this.currentRackShots.push({
       shotIndex: this.currentRackShots.length,
       shooterIndex: shooterIdx,
@@ -2410,6 +2826,8 @@ export class PoolGame {
     this.phase = 'shooting';
     this.power = 0;
     this.spaceCharging = false;
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
     this.emitHud();
   }
 
@@ -2476,6 +2894,68 @@ export class PoolGame {
       this.triggerPlayerMood(prevShooter, 'happy', 2.2);
     }
 
+    // Record v1.5.0 Career Statistics & evaluate 10 Achievements
+    const isLocalHumanShot =
+      this.rules.mode === 'pvp' ||
+      this.rules.mode === 'practice' ||
+      (this.rules.mode === 'ai' && prevShooter === 0) ||
+      (this.rules.mode === 'lan' && prevShooter === this.localPlayerIndex);
+    const pottedObjIds = this.physics.telemetry.pocketedBallIds.filter((id) => id !== 0);
+    let careerDirty = false;
+    if (isLocalHumanShot && !outcome.foul && pottedObjIds.length > 0) {
+      this.careerStats.totalPottedBalls += pottedObjIds.length;
+      const curStreak = this.rules.streaks[prevShooter] || 0;
+      if (curStreak > this.careerStats.bestStreak) {
+        this.careerStats.bestStreak = curStreak;
+      }
+      if (this.rules.ruleVariant === 'snooker' && this.rules.snookerBreak > this.careerStats.snookerBestBreak) {
+        this.careerStats.snookerBestBreak = this.rules.snookerBreak;
+      }
+      if (this.lastStrikeMeta) {
+        if (this.lastStrikeMeta.elevationDeg >= 20 && Math.abs(this.lastStrikeMeta.spinX) >= 0.25) {
+          this.careerStats.massePots++;
+        }
+        if (
+          this.lastStrikeMeta.elevationDeg >= 35 &&
+          Math.abs(this.lastStrikeMeta.spinX) < 0.38 &&
+          this.lastStrikeMeta.power >= 0.4
+        ) {
+          this.careerStats.jumpPots++;
+        }
+      }
+      if (pottedObjIds.some((id) => this.physics.telemetry.cushionHitBallIds.has(id))) {
+        this.careerStats.bankPots++;
+      }
+      careerDirty = true;
+    }
+    if (outcome.winner !== null && this.rules.mode !== 'practice') {
+      this.careerStats.matchesPlayed++;
+      const localWon =
+        this.rules.mode === 'pvp' ||
+        (this.rules.mode === 'ai' && outcome.winner === 0) ||
+        (this.rules.mode === 'lan' && outcome.winner === this.localPlayerIndex);
+      if (localWon) {
+        this.careerStats.matchesWon++;
+        if (this.rules.ruleVariant === 'snooker') {
+          this.careerStats.snookerWins++;
+        } else if (this.rules.ruleVariant === '9ball') {
+          this.careerStats.nineBallWins++;
+          if (this.lastStrikeMeta?.wasBreak) {
+            this.careerStats.goldenBreaks++;
+          }
+        } else {
+          this.careerStats.eightBallWins++;
+        }
+        if (!this.rackHadOtherPlayerShot) {
+          this.careerStats.runOutCount++;
+        }
+      }
+      careerDirty = true;
+    }
+    if (careerDirty) {
+      this.checkAndToastAchievements();
+    }
+
     this.elevationDeg = 5;
     if (!outcome.continueTurn) {
       this.spinX = 0;
@@ -2487,9 +2967,12 @@ export class PoolGame {
       outcome.winner === null && (outcome.ballInHand || cue.pocketed || cue.pocketing);
     if (needsBallInHand) {
       this.behindHeadString = outcome.behindHeadString;
-      const safe = this.physics.findSafeCueSpot(this.behindHeadString);
+      this.inSnookerD = Boolean(outcome.inSnookerD) || this.rules.ruleVariant === 'snooker';
+      const safe = this.physics.findSafeCueSpot(this.behindHeadString, this.inSnookerD);
       this.physics.placeCueBall(safe.x, safe.z);
       this.placementValid = true;
+    } else {
+      this.inSnookerD = false;
     }
 
     // If I am the shooter in LAN mode, broadcast authoritative final positions & rules state to opponent!
@@ -2516,6 +2999,10 @@ export class PoolGame {
         rackNumber: this.rackNumber,
         ballInHand: needsBallInHand,
         behindHeadString: outcome.behindHeadString,
+        inSnookerD: this.inSnookerD,
+        snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
+        snookerBreak: this.rules.snookerBreak,
+        snookerTargetPhase: this.rules.snookerTargetPhase,
         consecutiveFouls: [this.rules.consecutiveFouls[0], this.rules.consecutiveFouls[1]],
         pushOutAvailable: this.rules.pushOutAvailable,
         awaitingPushOutDecision: this.rules.awaitingPushOutDecision,
@@ -2723,6 +3210,26 @@ export class PoolGame {
       return;
     }
 
+    // Record Career stats for legal Puzzle pots (Masse / Jump / Bank / Total Pots)
+    if (pottedTargetsThisShot.length > 0) {
+      this.careerStats.totalPottedBalls += pottedTargetsThisShot.length;
+      if (this.lastStrikeMeta) {
+        if (this.lastStrikeMeta.elevationDeg >= 20 && Math.abs(this.lastStrikeMeta.spinX) >= 0.25) {
+          this.careerStats.massePots++;
+        }
+        if (
+          this.lastStrikeMeta.elevationDeg >= 35 &&
+          Math.abs(this.lastStrikeMeta.spinX) < 0.38 &&
+          this.lastStrikeMeta.power >= 0.4
+        ) {
+          this.careerStats.jumpPots++;
+        }
+      }
+      if (pottedTargetsThisShot.some((id) => tel.cushionHitBallIds.has(id))) {
+        this.careerStats.bankPots++;
+      }
+    }
+
     const allTargetsCleared = level.targetIds.every((id) => {
       const b = this.physics.balls[id];
       return !b || b.pocketed;
@@ -2740,6 +3247,9 @@ export class PoolGame {
       this.puzzleResult = 'won';
       this.puzzleStarsEarned = stars;
       savePuzzleResult(level.id, stars, this.puzzleShotsTaken);
+      if (stars === 3) {
+        this.careerStats.runOutCount++;
+      }
       this.phase = 'game-over';
       this.rackWinner = 0;
       this.matchWinner = 0;
@@ -2748,8 +3258,12 @@ export class PoolGame {
       this.scene.triggerArenaReaction('win');
       this.triggerPlayerMood(0, 'win', 4.5);
       this.callbacks.onToast(`🏆 过关成功！获得 ${stars} 星评价！`, 'win');
+      this.checkAndToastAchievements();
       this.emitHud();
       return;
+    }
+    if (pottedTargetsThisShot.length > 0) {
+      this.checkAndToastAchievements();
     }
 
     if (this.puzzleShotsTaken >= level.maxShots) {
@@ -2796,40 +3310,113 @@ export class PoolGame {
     this.emitHud();
   }
 
-  private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
-    this.phase = 'ai-thinking';
-    this.aiPendingDecision = this.ai.chooseShot(
-      this.physics,
-      this.rules,
-      hasBallInHand,
-      behindHeadString
-    );
-    if (this.aiPendingDecision.declarePushOut) {
+  private ensureAIWorker(): Worker | null {
+    if (this.aiWorker) return this.aiWorker;
+    if (typeof Worker === 'undefined') return null;
+    try {
+      const worker = new Worker(new URL('./ai/aiWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<{ requestId: number; decision: AIShotDecision }>) => {
+        const data = e.data;
+        if (!data || data.requestId !== this.aiRequestId) return;
+        if (this.phase !== 'ai-thinking' || this.inMenu || this.isReplaying) return;
+        this.applyAIDecision(data.decision);
+      };
+      worker.onerror = () => {
+        // Gracefully fall back to main thread if worker ever fails in a restricted WebView
+        try {
+          worker.terminate();
+        } catch {}
+        this.aiWorker = null;
+      };
+      this.aiWorker = worker;
+      return worker;
+    } catch {
+      return null;
+    }
+  }
+
+  private applyAIDecision(decision: AIShotDecision): void {
+    this.aiPendingDecision = decision;
+    if (decision.declarePushOut) {
       this.rules.declarePushOut();
       this.callbacks.onToast('🤖 AI 声明了 Push Out 推杆！', 'info');
     }
-    if (this.aiPendingDecision.placeCue) {
-      this.physics.placeCueBall(
-        this.aiPendingDecision.placeCue.x,
-        this.aiPendingDecision.placeCue.z
-      );
+    if (decision.placeCue) {
+      this.physics.placeCueBall(decision.placeCue.x, decision.placeCue.z);
     }
     this.aiStage = 'wait';
-    this.aiTimer = 0.45;
+    this.aiTimer = Math.max(0.08, this.aiTimer);
     this.aiStartAngle = this.scene.aimAngle;
-    this.aiTargetAngle = Math.atan2(this.aiPendingDecision.dirZ, this.aiPendingDecision.dirX);
-    this.spinX = this.aiPendingDecision.spinX;
-    this.spinY = this.aiPendingDecision.spinY;
+    this.aiTargetAngle = Math.atan2(decision.dirZ, decision.dirX);
+    this.spinX = decision.spinX;
+    this.spinY = decision.spinY;
     if (this.needsCallPocket()) {
-      this.calledPocket = this.aiPendingDecision.targetPocket ?? 1;
+      this.calledPocket = decision.targetPocket ?? 1;
     } else {
       this.calledPocket = null;
     }
     this.emitHud();
   }
 
+  private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
+    this.phase = 'ai-thinking';
+    this.aiPendingDecision = null;
+    this.aiStage = 'thinking';
+    this.aiTimer = 0.42;
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
+    const reqId = ++this.aiRequestId;
+
+    const worker = this.ensureAIWorker();
+    if (worker) {
+      worker.postMessage({
+        requestId: reqId,
+        difficulty: this.ai.difficulty,
+        hasBallInHand,
+        behindHeadString,
+        balls: this.physics.balls.map((b) => ({
+          id: b.id,
+          group: b.group,
+          x: b.x,
+          y: b.y,
+          z: b.z,
+          pocketed: b.pocketed,
+          pocketing: b.pocketing,
+          pocketIndex: b.pocketIndex,
+        })),
+        rulesState: {
+          mode: this.rules.mode,
+          ruleVariant: this.rules.ruleVariant,
+          currentPlayer: this.rules.currentPlayer,
+          playerGroups: [this.rules.playerGroups[0], this.rules.playerGroups[1]],
+          isBreakShot: this.rules.isBreakShot,
+          pushOutAvailable: this.rules.pushOutAvailable,
+          pushOutActive: this.rules.pushOutActive,
+          snookerTargetPhase: this.rules.snookerTargetPhase,
+          snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
+          snookerBreak: this.rules.snookerBreak,
+        },
+      });
+      this.emitHud();
+      return;
+    }
+
+    // Fallback when Worker is unavailable: defer via micro-timeout so the current frame renders smoothly first
+    window.setTimeout(() => {
+      if (reqId !== this.aiRequestId || this.phase !== 'ai-thinking' || this.inMenu || this.isReplaying) return;
+      const decision = this.ai.chooseShot(this.physics, this.rules, hasBallInHand, behindHeadString);
+      this.applyAIDecision(decision);
+    }, 16);
+    this.emitHud();
+  }
+
   private updateAI(dt: number): void {
-    if (this.phase !== 'ai-thinking' || !this.aiPendingDecision) return;
+    if (this.phase !== 'ai-thinking') return;
+    if (this.aiStage === 'thinking' || !this.aiPendingDecision) {
+      // Count down minimum natural pause while background Web Worker computes smoothly at 60fps!
+      this.aiTimer = Math.max(0, this.aiTimer - dt);
+      return;
+    }
 
     this.aiTimer -= dt;
     if (this.aiStage === 'wait') {
@@ -2963,7 +3550,7 @@ export class PoolGame {
         this.replayTime,
         this.physics.balls
       );
-      if (this.replaySample.showCue && this.scene.cameraMode !== 'freeroam') {
+      if (this.replaySample.activeShot) {
         this.scene.aimAngle = this.replaySample.cueAimAngle;
       }
       this.callbacks.onReplayTick?.(
@@ -3025,7 +3612,14 @@ export class PoolGame {
       }
     }
 
-    this.scene.syncBalls(this.physics.balls, dt);
+    // During Replay, freeze under-table ball transits & conveyors immediately when paused/finished,
+    // and match replaySpeed smoothly during slow-motion playback!
+    const ballSyncDt = this.isReplaying
+      ? this.replayPaused || this.replayFinished
+        ? 0
+        : dt * this.replaySpeed
+      : dt;
+    this.scene.syncBalls(this.physics.balls, ballSyncDt);
     this.updatePlayerSmileyAvatars();
 
     const replayCueActive = Boolean(this.isReplaying && this.replaySample?.showCue);
@@ -3038,7 +3632,7 @@ export class PoolGame {
         (!this.isReplaying &&
           (this.phase === 'aiming' ||
             this.phase === 'remote-turn' ||
-            (this.phase === 'ai-thinking' && this.aiStage !== 'wait'))));
+            (this.phase === 'ai-thinking' && this.aiStage !== 'thinking' && this.aiStage !== 'wait'))));
     const showAim =
       !this.inMenu &&
       !this.isReplaying &&
@@ -3071,6 +3665,7 @@ export class PoolGame {
       isIllegalTarget: isIllegal,
       ballInHand: !this.inMenu && !this.isReplaying && this.phase === 'ball-in-hand',
       behindHeadString: this.behindHeadString,
+      inSnookerD: this.inSnookerD,
       placementValid: this.placementValid,
       ballsMoving: !this.inMenu && ((this.isReplaying && !replayCueActive) || this.phase === 'shooting'),
       slowMoFocus: this.inMenu || this.isReplaying ? null : this.slowMoFocus,
@@ -3083,6 +3678,7 @@ export class PoolGame {
           : this.isReplaying
             ? null
             : this.calledPocket,
+      replayBottomClearance: this.isReplaying && !this.replayBarCollapsed,
     });
 
     this.scene.render();
@@ -3301,6 +3897,10 @@ export class PoolGame {
       this.resetCameraView();
     } else if (e.code === 'KeyL') {
       this.togglePowerLock();
+    } else if (e.code === 'KeyV' && !this.isReplaying && this.isHumanTurn() && this.phase === 'aiming') {
+      this.toggleCueLock();
+    } else if (e.code === 'KeyX' && !this.isReplaying && this.isHumanTurn() && this.phase === 'aiming') {
+      this.applyChalk();
     } else if (e.code === 'KeyQ' && this.scene.cameraMode !== 'freeroam' && this.isHumanTurn() && this.phase === 'aiming') {
       this.setElevation(this.elevationDeg - 5);
     } else if (e.code === 'KeyE' && this.scene.cameraMode !== 'freeroam' && this.isHumanTurn() && this.phase === 'aiming') {
@@ -3421,6 +4021,11 @@ export class PoolGame {
       aimGuideMode: this.aimGuideMode,
       feltTheme: this.feltTheme,
       cueSkin: this.cueSkin,
+      arenaTheme: this.arenaTheme,
+      graphicsQuality: this.graphicsQuality,
+      careerStats: { ...this.careerStats, unlockedAchievements: [...this.careerStats.unlockedAchievements] },
+      unlockedAchievementCount: this.careerStats.unlockedAchievements.length,
+      totalAchievementCount: ACHIEVEMENTS.length,
       avatarEmoji: this.avatarEmoji,
       avatarHalo: this.avatarHalo,
       matchFormat: this.matchFormat,
@@ -3454,14 +4059,28 @@ export class PoolGame {
       replayShots: this.replayTimeline?.shots ?? [],
       savedReplayCount: loadReplayHistory().length,
       muted: this.sound.muted,
+      bgmTrack: this.sound.bgm.track,
+      bgmVolume: this.sound.bgm.volume,
       spinX: this.spinX,
       spinY: this.spinY,
       elevationDeg: this.elevationDeg,
       power: this.power,
       lastShotPower: this.lastShotPower,
       powerLockMode: this.powerLockMode,
+      cueLocked: this.cueLocked,
       placementValid: this.placementValid,
       behindHeadString: this.behindHeadString,
+      inSnookerD: this.inSnookerD,
+      snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
+      snookerBreak: this.rules.snookerBreak,
+      snookerTargetPhase: this.rules.snookerTargetPhase,
+      snookerRedsRemaining: this.rules.getSnookerRedsRemaining(balls),
+      snookerRemainingPoints: this.rules.getSnookerRemainingPoints(balls),
+      snookerTargetLabel: this.rules.getSnookerTargetLabel(balls),
+      snookerColorsAlive: SNOOKER.COLOR_IDS.filter((id) => {
+        const b = balls[id];
+        return Boolean(b && !b.pocketed && !b.pocketing);
+      }),
       slowMoLabel: this.slowMoLabel,
       winner: this.rules.mode === 'puzzle' ? (this.puzzleResult === 'won' ? 0 : null) : this.rules.winner,
       winReason: this.winReason,
@@ -3506,24 +4125,41 @@ export class PoolGame {
           : `轮到 ${snap.playerNames[snap.currentPlayer]}`;
 
     const modeText =
-      snap.mode === 'lan'
-        ? 'PRO BILLIARDS · LAN MATCH'
-        : snap.mode === 'pvp'
-          ? 'PRO BILLIARDS · 2P MATCH'
-          : snap.mode === 'practice'
-            ? 'PRO BILLIARDS · PRACTICE'
-            : 'PRO BILLIARDS · 8-BALL';
+      snap.ruleVariant === 'snooker'
+        ? 'PRO BILLIARDS · WORLD SNOOKER'
+        : snap.mode === 'lan'
+          ? 'PRO BILLIARDS · LAN MATCH'
+          : snap.mode === 'pvp'
+            ? 'PRO BILLIARDS · 2P MATCH'
+            : snap.mode === 'practice'
+              ? 'PRO BILLIARDS · PRACTICE'
+              : snap.ruleVariant === '9ball'
+                ? 'PRO BILLIARDS · 9-BALL'
+                : 'PRO BILLIARDS · 8-BALL';
 
     const practiceRem =
-      snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
+      snap.ruleVariant === 'snooker'
+        ? snap.snookerScores[0]
+        : snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
 
     this.scene.updateArenaScoreboard({
       p0Name: snap.playerNames[0],
       p1Name: snap.playerNames[1],
-      p0GroupLabel: fmtGroup(snap.playerGroups[0]),
-      p1GroupLabel: fmtGroup(snap.playerGroups[1]),
-      p0Remaining: snap.mode === 'practice' ? practiceRem : remFor(snap.playerGroups[0]),
-      p1Remaining: remFor(snap.playerGroups[1]),
+      p0GroupLabel:
+        snap.ruleVariant === 'snooker'
+          ? `得分 ${snap.snookerScores[0]}`
+          : fmtGroup(snap.playerGroups[0]),
+      p1GroupLabel:
+        snap.ruleVariant === 'snooker'
+          ? `得分 ${snap.snookerScores[1]}`
+          : fmtGroup(snap.playerGroups[1]),
+      p0Remaining:
+        snap.ruleVariant === 'snooker'
+          ? snap.snookerScores[0]
+          : snap.mode === 'practice'
+            ? practiceRem
+            : remFor(snap.playerGroups[0]),
+      p1Remaining: snap.ruleVariant === 'snooker' ? snap.snookerScores[1] : remFor(snap.playerGroups[1]),
       statusText,
       modeText,
       activePlayer: snap.currentPlayer,

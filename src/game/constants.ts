@@ -48,10 +48,10 @@ export const PHYSICS = {
   SUBSTEPS: 8,
 } as const;
 
-export type BallGroup = 'solid' | 'stripe' | 'eight' | 'cue';
+export type BallGroup = 'solid' | 'stripe' | 'eight' | 'cue' | 'snooker-red' | 'snooker-color';
 
 export interface BallSpec {
-  id: number; // 0 = cue, 1-7 = solids, 8 = eight, 9-15 = stripes
+  id: number; // 0 = cue, 1-7 = solids, 8 = eight, 9-15 = stripes, 16-21 = snooker colors
   group: BallGroup;
   color: string;
   label: string;
@@ -74,7 +74,76 @@ export const BALL_SPECS: BallSpec[] = [
   { id: 13, group: 'stripe', color: '#ea5c1f', label: '13' },
   { id: 14, group: 'stripe', color: '#136b3b', label: '14' },
   { id: 15, group: 'stripe', color: '#7a1c24', label: '15' },
+  { id: 16, group: 'snooker-color', color: '#eab308', label: '黄' },
+  { id: 17, group: 'snooker-color', color: '#15803d', label: '绿' },
+  { id: 18, group: 'snooker-color', color: '#7c3a1d', label: '棕' },
+  { id: 19, group: 'snooker-color', color: '#1d4ed8', label: '蓝' },
+  { id: 20, group: 'snooker-color', color: '#ec4899', label: '粉' },
+  { id: 21, group: 'snooker-color', color: '#141518', label: '黑' },
 ];
+
+export const SNOOKER = {
+  BAULK_X: -0.749,
+  D_RADIUS: 0.208,
+  YELLOW_SPOT: { x: -0.749, z: 0.208 },
+  GREEN_SPOT: { x: -0.749, z: -0.208 },
+  BROWN_SPOT: { x: -0.749, z: 0 },
+  BLUE_SPOT: { x: 0, z: 0 },
+  PINK_SPOT: { x: 0.635, z: 0 },
+  BLACK_SPOT: { x: 1.036, z: 0 },
+  RED_IDS: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as readonly number[],
+  COLOR_IDS: [16, 17, 18, 19, 20, 21] as readonly number[],
+  TOTAL_BALLS: 22,
+} as const;
+
+export interface SnookerBallInfo {
+  id: number;
+  points: number;
+  name: string;
+  shortName: string;
+  color: string;
+  isRed: boolean;
+  isColor: boolean;
+}
+
+export const SNOOKER_BALLS: SnookerBallInfo[] = [
+  { id: 0, points: 0, name: '母球', shortName: '白', color: '#f7f4ec', isRed: false, isColor: false },
+  ...Array.from({ length: 15 }, (_, i) => ({
+    id: i + 1,
+    points: 1,
+    name: '红球',
+    shortName: '红',
+    color: '#c41e24',
+    isRed: true,
+    isColor: false,
+  })),
+  { id: 16, points: 2, name: '黄球', shortName: '黄', color: '#eab308', isRed: false, isColor: true },
+  { id: 17, points: 3, name: '绿球', shortName: '绿', color: '#15803d', isRed: false, isColor: true },
+  { id: 18, points: 4, name: '棕球', shortName: '棕', color: '#7c3a1d', isRed: false, isColor: true },
+  { id: 19, points: 5, name: '蓝球', shortName: '蓝', color: '#1d4ed8', isRed: false, isColor: true },
+  { id: 20, points: 6, name: '粉球', shortName: '粉', color: '#ec4899', isRed: false, isColor: true },
+  { id: 21, points: 7, name: '黑球', shortName: '黑', color: '#141518', isRed: false, isColor: true },
+];
+
+export function getSnookerBallValue(id: number): number {
+  return SNOOKER_BALLS[id]?.points ?? 0;
+}
+
+export function getSnookerBallName(id: number): string {
+  return SNOOKER_BALLS[id]?.name ?? `${id}号球`;
+}
+
+export function getSnookerColorSpot(id: number): { x: number; z: number } | null {
+  switch (id) {
+    case 16: return SNOOKER.YELLOW_SPOT;
+    case 17: return SNOOKER.GREEN_SPOT;
+    case 18: return SNOOKER.BROWN_SPOT;
+    case 19: return SNOOKER.BLUE_SPOT;
+    case 20: return SNOOKER.PINK_SPOT;
+    case 21: return SNOOKER.BLACK_SPOT;
+    default: return null;
+  }
+}
 
 export type FeltTheme = 'tournament-blue' | 'classic-emerald' | 'royal-burgundy';
 export type CueSkin = 'classic-maple' | 'carbon-pro' | 'royal-master' | 'obsidian-violet';
@@ -176,7 +245,7 @@ export type AvatarMood = 'base' | 'charge' | 'happy' | 'shock' | 'win';
 export type AvatarHaloColor = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
 export type MatchFormat = 1 | 3 | 5;
 export type CallPocketMode = 'off' | 'eight-only' | 'all';
-export type RuleVariant = '8ball' | '9ball';
+export type RuleVariant = '8ball' | '9ball' | 'snooker';
 
 export const POCKET_NAMES: string[] = [
   '左上角袋',
@@ -202,4 +271,89 @@ export const AVATAR_HALOS: Record<AvatarHaloColor, { hex: string; name: string }
   cyan: { hex: '#38bdf8', name: '赛博青' },
   violet: { hex: '#c084fc', name: '霓虹紫' },
   crimson: { hex: '#f87171', name: '烈焰红' },
+};
+
+export type ArenaTheme = 'tournament' | 'cyber-neon' | 'vintage-lodge';
+export type GraphicsQuality = 'ultra' | 'balanced' | 'saver';
+
+export const ARENA_THEMES: Record<
+  ArenaTheme,
+  {
+    name: string;
+    subtitle: string;
+    bgHex: string;
+    fogHex: string;
+    fogNear: number;
+    fogFar: number;
+    ambientHex: string;
+    ambientIntensity: number;
+    spotHex: string;
+    spotIntensity: number;
+    trimHex: string;
+    accentHex: string;
+    floorHex: string;
+    wallHex: string;
+    lampGlowHex: string;
+  }
+> = {
+  tournament: {
+    name: '冠军赛事馆',
+    subtitle: '世界锦标赛标准暗调灯光',
+    bgHex: '#060a13',
+    fogHex: '#060a13',
+    fogNear: 7.5,
+    fogFar: 22,
+    ambientHex: '#dbeafe',
+    ambientIntensity: 0.72,
+    spotHex: '#fff9ed',
+    spotIntensity: 5.0,
+    trimHex: '#38bdf8',
+    accentHex: '#0ea5e9',
+    floorHex: '#0c1322',
+    wallHex: '#0d1626',
+    lampGlowHex: '#fef3c7',
+  },
+  'cyber-neon': {
+    name: '赛博霓虹球馆',
+    subtitle: '霓虹紫青流光与未来电子氛围',
+    bgHex: '#090418',
+    fogHex: '#0c0520',
+    fogNear: 6.8,
+    fogFar: 20,
+    ambientHex: '#e0e7ff',
+    ambientIntensity: 0.78,
+    spotHex: '#e0f2fe',
+    spotIntensity: 5.2,
+    trimHex: '#e879f9',
+    accentHex: '#22d3ee',
+    floorHex: '#100826',
+    wallHex: '#150b30',
+    lampGlowHex: '#67e8f9',
+  },
+  'vintage-lodge': {
+    name: '复古木屋俱乐部',
+    subtitle: '胡桃木暖灯与私享绅士俱乐部',
+    bgHex: '#160d07',
+    fogHex: '#1a1009',
+    fogNear: 7.0,
+    fogFar: 21,
+    ambientHex: '#fde68a',
+    ambientIntensity: 0.82,
+    spotHex: '#ffedd5',
+    spotIntensity: 5.3,
+    trimHex: '#f59e0b',
+    accentHex: '#d97706',
+    floorHex: '#24140b',
+    wallHex: '#2b180e',
+    lampGlowHex: '#fcd34d',
+  },
+};
+
+export const GRAPHICS_QUALITIES: Record<
+  GraphicsQuality,
+  { name: string; desc: string; maxDpr: number; shadows: boolean }
+> = {
+  ultra: { name: '极致', desc: '满分辨率 + 动态软阴影', maxDpr: 2.0, shadows: true },
+  balanced: { name: '均衡', desc: '1.5× 清晰度 + 稳 60 帧', maxDpr: 1.5, shadows: true },
+  saver: { name: '省电', desc: '1.0× 极速渲染（老机型推荐）', maxDpr: 1.0, shadows: false },
 };

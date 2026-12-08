@@ -1,27 +1,40 @@
-import { BALL_SPECS, CallPocketMode, POCKET_NAMES, RuleVariant } from '../constants';
+import {
+  BALL_SPECS,
+  CallPocketMode,
+  getSnookerBallName,
+  getSnookerBallValue,
+  POCKET_NAMES,
+  RuleVariant,
+  SNOOKER,
+} from '../constants';
 import { BallState, ShotTelemetry } from '../physics/BilliardsPhysics';
 
 export type GameMode = 'ai' | 'pvp' | 'practice' | 'lan' | 'puzzle';
 export type PlayerGroup = 'solid' | 'stripe' | null;
-export type AIDifficulty = 'easy' | 'normal' | 'pro';
+export type AIDifficulty = 'easy' | 'normal' | 'pro' | 'grandmaster';
+export type SnookerTargetPhase = 'red' | 'color' | 'colors-order' | 'respotted-black';
 
 export interface ShotOutcome {
   foul: boolean;
   foulReason: string | null;
   ballInHand: boolean;
   behindHeadString: boolean;
+  /** Snooker: ball-in-hand restricted strictly inside the baulk D-zone semicircle */
+  inSnookerD?: boolean;
   continueTurn: boolean;
   groupAssigned: PlayerGroup;
   winner: number | null; // 0 or 1
   winReason: string | null;
   message: string;
   pottedOwnCount: number;
-  /** Balls that must be respotted onto the foot spot (e.g. illegally pocketed 9-ball) */
+  /** Balls that must be respotted (e.g. 9-ball or Snooker color balls 16..21) */
   respotBallIds?: number[];
   /** Nine-Ball: incoming player may declare a Push Out right after a legal break */
   offerPushOut?: boolean;
   /** Nine-Ball: after a legal Push Out, opponent decides whether to shoot or pass back */
   awaitPushOutDecision?: boolean;
+  /** Snooker: points awarded to shooter or opponent on this shot */
+  snookerPointsAwarded?: number;
 }
 
 export class EightBallRules {
@@ -39,6 +52,11 @@ export class EightBallRules {
   public pushOutShooter = 0;
   public turnCount = 1;
   public customNames: [string | null, string | null] = [null, null];
+
+  // Snooker (v1.6.0) state
+  public snookerScores: [number, number] = [0, 0];
+  public snookerBreak = 0;
+  public snookerTargetPhase: SnookerTargetPhase = 'red';
 
   public reset(
     mode: GameMode,
@@ -59,6 +77,48 @@ export class EightBallRules {
     this.pushOutShooter = 0;
     this.turnCount = 1;
     this.customNames = names ? [names[0], names[1]] : [null, null];
+    this.snookerScores = [0, 0];
+    this.snookerBreak = 0;
+    this.snookerTargetPhase = 'red';
+  }
+
+  public getSnookerRedsRemaining(balls: BallState[]): number {
+    let count = 0;
+    for (const id of SNOOKER.RED_IDS) {
+      const b = balls[id];
+      if (b && !b.pocketed && !b.pocketing) count++;
+    }
+    return count;
+  }
+
+  public getSnookerLowestColorId(balls: BallState[]): number | null {
+    for (const id of SNOOKER.COLOR_IDS) {
+      const b = balls[id];
+      if (b && !b.pocketed && !b.pocketing) return id;
+    }
+    return null;
+  }
+
+  public getSnookerRemainingPoints(balls: BallState[]): number {
+    if (this.snookerTargetPhase === 'respotted-black') return 7;
+    const reds = this.getSnookerRedsRemaining(balls);
+    let pts = reds * 8;
+    if (this.snookerTargetPhase === 'color') pts += 7;
+    for (const id of SNOOKER.COLOR_IDS) {
+      const b = balls[id];
+      if (b && !b.pocketed && !b.pocketing) {
+        pts += getSnookerBallValue(id);
+      }
+    }
+    return pts;
+  }
+
+  public getSnookerTargetLabel(balls: BallState[]): string {
+    if (this.snookerTargetPhase === 'respotted-black') return '争黑球 (7分)';
+    if (this.snookerTargetPhase === 'red') return `红球 (1分 · 剩${this.getSnookerRedsRemaining(balls)}颗)`;
+    if (this.snookerTargetPhase === 'color') return '任选彩球 (2-7分)';
+    const low = this.getSnookerLowestColorId(balls);
+    return low !== null ? `${getSnookerBallName(low)} (${getSnookerBallValue(low)}分)` : '清台';
   }
 
   public getLowestBallId(balls: BallState[]): number | null {
@@ -100,6 +160,10 @@ export class EightBallRules {
   }
 
   public isPlayerOnEightBall(playerIndex: number, balls: BallState[]): boolean {
+    if (this.ruleVariant === 'snooker') {
+      return this.snookerTargetPhase === 'respotted-black' ||
+        (this.snookerTargetPhase === 'colors-order' && this.getSnookerLowestColorId(balls) === 21);
+    }
     if (this.ruleVariant === '9ball') {
       return this.getLowestBallId(balls) === 9;
     }
@@ -109,6 +173,32 @@ export class EightBallRules {
   }
 
   public getLegalTargetBallIds(playerIndex: number, balls: BallState[]): number[] {
+    if (this.ruleVariant === 'snooker') {
+      if (this.mode === 'practice') {
+        return balls.filter((b) => b.id !== 0 && !b.pocketed && !b.pocketing).map((b) => b.id);
+      }
+      if (this.snookerTargetPhase === 'red') {
+        const reds = SNOOKER.RED_IDS.filter((id) => {
+          const b = balls[id];
+          return Boolean(b && !b.pocketed && !b.pocketing);
+        });
+        if (reds.length > 0) return reds;
+        const low = this.getSnookerLowestColorId(balls);
+        return low !== null ? [low] : [];
+      }
+      if (this.snookerTargetPhase === 'color') {
+        return SNOOKER.COLOR_IDS.filter((id) => {
+          const b = balls[id];
+          return Boolean(b && !b.pocketed && !b.pocketing);
+        });
+      }
+      if (this.snookerTargetPhase === 'respotted-black') {
+        return balls[21] && !balls[21].pocketed ? [21] : [];
+      }
+      // colors-order: lowest remaining color 16..21
+      const low = this.getSnookerLowestColorId(balls);
+      return low !== null ? [low] : [];
+    }
     if (this.ruleVariant === '9ball') {
       if (this.mode === 'practice' || this.pushOutActive) {
         return balls
@@ -147,6 +237,9 @@ export class EightBallRules {
     calledPocket: number | null = null,
     lowestBallBeforeShot: number | null = null
   ): ShotOutcome {
+    if (this.ruleVariant === 'snooker') {
+      return this.evaluateSnookerShot(telemetry, balls);
+    }
     if (this.ruleVariant === '9ball') {
       return this.evaluateNineBallShot(
         telemetry,
@@ -842,6 +935,408 @@ export class EightBallRules {
       message: missedCalledPocket
         ? `未打入指定袋口，轮到 ${this.getPlayerName(opp)}（先碰 ${nextLow ?? 9} 号）`
         : `轮到 ${this.getPlayerName(opp)}（先碰 ${nextLow ?? 9} 号球）`,
+      pottedOwnCount: 0,
+    };
+  }
+
+  /**
+   * Authentic WPBSA Championship 15-Red Snooker Rules Engine:
+   * - Red (1pt) -> Color (Yellow 2, Green 3, Brown 4, Blue 5, Pink 6, Black 7) alternation
+   * - Respotted colors while reds remain (and on the color shot right after the last red)
+   * - Ascending colors clearance (2 -> 3 -> 4 -> 5 -> 6 -> 7) once reds are cleared
+   * - Foul penalties (4..7 pts to opponent), cue-in-D on scratch, re-spotted black tiebreaker
+   */
+  private evaluateSnookerShot(telemetry: ShotTelemetry, balls: BallState[]): ShotOutcome {
+    const p = this.currentPlayer;
+    const opp = 1 - p;
+    const potted = telemetry.pocketedBallIds;
+    const cueScratched = potted.includes(0);
+    const pottedReds = potted.filter((id) => id >= 1 && id <= 15);
+    const pottedColors = potted.filter((id) => id >= 16 && id <= 21);
+    const firstId = telemetry.firstContactBallId;
+
+    this.isBreakShot = false;
+
+    // Practice mode: free scoring + automatic color respotting while reds remain
+    if (this.mode === 'practice') {
+      const redsLeft = this.getSnookerRedsRemaining(balls);
+      const respotIds = redsLeft > 0 ? [...pottedColors] : [];
+      const pts =
+        pottedReds.length +
+        pottedColors.reduce((sum, id) => sum + getSnookerBallValue(id), 0);
+      if (!cueScratched && pts > 0) {
+        this.snookerScores[0] += pts;
+        this.snookerBreak += pts;
+        this.streaks[0] += pottedReds.length + pottedColors.length;
+      } else {
+        this.snookerBreak = 0;
+        this.streaks[0] = 0;
+      }
+      const allCleared = redsLeft === 0 && this.getSnookerLowestColorId(balls) === null;
+      return {
+        foul: cueScratched,
+        foulReason: cueScratched ? '母球落袋，已在 D 区重置' : null,
+        ballInHand: cueScratched,
+        behindHeadString: false,
+        inSnookerD: cueScratched,
+        continueTurn: true,
+        groupAssigned: null,
+        winner: allCleared ? 0 : null,
+        winReason: allCleared ? `斯诺克特训清台！总分 ${this.snookerScores[0]} 分` : null,
+        respotBallIds: respotIds,
+        snookerPointsAwarded: pts,
+        message: cueScratched
+          ? '母球洗袋，请在 D 区重新摆球'
+          : pts > 0
+            ? `斯诺克特训 +${pts} 分（单杆 ${this.snookerBreak} 分）`
+            : '自由练习 · 继续击球',
+        pottedOwnCount: cueScratched ? 0 : pottedReds.length + pottedColors.length,
+      };
+    }
+
+    const redsLeftAfter = this.getSnookerRedsRemaining(balls);
+    const phaseBefore = this.snookerTargetPhase;
+    // Determine exact ball-on before the shot
+    let expectedColorId: number | null = null;
+    if (phaseBefore === 'colors-order') {
+      // Find lowest color that was on table BEFORE this shot (could have just been pocketed!)
+      for (const id of SNOOKER.COLOR_IDS) {
+        const b = balls[id];
+        if ((b && !b.pocketed && !b.pocketing) || pottedColors.includes(id)) {
+          expectedColorId = id;
+          break;
+        }
+      }
+    } else if (phaseBefore === 'respotted-black') {
+      expectedColorId = 21;
+    }
+
+    // Check foul conditions
+    let foulReason: string | null = null;
+    let nominatedColorId: number | null = null;
+
+    if (phaseBefore === 'red') {
+      if (cueScratched) foulReason = '母球洗袋';
+      else if (firstId === null) foulReason = '未击中任何红球（空杆）';
+      else if (firstId >= 16) foulReason = `误先击中${getSnookerBallName(firstId)}（本杆目标为红球）`;
+      else if (pottedColors.length > 0) foulReason = `打红球时误将${getSnookerBallName(pottedColors[0])}打入袋中`;
+    } else if (phaseBefore === 'color') {
+      if (cueScratched) foulReason = '母球洗袋';
+      else if (firstId === null) foulReason = '未击中任何彩球（空杆）';
+      else if (firstId >= 1 && firstId <= 15) foulReason = '本杆应击打彩球，却先碰到了红球';
+      else {
+        nominatedColorId = firstId;
+        if (pottedReds.length > 0) {
+          foulReason = '打彩球时误将红球打入袋中';
+        } else if (pottedColors.some((cid) => cid !== nominatedColorId)) {
+          const wrong = pottedColors.find((cid) => cid !== nominatedColorId)!;
+          foulReason = `误进了非目标彩球（${getSnookerBallName(wrong)}）`;
+        }
+      }
+    } else {
+      // colors-order OR respotted-black
+      const reqId = expectedColorId ?? 21;
+      if (cueScratched) foulReason = '母球洗袋';
+      else if (firstId === null) foulReason = `未击中${getSnookerBallName(reqId)}（空杆）`;
+      else if (firstId !== reqId) {
+        foulReason = `未先击中${getSnookerBallName(reqId)}（误先碰了${getSnookerBallName(firstId)}）`;
+      } else if (pottedReds.length > 0 || pottedColors.some((cid) => cid !== reqId)) {
+        const wrong = pottedColors.find((cid) => cid !== reqId) ?? pottedReds[0];
+        foulReason = `误进了${getSnookerBallName(wrong)}（本杆目标为${getSnookerBallName(reqId)}）`;
+      }
+    }
+
+    // Handle Foul (4–7 penalty points to opponent, respot any pocketed colors, turn passes!)
+    if (foulReason) {
+      let penalty = 4;
+      if (expectedColorId !== null) {
+        penalty = Math.max(penalty, getSnookerBallValue(expectedColorId));
+      }
+      if (firstId !== null) {
+        penalty = Math.max(penalty, getSnookerBallValue(firstId));
+      }
+      for (const pid of pottedColors) {
+        penalty = Math.max(penalty, getSnookerBallValue(pid));
+      }
+
+      this.snookerScores[opp] += penalty;
+      this.snookerBreak = 0;
+      this.streaks[p] = 0;
+
+      // In re-spotted black tiebreaker, any foul immediately decides the frame!
+      if (phaseBefore === 'respotted-black') {
+        this.winner = opp;
+        const winReason = `${this.getPlayerName(p)} 争黑球犯规（${foulReason}），${this.getPlayerName(opp)} 获罚 ${penalty} 分并以 ${this.snookerScores[opp]}:${this.snookerScores[p]} 绝杀获胜！`;
+        return {
+          foul: true,
+          foulReason,
+          ballInHand: false,
+          behindHeadString: false,
+          inSnookerD: false,
+          continueTurn: false,
+          groupAssigned: null,
+          winner: opp,
+          winReason,
+          respotBallIds: [...pottedColors],
+          snookerPointsAwarded: penalty,
+          message: `🏆 争黑球犯规！${this.getPlayerName(opp)} 夺得本局！`,
+          pottedOwnCount: 0,
+        };
+      }
+
+      // If final black alone was on table (only 21 left) and fouled, frame ends immediately unless tied (WPBSA rule)
+      if (phaseBefore === 'colors-order' && expectedColorId === 21) {
+        if (this.snookerScores[0] !== this.snookerScores[1]) {
+          const w = this.snookerScores[0] > this.snookerScores[1] ? 0 : 1;
+          this.winner = w;
+          const winReason = `黑球阶段犯规（${foulReason}，罚 ${penalty} 分），最终比分 ${this.snookerScores[0]} : ${this.snookerScores[1]}，${this.getPlayerName(w)} 获胜！`;
+          return {
+            foul: true,
+            foulReason,
+            ballInHand: false,
+            behindHeadString: false,
+            inSnookerD: false,
+            continueTurn: false,
+            groupAssigned: null,
+            winner: w,
+            winReason,
+            respotBallIds: [],
+            snookerPointsAwarded: penalty,
+            message: `🏆 ${this.getPlayerName(w)} 以 ${this.snookerScores[w]}:${this.snookerScores[1 - w]} 获胜！`,
+            pottedOwnCount: 0,
+          };
+        } else {
+          // Tied after black foul -> Re-spotted Black!
+          this.snookerTargetPhase = 'respotted-black';
+          this.currentPlayer = opp;
+          this.turnCount++;
+          return {
+            foul: true,
+            foulReason,
+            ballInHand: true,
+            behindHeadString: false,
+            inSnookerD: true,
+            continueTurn: false,
+            groupAssigned: null,
+            winner: null,
+            winReason: null,
+            respotBallIds: [21],
+            snookerPointsAwarded: penalty,
+            message: `⚡ 比分战平 ${this.snookerScores[0]}:${this.snookerScores[1]}！进入「争黑球」加赛，${this.getPlayerName(opp)} D 区开球！`,
+            pottedOwnCount: 0,
+          };
+        }
+      }
+
+      // Standard foul: all pocketed colors respot; reds stay down! Next shooter is on Red if reds remain else Colors-order.
+      this.snookerTargetPhase = redsLeftAfter > 0 ? 'red' : 'colors-order';
+      this.currentPlayer = opp;
+      this.turnCount++;
+      const nextTarget = this.getSnookerTargetLabel(balls);
+      return {
+        foul: true,
+        foulReason,
+        ballInHand: cueScratched,
+        behindHeadString: false,
+        inSnookerD: cueScratched,
+        continueTurn: false,
+        groupAssigned: null,
+        winner: null,
+        winReason: null,
+        respotBallIds: [...pottedColors],
+        snookerPointsAwarded: penalty,
+        message: `犯规：${foulReason}！${this.getPlayerName(opp)} 获罚 +${penalty} 分${cueScratched ? '（D 区自由球）' : ''} · 目标：${nextTarget}`,
+        pottedOwnCount: 0,
+      };
+    }
+
+    // ==================== LEGAL SNOOKER SHOT ====================
+    if (phaseBefore === 'red') {
+      if (pottedReds.length > 0) {
+        const pts = pottedReds.length;
+        this.snookerScores[p] += pts;
+        this.snookerBreak += pts;
+        this.streaks[p] += pottedReds.length;
+        this.snookerTargetPhase = 'color';
+        return {
+          foul: false,
+          foulReason: null,
+          ballInHand: false,
+          behindHeadString: false,
+          inSnookerD: false,
+          continueTurn: true,
+          groupAssigned: null,
+          winner: null,
+          winReason: null,
+          snookerPointsAwarded: pts,
+          message: `🔴 红球入袋 +${pts} 分（单杆 ${this.snookerBreak} 分）· 请击打任意彩球！`,
+          pottedOwnCount: pottedReds.length,
+        };
+      }
+      // Legal safety on Red, no pot -> switch turn
+      this.snookerBreak = 0;
+      this.streaks[p] = 0;
+      this.currentPlayer = opp;
+      this.turnCount++;
+      return {
+        foul: false,
+        foulReason: null,
+        ballInHand: false,
+        behindHeadString: false,
+        inSnookerD: false,
+        continueTurn: false,
+        groupAssigned: null,
+        winner: null,
+        winReason: null,
+        message: `安全球交换球权 · 轮到 ${this.getPlayerName(opp)}（目标：红球）`,
+        pottedOwnCount: 0,
+      };
+    }
+
+    if (phaseBefore === 'color') {
+      if (pottedColors.length > 0 && nominatedColorId !== null) {
+        const pts = getSnookerBallValue(nominatedColorId);
+        this.snookerScores[p] += pts;
+        this.snookerBreak += pts;
+        this.streaks[p] += 1;
+        // Color ALWAYS respots after a free color shot (even after the 15th red!)
+        this.snookerTargetPhase = redsLeftAfter > 0 ? 'red' : 'colors-order';
+        const milestone =
+          this.snookerBreak >= 147
+            ? '👑 满分 147 杆！'
+            : this.snookerBreak >= 100
+              ? `💯 单杆破百 ${this.snookerBreak} 分！`
+              : this.snookerBreak >= 50
+                ? `🔥 单杆 50+ (${this.snookerBreak} 分)！`
+                : `单杆 ${this.snookerBreak} 分`;
+        const nextHint =
+          redsLeftAfter > 0 ? '请继续击打红球' : '红球已清完！请按 黄→绿→棕→蓝→粉→黑 顺序清彩！';
+        return {
+          foul: false,
+          foulReason: null,
+          ballInHand: false,
+          behindHeadString: false,
+          inSnookerD: false,
+          continueTurn: true,
+          groupAssigned: null,
+          winner: null,
+          winReason: null,
+          respotBallIds: [nominatedColorId],
+          snookerPointsAwarded: pts,
+          message: `✨ ${getSnookerBallName(nominatedColorId)}入袋 +${pts} 分（${milestone}）· ${nextHint}`,
+          pottedOwnCount: 1,
+        };
+      }
+      // Missed color -> turn passes; if reds remain, next is Red, else Colors-order!
+      this.snookerBreak = 0;
+      this.streaks[p] = 0;
+      this.snookerTargetPhase = redsLeftAfter > 0 ? 'red' : 'colors-order';
+      this.currentPlayer = opp;
+      this.turnCount++;
+      const nextTarget = this.getSnookerTargetLabel(balls);
+      return {
+        foul: false,
+        foulReason: null,
+        ballInHand: false,
+        behindHeadString: false,
+        inSnookerD: false,
+        continueTurn: false,
+        groupAssigned: null,
+        winner: null,
+        winReason: null,
+        message: `未进彩球，轮到 ${this.getPlayerName(opp)}（目标：${nextTarget}）`,
+        pottedOwnCount: 0,
+      };
+    }
+
+    // phaseBefore === 'colors-order' OR 'respotted-black'
+    const reqId = expectedColorId ?? 21;
+    if (pottedColors.includes(reqId)) {
+      const pts = getSnookerBallValue(reqId);
+      this.snookerScores[p] += pts;
+      this.snookerBreak += pts;
+      this.streaks[p] += 1;
+
+      if (reqId === 21) {
+        // Final Black potted! Check score comparison
+        if (this.snookerScores[0] === this.snookerScores[1]) {
+          // Tied! Re-spotted Black tiebreaker!
+          this.snookerBreak = 0;
+          this.streaks[p] = 0;
+          this.snookerTargetPhase = 'respotted-black';
+          this.currentPlayer = opp;
+          this.turnCount++;
+          return {
+            foul: false,
+            foulReason: null,
+            ballInHand: true,
+            behindHeadString: false,
+            inSnookerD: true,
+            continueTurn: false,
+            groupAssigned: null,
+            winner: null,
+            winReason: null,
+            respotBallIds: [21],
+            snookerPointsAwarded: pts,
+            message: `⚡ 神奇战平 ${this.snookerScores[0]}:${this.snookerScores[1]}！黑球归位，进入「争黑球」决胜！`,
+            pottedOwnCount: 1,
+          };
+        }
+        const w = this.snookerScores[0] > this.snookerScores[1] ? 0 : 1;
+        this.winner = w;
+        const winReason =
+          phaseBefore === 'respotted-black'
+            ? `${this.getPlayerName(w)} 争黑球绝杀成功！最终比分 ${this.snookerScores[0]} : ${this.snookerScores[1]}`
+            : `清台结束！最终比分 ${this.snookerScores[0]} : ${this.snookerScores[1]}（本杆单杆 ${this.snookerBreak} 分），${this.getPlayerName(w)} 获胜！`;
+        return {
+          foul: false,
+          foulReason: null,
+          ballInHand: false,
+          behindHeadString: false,
+          inSnookerD: false,
+          continueTurn: false,
+          groupAssigned: null,
+          winner: w,
+          winReason,
+          snookerPointsAwarded: pts,
+          message: `🏆 黑球落袋！${this.getPlayerName(w)} 以 ${this.snookerScores[w]}:${this.snookerScores[1 - w]} 夺得本局！`,
+          pottedOwnCount: 1,
+        };
+      }
+
+      const nextLow = this.getSnookerLowestColorId(balls);
+      return {
+        foul: false,
+        foulReason: null,
+        ballInHand: false,
+        behindHeadString: false,
+        inSnookerD: false,
+        continueTurn: true,
+        groupAssigned: null,
+        winner: null,
+        winReason: null,
+        snookerPointsAwarded: pts,
+        message: `✨ ${getSnookerBallName(reqId)}清袋 +${pts} 分（单杆 ${this.snookerBreak} 分）· 下一颗：${nextLow ? getSnookerBallName(nextLow) : '黑球'}`,
+        pottedOwnCount: 1,
+      };
+    }
+
+    // Legal safety during colors clearance -> switch turn
+    this.snookerBreak = 0;
+    this.streaks[p] = 0;
+    this.currentPlayer = opp;
+    this.turnCount++;
+    return {
+      foul: false,
+      foulReason: null,
+      ballInHand: false,
+      behindHeadString: false,
+      inSnookerD: false,
+      continueTurn: false,
+      groupAssigned: null,
+      winner: null,
+      winReason: null,
+      message: `轮到 ${this.getPlayerName(opp)}（目标：${getSnookerBallName(reqId)} ${getSnookerBallValue(reqId)}分）`,
       pottedOwnCount: 0,
     };
   }

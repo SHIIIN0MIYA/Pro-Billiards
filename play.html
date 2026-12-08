@@ -32,6 +32,7 @@
 
           <div class="home-top-actions">
             <a class="home-chip-btn" id="btn-back-site" href="./index.html" style="text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center;">← 返回官网</a>
+            <button class="home-chip-btn" id="btn-home-career">🏅 生涯成就 <span class="replay-count-badge" id="home-career-badge">0/10</span></button>
             <button class="home-chip-btn" id="btn-home-replays">🎞️ 回放库 <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
             <button class="home-chip-btn" id="btn-home-customize">🎨 球馆与球杆</button>
             <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
@@ -51,6 +52,7 @@
           <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
             <button type="button" data-rule="8ball" class="active">🎱 美式 8 球</button>
             <button type="button" data-rule="9ball">🟡 美式 9 球</button>
+            <button type="button" data-rule="snooker">🔴 斯诺克</button>
           </div>
         </div>
 
@@ -59,7 +61,7 @@
             <div class="mode-card-icon">🤖</div>
             <div class="mode-card-body">
               <div class="mode-card-title">人机对战</div>
-              <div class="mode-card-desc">三档智能 AI 陪练</div>
+              <div class="mode-card-desc">四档智能 AI · 含超级大师</div>
             </div>
             <span class="mode-card-tag" id="home-ai-tag">进阶</span>
           </button>
@@ -104,6 +106,10 @@
       <div id="game-hud" class="hidden">
         <!-- Top Tournament Broadcast Scoreboard -->
         <header class="hud-top">
+          <div class="top-left-actions">
+            <button class="icon-btn" id="btn-emote-toggle" title="发送快捷互动短语">💬</button>
+          </div>
+
           <div class="player-card-wrap">
             <div class="player-card" id="p0-card">
               <div class="player-meta">
@@ -121,6 +127,7 @@
             <div class="mode-title" id="mode-label">美式 8 球 · 人机对战</div>
             <div class="series-score-badge hidden" id="series-score-badge">Bo3 · 第 1 局 · 0 : 0</div>
             <div class="nineball-strip hidden" id="nineball-strip" title="美式 9 球剩余目标球（金框为本杆必先触碰的最小号球）"></div>
+            <div class="snooker-strip hidden" id="snooker-strip" title="斯诺克台面红球与彩球（2–7分）实时状态"></div>
             <div class="turn-status" id="turn-status">准备开球</div>
             <div class="puzzle-quick-actions hidden" id="puzzle-quick-actions">
               <button type="button" id="btn-puzzle-hint" title="查看本关技巧提示">💡 提示</button>
@@ -143,10 +150,7 @@
           </div>
 
           <div class="top-actions">
-            <button class="icon-btn hidden" id="btn-replay-shot" title="精彩回放上一杆（支持自由视角与慢放）">🔁</button>
-            <button class="icon-btn" id="btn-emote-toggle" title="发送快捷互动短语">💬</button>
-            <button class="icon-btn" id="btn-mute" title="开关音效">🔊</button>
-            <button class="icon-btn" id="btn-settings" title="模式与设置">⚙️</button>
+            <button class="icon-btn" id="btn-settings" title="设置 / 音效 / 回放">⚙️</button>
           </div>
         </header>
 
@@ -209,6 +213,15 @@
               <div class="fine-aim-thumb" id="fine-aim-thumb"></div>
             </div>
           </div>
+          <button
+            type="button"
+            class="cue-lock-btn"
+            id="btn-cue-lock"
+            title="锁定球杆位置后可自由拖动环视视角，微调轮仍可调角 (快捷键 V)"
+          >
+            <span class="cue-lock-icon" id="cue-lock-icon">🔓</span>
+            <span class="cue-lock-label" id="cue-lock-label">锁杆</span>
+          </button>
         </aside>
 
         <!-- Virtual Walk Joystick (Bottom-Left) & Enlarged Up/Down Height Controls (Bottom-Right) -->
@@ -244,8 +257,12 @@
           <button class="spec-mode-btn" id="btn-spec-free">😃 自由漫游</button>
         </div>
 
-        <!-- Right Controls: Spin Selector & Pull-Back Power Cue -->
+        <!-- Right Controls: Chalking Ritual, Spin Selector & Pull-Back Power Cue -->
         <aside class="hud-right" id="hud-right">
+          <button class="chalk-mini-btn" id="btn-chalk" title="轻擦巧粉（播放皮头擦粉音效与蓝色粉尘粒子 · 快捷键 X）">
+            <span class="chalk-cube-icon">🟦</span>
+            <span class="chalk-mini-label">擦巧粉</span>
+          </button>
           <div class="spin-anchor">
             <button class="spin-mini-btn" id="btn-spin" title="调整高低杆与左右加塞">
               <div class="spin-mini-ball">
@@ -361,7 +378,7 @@
           </div>
         </div>
 
-        <!-- Full-Match Cinema Replay Studio Dock (Timeline + Ball-Pot Markers + 0.05x~1.00x Speed + Transport + Export) -->
+        <!-- Full-Match Cinema Replay Studio Dock (Ultra-Slim 2-Row + Collapsible Mini Capsule) -->
         <div class="replay-bar hidden" id="replay-bar">
           <div class="replay-timeline-row">
             <span class="replay-time" id="replay-time-cur">00:00.0</span>
@@ -387,7 +404,7 @@
 
           <div class="replay-controls-row">
             <div class="replay-meta-group">
-              <span class="replay-badge">🎬 回放</span>
+              <span class="replay-badge">🎬</span>
               <span class="replay-status-text" id="replay-status-text">第 1/1 杆 · 球手</span>
             </div>
 
@@ -414,11 +431,20 @@
             </div>
 
             <div class="replay-actions">
-              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-export" title="导出本局回放 JSON">💾 导出</button>
-              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-open-lib" title="打开最近 10 局回放库">🎞️ 回放库</button>
+              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-export" title="导出本局回放 JSON">💾</button>
+              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-open-lib" title="打开最近 10 局回放库">🎞️</button>
+              <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-collapse" title="收起回放栏">⌄ 收起</button>
               <button type="button" class="primary-btn replay-ctrl-btn" id="btn-replay-exit">退出</button>
             </div>
           </div>
+        </div>
+
+        <!-- Animated Collapsed Floating Mini-Capsule for Replay Studio -->
+        <div class="replay-mini-pill hidden" id="replay-mini-pill">
+          <button type="button" class="replay-play-btn" id="btn-replay-mini-playpause" title="播放 / 暂停 (Space)">⏸</button>
+          <span class="replay-time" id="replay-mini-time">00:00.0</span>
+          <button type="button" class="secondary-btn replay-ctrl-btn" id="btn-replay-expand" title="展开回放控制栏">⌃ 展开</button>
+          <button type="button" class="primary-btn replay-ctrl-btn" id="btn-replay-mini-exit">退出</button>
         </div>
 
         <!-- Subtle PC Control Hints -->
@@ -428,6 +454,7 @@
           <span>右侧拉杆 / 空格：蓄力击球</span>
           <span>F：第一人称走动</span>
           <span>Q/E：扎杆/升降</span>
+          <span>X：擦巧粉</span>
           <span>C：俯视</span>
         </footer>
       </div>
@@ -524,12 +551,13 @@
               <div class="roster-spec-list" id="roster-spec-list">暂无观战者</div>
             </div>
 
-            <!-- LAN Rule Variant Selector (8-Ball / 9-Ball) -->
+            <!-- LAN Rule Variant Selector (8-Ball / 9-Ball / Snooker) -->
             <div class="lan-inline-setting">
               <span class="lan-inline-label">球局规则</span>
               <div class="segmented" id="lan-rule-selector">
                 <button data-rule="8ball" class="active">🎱 美式 8 球</button>
                 <button data-rule="9ball">🟡 美式 9 球</button>
+                <button data-rule="snooker">🔴 斯诺克</button>
               </div>
             </div>
 
@@ -598,11 +626,42 @@
             <button class="close-btn" id="btn-close-settings">✕</button>
           </div>
 
+          <div class="settings-quick-bar" id="settings-quick-bar">
+            <button type="button" class="secondary-btn settings-quick-btn" id="btn-mute">🔊 音效：开</button>
+            <button type="button" class="secondary-btn settings-quick-btn hidden" id="btn-replay-shot">🔁 回放本局</button>
+            <button type="button" class="secondary-btn settings-quick-btn" id="btn-settings-replays">🎞️ 回放库</button>
+            <button type="button" class="secondary-btn settings-quick-btn danger-quick hidden" id="btn-snooker-concede">🏳️ 认输本局</button>
+          </div>
+
+          <div class="setting-group">
+            <label>🎵 背景音乐（台球厅轻音乐 · 可切换）</label>
+            <div class="segmented segmented-4" id="bgm-track-selector">
+              <button data-bgm="jazz-lounge" class="active">🎷 爵士厅</button>
+              <button data-bgm="lofi-chill">🌙 Lo-Fi</button>
+              <button data-bgm="crucible-focus">🎻 专注</button>
+              <button data-bgm="off">🔇 关闭</button>
+            </div>
+            <div class="bgm-volume-row">
+              <span class="bgm-vol-label">音乐音量</span>
+              <input
+                type="range"
+                id="bgm-volume-slider"
+                class="bgm-volume-slider"
+                min="0"
+                max="100"
+                step="1"
+                value="30"
+              />
+              <strong class="bgm-vol-val" id="bgm-volume-val">30%</strong>
+            </div>
+          </div>
+
           <div class="setting-group" id="setting-rule-group">
-            <label>赛事规则（8 球 / 9 球）</label>
+            <label>赛事规则（8 球 / 9 球 / 15 红斯诺克）</label>
             <div class="segmented" id="rule-selector">
               <button data-rule="8ball" class="active">🎱 美式 8 球</button>
               <button data-rule="9ball">🟡 美式 9 球</button>
+              <button data-rule="snooker">🔴 斯诺克</button>
             </div>
           </div>
 
@@ -616,11 +675,12 @@
           </div>
 
           <div class="setting-group">
-            <label>AI 难度</label>
-            <div class="segmented" id="diff-selector">
+            <label>AI 难度（超级大师具备 480Hz 物理预演 + 走位 + 翻袋/传球/解球）</label>
+            <div class="segmented segmented-4" id="diff-selector">
               <button data-diff="easy">新手</button>
               <button data-diff="normal" class="active">进阶</button>
               <button data-diff="pro">大师</button>
+              <button data-diff="grandmaster">👑 超级大师</button>
             </div>
           </div>
 
@@ -655,6 +715,15 @@
           </div>
 
           <div class="setting-group">
+            <label>限定主题球馆（实时切换 3D 灯光与环境）</label>
+            <div class="segmented" id="arena-selector">
+              <button data-arena="tournament" class="active">🏛 冠军赛事馆</button>
+              <button data-arena="cyber-neon">🌌 赛博霓虹</button>
+              <button data-arena="vintage-lodge">🪵 复古木屋</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
             <label>台呢材质与桌底氛围光</label>
             <div class="segmented" id="felt-selector">
               <button data-felt="tournament-blue" class="active">锦标赛蓝</button>
@@ -670,6 +739,15 @@
               <button data-cue="carbon-pro">碳纤维</button>
               <button data-cue="royal-master">奢华大师</button>
               <button data-cue="obsidian-violet">玄黑紫金</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label>画质分级（移动端省电 / 高帧率优化）</label>
+            <div class="segmented" id="quality-selector">
+              <button data-quality="ultra" class="active">极致</button>
+              <button data-quality="balanced">均衡</button>
+              <button data-quality="saver">省电</button>
             </div>
           </div>
 
@@ -734,6 +812,34 @@
             <button type="button" data-cat="runout">清台残局</button>
           </div>
           <div class="puzzle-grid" id="puzzle-grid"></div>
+        </div>
+      </div>
+
+      <!-- ==================== CAREER STATS & 10 ACHIEVEMENTS MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="career-modal">
+        <div class="modal-card career-modal-card">
+          <div class="modal-header">
+            <h2>🏅 生涯数据与成就殿堂</h2>
+            <div class="puzzle-header-right">
+              <span class="puzzle-stars-pill" id="career-modal-count">🏆 0 / 10</span>
+              <button class="close-btn" id="btn-close-career">✕</button>
+            </div>
+          </div>
+
+          <div class="career-stats-grid" id="career-stats-grid"></div>
+
+          <div class="career-unlock-row">
+            <div class="career-unlock-text">
+              <strong>球杆 / 限定球馆解锁模式</strong>
+              <span>可自由切换全部装扮，或开启「成就解锁模式」体验收集乐趣</span>
+            </div>
+            <div class="segmented career-unlock-seg" id="career-unlock-selector">
+              <button type="button" data-free="1" class="active">🔓 自由切换</button>
+              <button type="button" data-free="0">🏆 成就解锁</button>
+            </div>
+          </div>
+
+          <div class="achievement-grid" id="achievement-grid"></div>
         </div>
       </div>
 

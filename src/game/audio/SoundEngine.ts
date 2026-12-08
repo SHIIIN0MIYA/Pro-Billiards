@@ -1,14 +1,27 @@
+import { BgmEngine, BgmTrack } from './BgmEngine';
+
 /**
  * Procedural Web Audio API sound synthesizer for crisp, dry billiards acoustics:
  * - Clean phenolic ball-ball clacks, leather cue strikes, cushion thuds, pocket drops
  * - Escalating pentatonic combo chimes on legal pots + subtle foul tone
+ * - Paired with switchable studio-warm Billiards Club BGM engine
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  public muted = false;
+  public readonly bgm = new BgmEngine();
+  private _muted = false;
   private lastClackTime = 0;
   private lastCushionTime = 0;
+
+  public get muted(): boolean {
+    return this._muted;
+  }
+
+  public set muted(val: boolean) {
+    this._muted = val;
+    this.bgm.setGlobalMuted(val);
+  }
 
   public unlock(): void {
     if (!this.ctx) {
@@ -22,6 +35,24 @@ export class SoundEngine {
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
+    if (this.ctx && this.noiseBuffer) {
+      this.bgm.attach(this.ctx, this.noiseBuffer);
+    }
+  }
+
+  public setBgmTrack(track: BgmTrack): void {
+    this.bgm.setTrack(track);
+    if (track !== 'off') {
+      this.unlock();
+    }
+  }
+
+  public setBgmVolume(vol01: number): void {
+    this.bgm.setVolume(vol01);
+  }
+
+  public dispose(): void {
+    this.bgm.dispose();
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -258,6 +289,47 @@ export class SoundEngine {
       osc.connect(g).connect(this.ctx.destination);
       osc.start(now + n.delay);
       osc.stop(now + n.delay + n.dur + 0.02);
+    }
+  }
+
+  /**
+   * Crisp, dry leather-tip chalking rub (3 rapid light powdery strokes — zero reverb or rolling noise).
+   */
+  public playChalkRub(): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx || !this.noiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const strokes = [
+      { delay: 0.0, dur: 0.068, freq: 2950, gain: 0.22 },
+      { delay: 0.088, dur: 0.064, freq: 3350, gain: 0.20 },
+      { delay: 0.172, dur: 0.072, freq: 2750, gain: 0.18 },
+    ];
+
+    for (const s of strokes) {
+      const t = now + s.delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(s.freq, t);
+      bp.frequency.linearRampToValueAtTime(s.freq * 1.18, t + s.dur);
+      bp.Q.setValueAtTime(2.6, t);
+
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1600, t);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(s.gain, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + s.dur);
+
+      src.connect(bp).connect(hp).connect(g).connect(this.ctx.destination);
+      src.start(t, Math.random() * 0.15, s.dur + 0.01);
+      src.stop(t + s.dur + 0.012);
     }
   }
 }

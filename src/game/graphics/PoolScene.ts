@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {
+  ARENA_THEMES,
+  ArenaTheme,
   AVATAR_HALOS,
   AvatarEmoji,
   AvatarHaloColor,
@@ -8,6 +10,9 @@ import {
   CueSkin,
   FELT_THEMES,
   FeltTheme,
+  GRAPHICS_QUALITIES,
+  GraphicsQuality,
+  SNOOKER,
   TABLE,
 } from '../constants';
 import { AimPrediction, BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
@@ -22,6 +27,7 @@ import {
   createConveyorBeltTexture,
   createDynamicArenaScoreboard,
   createFeltTextures,
+  createSnookerBallTexture,
   createSpectatorNameTagTexture,
   createWoodTextures,
   getAvatarFaceTexture,
@@ -44,7 +50,11 @@ interface FloatingSmileyAvatar {
   group: THREE.Group;
   headMesh: THREE.Mesh;
   headMat: THREE.MeshPhysicalMaterial;
+  accessoryGroup: THREE.Group;
+  outerHalo: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
+  bowTieMat: THREE.MeshStandardMaterial;
+  radius: number;
   tagSprite: THREE.Sprite;
   targetPos: THREE.Vector3;
   targetYaw: number;
@@ -79,8 +89,11 @@ export class PoolScene {
   public readonly camera: THREE.PerspectiveCamera;
 
   private ballMeshes: THREE.Mesh[] = [];
+  private poolBallTextures: THREE.CanvasTexture[] = [];
   private shadowDecals: THREE.Mesh[] = [];
   private feltMesh!: THREE.Mesh;
+  private currentFeltTheme: FeltTheme = 'tournament-blue';
+  private isSnookerMode = false;
   private cushionClothMaterials: THREE.MeshStandardMaterial[] = [];
   private canopyGroup = new THREE.Group();
   private lightBeamGroup = new THREE.Group();
@@ -90,21 +103,41 @@ export class PoolScene {
   public readonly referee = new RefereeCharacter();
   public readonly crowd = new SpectatorCrowd();
 
-  // Table underglow LED ambiance
+  // Table underglow LED ambiance & live-swappable Arena Theme / Graphics Quality refs
   private underglowMat!: THREE.MeshBasicMaterial;
   private underglowLight!: THREE.PointLight;
+  private maxPixelRatio = 2.0;
+  private hemiLight!: THREE.HemisphereLight;
+  private ambLight!: THREE.AmbientLight;
+  private mainDirLight!: THREE.DirectionalLight;
+  private spotLights: THREE.SpotLight[] = [];
+  private fillPointLights: THREE.PointLight[] = [];
+  private arenaFloorMat!: THREE.MeshStandardMaterial;
+  private arenaWallMat!: THREE.MeshStandardMaterial;
+  private arenaTierMat!: THREE.MeshStandardMaterial;
+  private arenaColMat!: THREE.MeshStandardMaterial;
+  private arenaTrimMats: THREE.MeshBasicMaterial[] = [];
+  private arenaLampDiffuserMat!: THREE.MeshBasicMaterial;
+  private cueChalkAnim = 0;
 
   // Under-table motorized ball return system & front tray state
   private returnTransits: ReturnBallTransit[] = [];
-  private conveyorBeltTex: THREE.CanvasTexture | null = null;
+  private poolTrayGroup!: THREE.Group;
+  private snookerTrayGroup!: THREE.Group;
+  private conveyorBeltLeftTex: THREE.CanvasTexture | null = null;
+  private conveyorBeltRightTex: THREE.CanvasTexture | null = null;
   private elevatorBeltTex: THREE.CanvasTexture | null = null;
-  private conveyorRollers: THREE.Mesh[] = [];
-  private pulleyWheels: THREE.Mesh[] = [];
+  private leftRollers: THREE.Mesh[] = [];
+  private rightRollers: THREE.Mesh[] = [];
+  private elevatorRollers: THREE.Mesh[] = [];
+  private leftPulleys: THREE.Mesh[] = [];
+  private rightPulleys: THREE.Mesh[] = [];
   private motorLedMat!: THREE.MeshBasicMaterial;
   private readonly trayZ = TABLE.HALF_WIDTH + TABLE.RAIL_WIDTH + 0.036;
   private readonly trayY = -0.044;
   private readonly spineY = -0.285;
   private readonly elevatorX = 0.44;
+  private readonly elevStartZ = 0.058; // Starts strictly in front of central conveyor (zero overlap on main belt!)
   private readonly tmpTransitDir = new THREE.Vector3();
   private readonly tmpTransitAxis = new THREE.Vector3();
   private readonly tmpTransitQuat = new THREE.Quaternion();
@@ -145,6 +178,7 @@ export class PoolScene {
   private cuePlaceRing!: THREE.Mesh;
   private cuePlaceCrosshair!: THREE.LineSegments;
   private kitchenOverlay!: THREE.Mesh;
+  private snookerDOverlay!: THREE.Mesh;
   private pocketCallRings: THREE.Mesh[] = [];
   private pocketCallCoords: Array<{ x: number; z: number }> = [];
 
@@ -154,6 +188,7 @@ export class PoolScene {
   // Camera state
   public cameraMode: CameraMode = 'orbit3d';
   public aimAngle = 0; // Radians in XZ plane (0 = +X toward rack)
+  public viewYawOffset = 0; // Free-orbit yaw offset around cue ball when cue is locked
   public camElevation = 0.42; // Radians (~24°)
   public camDistance = 1.38;
 
@@ -228,17 +263,18 @@ export class PoolScene {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
     this.renderer.setSize(w, h);
   };
 
   private buildLighting(): void {
     // Rich balanced arena hemisphere fill so lower cabinet, pedestals, referee & crowd never crush to dead black!
-    const hemi = new THREE.HemisphereLight('#e8f2ff', '#4b5e7a', 1.05);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight('#e8f2ff', '#4b5e7a', 1.05);
+    this.scene.add(this.hemiLight);
 
     // Subtle soft ambient lift for dark surfaces
-    const amb = new THREE.AmbientLight('#364966', 0.42);
-    this.scene.add(amb);
+    this.ambLight = new THREE.AmbientLight('#364966', 0.42);
+    this.scene.add(this.ambLight);
 
     // Main tournament overhead directional light with crisp tight shadow frustum
     const mainLight = new THREE.DirectionalLight('#fff9f0', 2.0);
@@ -254,6 +290,7 @@ export class PoolScene {
     mainLight.shadow.camera.bottom = -1.15;
     mainLight.shadow.bias = -0.00035;
     mainLight.shadow.normalBias = 0.006;
+    this.mainDirLight = mainLight;
     this.scene.add(mainLight);
 
     // Dual arena spotlights above left and right halves of the table
@@ -266,6 +303,7 @@ export class PoolScene {
     spotRight.position.set(0.62, 2.35, 0);
     spotRight.target.position.set(0.55, 0, 0);
     this.scene.add(spotRight, spotRight.target);
+    this.spotLights.push(spotLeft, spotRight);
 
     // Front & back soft fill lights so table apron, ball return tray, referee & spectator tiers show rich depth
     const frontFill = new THREE.PointLight('#93c5fd', 2.2, 9.0, 1.3);
@@ -275,6 +313,7 @@ export class PoolScene {
     const backFill = new THREE.PointLight('#c7d9f8', 2.2, 9.0, 1.3);
     backFill.position.set(0, 1.15, -2.65);
     this.scene.add(backFill);
+    this.fillPointLights.push(frontFill, backFill);
   }
 
   private buildArenaRoom(): void {
@@ -286,6 +325,7 @@ export class PoolScene {
       roughness: 0.68,
       metalness: 0.08,
     });
+    this.arenaFloorMat = floorMat;
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -TABLE.TABLE_HEIGHT;
@@ -314,6 +354,7 @@ export class PoolScene {
       transparent: true,
       opacity: 0.16,
     });
+    this.arenaTrimMats.push(stageBorderMat);
     const stageBorder = new THREE.Mesh(stageBorderGeo, stageBorderMat);
     stageBorder.position.y = -TABLE.TABLE_HEIGHT + 0.006;
     this.scene.add(stageBorder);
@@ -332,6 +373,7 @@ export class PoolScene {
       metalness: 0.1,
       side: THREE.BackSide,
     });
+    this.arenaWallMat = wallMat;
     const arenaCyl = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 8.4, 6.4, 36, 1, true), wallMat);
     arenaCyl.position.y = 2.0;
     this.scene.add(arenaCyl);
@@ -341,11 +383,13 @@ export class PoolScene {
       roughness: 0.86,
       metalness: 0.06,
     });
+    this.arenaTierMat = tierMat;
     const tierEdgeMat = new THREE.MeshBasicMaterial({
       color: '#38bdf8',
       transparent: true,
       opacity: 0.18,
     });
+    this.arenaTrimMats.push(tierEdgeMat);
     for (let t = 0; t < 3; t++) {
       const rInner = 4.9 + t * 0.82;
       const rOuter = rInner + 0.78;
@@ -369,6 +413,7 @@ export class PoolScene {
 
     // Architectural perimeter pillars
     const colMat = new THREE.MeshStandardMaterial({ color: '#141e30', roughness: 0.62, metalness: 0.28 });
+    this.arenaColMat = colMat;
     const colGeo = new THREE.BoxGeometry(0.28, 5.4, 0.28);
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2 + Math.PI / 12;
@@ -414,6 +459,7 @@ export class PoolScene {
       metalness: 0.82,
     });
     const diffuserMat = new THREE.MeshBasicMaterial({ color: '#fffdf7' });
+    this.arenaLampDiffuserMat = diffuserMat;
 
     const housing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.09, 0.76), frameMat);
     canopyGroup.add(housing);
@@ -439,6 +485,7 @@ export class PoolScene {
     const panelMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.72, metalness: 0.12 });
     const chromeMat = new THREE.MeshStandardMaterial({ color: '#8a96a8', roughness: 0.25, metalness: 0.88 });
     const neonTrimMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.65 });
+    this.arenaTrimMats.push(neonTrimMat);
 
     const bx = 3.55;
     const bz = 2.68;
@@ -584,8 +631,9 @@ export class PoolScene {
     ];
 
     // 1. Real Cutout Slate Playing Surface (Shape with 6 real circular pocket holes!)
-    // Shape sits in XY, then rotated -90° around X so shape +Y maps to world -Z.
-    const bedPad = 0.052;
+    // bedPad (0.105) strictly encloses ALL 6 pocket circles (corner outer extent = 0.035 + 0.054 = 0.089)
+    // so Earcut triangulates every circular hole cleanly with ZERO felt triangles intruding into pockets!
+    const bedPad = 0.105;
     const bedShape = new THREE.Shape();
     bedShape.moveTo(-HL - bedPad, -HW - bedPad);
     bedShape.lineTo(HL + bedPad, -HW - bedPad);
@@ -803,12 +851,13 @@ export class PoolScene {
     const pocketBottomMat = new THREE.MeshBasicMaterial({ color: '#030406' });
 
     for (const pk of pocketDefs) {
-      // Deep 3D leather-lined pocket well strictly BELOW the slate (open at bottom into return gully!)
+      // TRUE THROUGH-GOING open leather-lined pocket shaft running cleanly from felt (y=0)
+      // straight through the perforated cabinet bottom (y=-0.182) into the hollow curved drop chute!
       const well = new THREE.Mesh(
-        new THREE.CylinderGeometry(pk.r, pk.r * 0.88, 0.145, 28, 1, true),
+        new THREE.CylinderGeometry(pk.r, pk.r * 0.82, 0.184, 28, 1, true),
         pocketWellMat
       );
-      well.position.set(pk.x, -0.073, pk.z);
+      well.position.set(pk.x, -0.092, pk.z);
       this.scene.add(well);
 
       // Molded 3D rounded leather pocket collar hugging the back rim of the pocket opening
@@ -936,27 +985,110 @@ export class PoolScene {
       }
     }
 
-    // 6. Table Cabinet Apron & Modern Pedestal Legs
+    // 6. TRUE HOLLOW 3D Table Cabinet Apron (with 6 real through-pocket cutouts + REAL open elevator shaft!)
     const apronMat = new THREE.MeshStandardMaterial({
       color: '#1b1412',
       roughness: 0.45,
       metalness: 0.18,
     });
-    const apron = new THREE.Mesh(
-      new THREE.BoxGeometry(TABLE.LENGTH + rw * 2 - 0.06, 0.17, TABLE.WIDTH + rw * 2 - 0.06),
-      apronMat
-    );
-    apron.position.set(0, -0.095, 0);
-    apron.castShadow = true;
-    apron.receiveShadow = true;
-    this.scene.add(apron);
+    const innerTunnelMat = new THREE.MeshStandardMaterial({
+      color: '#252e3d',
+      roughness: 0.34,
+      metalness: 0.72,
+    });
+    const apronHalfX = HL + rw - 0.010; // 1.370 (inner face 1.360 strictly clears all 4 corner pockets ±1.359!)
+    const apronHalfZ = HW + rw - 0.009; // 0.736 (inner face 0.726 strictly clears all 6 pockets ±0.724 / ±0.714!)
+    const wallThick = 0.010;
+    const apronTopY = -0.008;
+    const apronBotY = -0.180;
+    const apronH = apronTopY - apronBotY;
+    const apronMidY = (apronTopY + apronBotY) * 0.5;
+    const elevOpenHalfW = 0.056;
+    const elevOpenMin = this.elevatorX - elevOpenHalfW;
+    const elevOpenMax = this.elevatorX + elevOpenHalfW;
+    const elevCutBackZ = 0.085; // Real floor cutout starts cleanly ahead of central conveyor spine!
 
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(TABLE.LENGTH + rw * 2 - 0.04, 0.014, TABLE.WIDTH + rw * 2 - 0.04),
-      brushedMetalMat
-    );
-    trim.position.set(0, -0.172, 0);
-    this.scene.add(trim);
+    // 6a. 4 Outer Perimeter Cabinet Walls (Front wall cleanly SPLIT around the real open elevator shaft!)
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(apronHalfX * 2, apronH, wallThick), apronMat);
+    backWall.position.set(0, apronMidY, -apronHalfZ + wallThick * 0.5);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    this.scene.add(backWall);
+
+    const sideWallLen = apronHalfZ * 2 - wallThick * 2;
+    for (const sx of [-1, 1]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(wallThick, apronH, sideWallLen), apronMat);
+      sw.position.set(sx * (apronHalfX - wallThick * 0.5), apronMidY, 0);
+      sw.castShadow = true;
+      sw.receiveShadow = true;
+      this.scene.add(sw);
+    }
+
+    const frontLeftW = elevOpenMin - -apronHalfX;
+    const frontRightW = apronHalfX - elevOpenMax;
+    const frontLeftWall = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, apronH, wallThick), apronMat);
+    frontLeftWall.position.set(-apronHalfX + frontLeftW * 0.5, apronMidY, apronHalfZ - wallThick * 0.5);
+    frontLeftWall.castShadow = true;
+    frontLeftWall.receiveShadow = true;
+    const frontRightWall = new THREE.Mesh(new THREE.BoxGeometry(frontRightW, apronH, wallThick), apronMat);
+    frontRightWall.position.set(elevOpenMax + frontRightW * 0.5, apronMidY, apronHalfZ - wallThick * 0.5);
+    frontRightWall.castShadow = true;
+    frontRightWall.receiveShadow = true;
+    this.scene.add(frontLeftWall, frontRightWall);
+
+    // 6b. True Perforated Cabinet Floor Plate (6 circular through-pocket holes + REAL U-notch elevator opening!)
+    // Shape XY maps to world (x, -z) after rotateX(-PI/2), so world +apronHalfZ is shape y = -apronHalfZ.
+    const floorShape = new THREE.Shape();
+    floorShape.moveTo(-apronHalfX, -apronHalfZ);
+    floorShape.lineTo(elevOpenMin, -apronHalfZ);
+    floorShape.lineTo(elevOpenMin, -elevCutBackZ);
+    floorShape.lineTo(elevOpenMax, -elevCutBackZ);
+    floorShape.lineTo(elevOpenMax, -apronHalfZ);
+    floorShape.lineTo(apronHalfX, -apronHalfZ);
+    floorShape.lineTo(apronHalfX, apronHalfZ);
+    floorShape.lineTo(-apronHalfX, apronHalfZ);
+    floorShape.closePath();
+
+    for (const pk of pocketDefs) {
+      const pHole = new THREE.Path();
+      pHole.absarc(pk.x, -pk.z, pk.r * 0.82, 0, Math.PI * 2, true);
+      floorShape.holes.push(pHole);
+    }
+
+    const floorGeo = new THREE.ExtrudeGeometry(floorShape, { depth: 0.012, bevelEnabled: false });
+    floorGeo.rotateX(-Math.PI / 2);
+    const floorPlate = new THREE.Mesh(floorGeo, apronMat);
+    floorPlate.position.y = apronBotY;
+    floorPlate.castShadow = true;
+    floorPlate.receiveShadow = true;
+    this.scene.add(floorPlate);
+
+    // 6c. Machined Inner Steel Tunnel Walls lining the real open elevator shaft inside the cabinet!
+    const shaftDepth = apronHalfZ - elevCutBackZ;
+    for (const sx of [-1, 1]) {
+      const liner = new THREE.Mesh(new THREE.BoxGeometry(0.008, apronH, shaftDepth), innerTunnelMat);
+      liner.position.set(this.elevatorX + sx * (elevOpenHalfW + 0.004), apronMidY, elevCutBackZ + shaftDepth * 0.5);
+      this.scene.add(liner);
+    }
+    const shaftBackPlate = new THREE.Mesh(new THREE.BoxGeometry(elevOpenHalfW * 2 + 0.016, apronH, 0.008), innerTunnelMat);
+    shaftBackPlate.position.set(this.elevatorX, apronMidY, elevCutBackZ - 0.004);
+    this.scene.add(shaftBackPlate);
+
+    // 6d. Hollow Perimeter Brushed-Metal Trim Strips (cleanly split around front elevator archway!)
+    const trimY = -0.174;
+    const trimH = 0.014;
+    const trimT = 0.012;
+    const trimBack = new THREE.Mesh(new THREE.BoxGeometry(apronHalfX * 2 + 0.014, trimH, trimT), brushedMetalMat);
+    trimBack.position.set(0, trimY, -apronHalfZ - 0.002);
+    const trimLeft = new THREE.Mesh(new THREE.BoxGeometry(trimT, trimH, apronHalfZ * 2 + 0.014), brushedMetalMat);
+    trimLeft.position.set(-apronHalfX - 0.002, trimY, 0);
+    const trimRight = new THREE.Mesh(new THREE.BoxGeometry(trimT, trimH, apronHalfZ * 2 + 0.014), brushedMetalMat);
+    trimRight.position.set(apronHalfX + 0.002, trimY, 0);
+    const trimFrontL = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW + 0.007, trimH, trimT), brushedMetalMat);
+    trimFrontL.position.set(-apronHalfX - 0.0035 + (frontLeftW + 0.007) * 0.5, trimY, apronHalfZ + 0.002);
+    const trimFrontR = new THREE.Mesh(new THREE.BoxGeometry(frontRightW + 0.007, trimH, trimT), brushedMetalMat);
+    trimFrontR.position.set(elevOpenMax + (frontRightW + 0.007) * 0.5, trimY, apronHalfZ + 0.002);
+    this.scene.add(trimBack, trimLeft, trimRight, trimFrontL, trimFrontR);
 
     // Sculpted open-arch twin-column pedestals so the under-table conveyor spine passes cleanly through!
     const legHeight = TABLE.TABLE_HEIGHT - 0.17;
@@ -993,20 +1125,27 @@ export class PoolScene {
       transparent: true,
       opacity: 0.82,
     });
-    const glowLenX = TABLE.LENGTH + rw * 2 - 0.08;
-    const glowLenZ = TABLE.WIDTH + rw * 2 - 0.08;
+    const glowLenX = apronHalfX * 2 + 0.016;
+    const glowLenZ = apronHalfZ * 2 + 0.016;
     const glowY = -0.181;
     const stripThick = 0.008;
 
-    const stripFront = new THREE.Mesh(new THREE.BoxGeometry(glowLenX, stripThick, 0.012), this.underglowMat);
-    stripFront.position.set(0, glowY, glowLenZ * 0.5);
+    // Front LED strip cleanly splits around the machined elevator exit tunnel (x = 0.44) with ZERO clipping!
+    const elevGapMin = this.elevatorX - 0.076;
+    const elevGapMax = this.elevatorX + 0.076;
+    const leftSegLen = Math.max(0.05, elevGapMin - -glowLenX * 0.5);
+    const rightSegLen = Math.max(0.05, glowLenX * 0.5 - elevGapMax);
+    const stripFrontLeft = new THREE.Mesh(new THREE.BoxGeometry(leftSegLen, stripThick, 0.012), this.underglowMat);
+    stripFrontLeft.position.set(-glowLenX * 0.5 + leftSegLen * 0.5, glowY, glowLenZ * 0.5);
+    const stripFrontRight = new THREE.Mesh(new THREE.BoxGeometry(rightSegLen, stripThick, 0.012), this.underglowMat);
+    stripFrontRight.position.set(elevGapMax + rightSegLen * 0.5, glowY, glowLenZ * 0.5);
     const stripBack = new THREE.Mesh(new THREE.BoxGeometry(glowLenX, stripThick, 0.012), this.underglowMat);
     stripBack.position.set(0, glowY, -glowLenZ * 0.5);
     const stripLeft = new THREE.Mesh(new THREE.BoxGeometry(0.012, stripThick, glowLenZ), this.underglowMat);
     stripLeft.position.set(-glowLenX * 0.5, glowY, 0);
     const stripRight = new THREE.Mesh(new THREE.BoxGeometry(0.012, stripThick, glowLenZ), this.underglowMat);
     stripRight.position.set(glowLenX * 0.5, glowY, 0);
-    this.scene.add(stripFront, stripBack, stripLeft, stripRight);
+    this.scene.add(stripFrontLeft, stripFrontRight, stripBack, stripLeft, stripRight);
 
     // Pedestal base glow rings
     for (const px of [-0.76, 0.76]) {
@@ -1051,8 +1190,6 @@ export class PoolScene {
    * from the inclined belt elevator and roll cleanly onto the tray with ZERO clipping!
    */
   private buildBallReturnTray(): void {
-    const trayGroup = new THREE.Group();
-    const trayWidth = 0.98;
     const trayDepth = 0.078;
 
     const steelMat = new THREE.MeshStandardMaterial({
@@ -1080,92 +1217,99 @@ export class PoolScene {
       depthWrite: false,
     });
 
-    // Bottom padded trough bed (leaves open intake mouth under x = +0.44 for the climbing elevator!)
-    const bedLeftLen = trayWidth - 0.09;
-    const bottom = new THREE.Mesh(new THREE.BoxGeometry(bedLeftLen, 0.014, trayDepth), padMat);
-    bottom.position.set(-0.045, 0, 0);
-    trayGroup.add(bottom);
+    const buildTrayVariant = (extraLeft: number): THREE.Group => {
+      const trayGroup = new THREE.Group();
+      const baseWidth = 0.98;
+      const trayWidth = baseWidth + extraLeft;
+      const centerShiftX = -extraLeft * 0.5; // Extend strictly leftward while keeping right portal fixed at +0.44!
 
-    // Front low brushed-steel retention rail (keeps balls clearly visible)
-    const frontLip = new THREE.Mesh(new THREE.BoxGeometry(trayWidth + 0.014, 0.028, 0.01), steelMat);
-    frontLip.position.set(0, 0.012, trayDepth * 0.5);
-    trayGroup.add(frontLip);
+      // Bottom padded trough bed (leaves open intake mouth under x = +0.44 for the climbing elevator!)
+      const bedLeftLen = trayWidth - 0.09;
+      const bottom = new THREE.Mesh(new THREE.BoxGeometry(bedLeftLen, 0.014, trayDepth), padMat);
+      bottom.position.set(-0.045 + centerShiftX, 0, 0);
+      trayGroup.add(bottom);
 
-    // Subtle glowing cyan micro-trim along the bottom of the front tray
-    const trayAccent = new THREE.Mesh(
-      new THREE.BoxGeometry(trayWidth, 0.004, 0.004),
-      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 })
-    );
-    trayAccent.position.set(0, -0.005, trayDepth * 0.5 + 0.004);
-    trayGroup.add(trayAccent);
+      // Front low brushed-steel retention rail (keeps balls clearly visible)
+      const frontLip = new THREE.Mesh(new THREE.BoxGeometry(trayWidth + 0.014, 0.028, 0.01), steelMat);
+      frontLip.position.set(centerShiftX, 0.012, trayDepth * 0.5);
+      trayGroup.add(frontLip);
 
-    // Back wall against table apron
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(trayWidth + 0.014, 0.046, 0.01), darkAnodizedMat);
-    backWall.position.set(0, 0.019, -trayDepth * 0.5);
-    trayGroup.add(backWall);
+      // Subtle glowing cyan micro-trim along the bottom of the front tray
+      const trayAccent = new THREE.Mesh(
+        new THREE.BoxGeometry(trayWidth, 0.004, 0.004),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.72 })
+      );
+      trayAccent.position.set(centerShiftX, -0.005, trayDepth * 0.5 + 0.004);
+      trayGroup.add(trayAccent);
 
-    // Left end bumper cap
-    const leftCap = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.046, trayDepth + 0.01), steelMat);
-    leftCap.position.set(-trayWidth * 0.5 - 0.003, 0.018, 0);
-    trayGroup.add(leftCap);
+      // Back wall against table apron (stops cleanly before x = +0.44 so the elevator intake throat is 100% open!)
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(bedLeftLen + 0.01, 0.046, 0.01), darkAnodizedMat);
+      backWall.position.set(-0.045 + centerShiftX, 0.019, -trayDepth * 0.5);
+      trayGroup.add(backWall);
 
-    // TRUE HOLLOW OPEN-ARCH RETURN PORTAL on the right entrance (x = +0.40 .. +0.49)
-    // Open on the LEFT (exit into tray) and open underneath (elevator feed) so balls NEVER clip!
-    const portalCenterX = this.elevatorX;
-    const portalW = 0.094;
-    const portalH = 0.078;
+      // Left end bumper cap
+      const leftCap = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.046, trayDepth + 0.01), steelMat);
+      leftCap.position.set(-baseWidth * 0.5 - extraLeft - 0.003, 0.018, 0);
+      trayGroup.add(leftCap);
 
-    // Right end wall of the portal
-    const rightEnd = new THREE.Mesh(
-      new THREE.BoxGeometry(0.01, portalH, trayDepth + 0.012),
-      steelMat
-    );
-    rightEnd.position.set(portalCenterX + portalW * 0.5, portalH * 0.5 - 0.006, 0);
-    trayGroup.add(rightEnd);
+      // TRUE HOLLOW OPEN-ARCH RETURN PORTAL on the right entrance (x = +0.40 .. +0.49)
+      const portalCenterX = this.elevatorX;
+      const portalW = 0.094;
+      const portalH = 0.078;
 
-    // Curved arched top stainless hood spanning cleanly ABOVE the ball clearance (y = +0.072)
-    const hoodTop = new THREE.Mesh(
-      new THREE.BoxGeometry(portalW + 0.012, 0.009, trayDepth + 0.014),
-      steelMat
-    );
-    hoodTop.position.set(portalCenterX, portalH - 0.005, 0);
-    trayGroup.add(hoodTop);
+      const rightEnd = new THREE.Mesh(
+        new THREE.BoxGeometry(0.01, portalH, trayDepth + 0.012),
+        steelMat
+      );
+      rightEnd.position.set(portalCenterX + portalW * 0.5, portalH * 0.5 - 0.006, 0);
+      trayGroup.add(rightEnd);
 
-    // Back wall extension behind portal
-    const portalBack = new THREE.Mesh(
-      new THREE.BoxGeometry(portalW + 0.01, portalH, 0.01),
-      darkAnodizedMat
-    );
-    portalBack.position.set(portalCenterX, portalH * 0.5 - 0.006, -trayDepth * 0.5);
-    trayGroup.add(portalBack);
+      const hoodTop = new THREE.Mesh(
+        new THREE.BoxGeometry(portalW + 0.012, 0.009, trayDepth + 0.014),
+        steelMat
+      );
+      hoodTop.position.set(portalCenterX, portalH - 0.005, 0);
+      trayGroup.add(hoodTop);
 
-    // Front transparent cyan-tinted acrylic inspection window (lets you watch the ball arrive & exit!)
-    const frontWindow = new THREE.Mesh(
-      new THREE.BoxGeometry(portalW - 0.004, portalH - 0.026, 0.005),
-      acrylicMat
-    );
-    frontWindow.position.set(portalCenterX, portalH * 0.5 + 0.008, trayDepth * 0.5 + 0.001);
-    trayGroup.add(frontWindow);
+      // Leave the lower back of the return portal OPEN so balls rising up the inclined elevator enter through open air!
+      const portalBackHeader = new THREE.Mesh(
+        new THREE.BoxGeometry(portalW + 0.01, 0.018, 0.01),
+        darkAnodizedMat
+      );
+      portalBackHeader.position.set(portalCenterX, portalH - 0.015, -trayDepth * 0.5);
+      trayGroup.add(portalBackHeader);
 
-    // Left portal arch frame pillars (thin sleek corner posts framing the completely open exit archway!)
-    const pillarGeo = new THREE.BoxGeometry(0.008, portalH, 0.008);
-    const pillarFront = new THREE.Mesh(pillarGeo, steelMat);
-    pillarFront.position.set(portalCenterX - portalW * 0.5, portalH * 0.5 - 0.006, trayDepth * 0.5);
-    const pillarBack = new THREE.Mesh(pillarGeo, steelMat);
-    pillarBack.position.set(portalCenterX - portalW * 0.5, portalH * 0.5 - 0.006, -trayDepth * 0.5);
-    trayGroup.add(pillarFront, pillarBack);
+      const frontWindow = new THREE.Mesh(
+        new THREE.BoxGeometry(portalW - 0.004, portalH - 0.026, 0.005),
+        acrylicMat
+      );
+      frontWindow.position.set(portalCenterX, portalH * 0.5 + 0.008, trayDepth * 0.5 + 0.001);
+      trayGroup.add(frontWindow);
 
-    // Smooth brushed-steel guide threshold roller at the portal exit lip
-    const exitRoller = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.009, 0.009, trayDepth - 0.008, 12),
-      steelMat
-    );
-    exitRoller.rotation.x = Math.PI / 2;
-    exitRoller.position.set(portalCenterX - portalW * 0.44, 0.002, 0);
-    trayGroup.add(exitRoller);
+      const pillarGeo = new THREE.BoxGeometry(0.008, portalH, 0.008);
+      const pillarFront = new THREE.Mesh(pillarGeo, steelMat);
+      pillarFront.position.set(portalCenterX - portalW * 0.5, portalH * 0.5 - 0.006, trayDepth * 0.5);
+      const pillarBack = new THREE.Mesh(pillarGeo, steelMat);
+      pillarBack.position.set(portalCenterX - portalW * 0.5, portalH * 0.5 - 0.006, -trayDepth * 0.5);
+      trayGroup.add(pillarFront, pillarBack);
 
-    trayGroup.position.set(0, this.trayY, this.trayZ);
-    this.scene.add(trayGroup);
+      const exitRoller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.009, 0.009, trayDepth - 0.008, 12),
+        steelMat
+      );
+      exitRoller.rotation.x = Math.PI / 2;
+      exitRoller.position.set(portalCenterX - portalW * 0.44, 0.002, 0);
+      trayGroup.add(exitRoller);
+
+      trayGroup.position.set(0, this.trayY, this.trayZ);
+      return trayGroup;
+    };
+
+    // Standard 15-ball tray (8-Ball / 9-Ball / Puzzle) + Left-extended 21-ball tray exclusively for Snooker!
+    this.poolTrayGroup = buildTrayVariant(0);
+    this.snookerTrayGroup = buildTrayVariant(0.42);
+    this.snookerTrayGroup.visible = false;
+    this.scene.add(this.poolTrayGroup, this.snookerTrayGroup);
   }
 
   public resetBallReturnTray(): void {
@@ -1243,8 +1387,8 @@ export class PoolScene {
       depthWrite: false,
     });
 
-    // Helper: creates a flanged metal roller + external drive pulley wheel that spins visibly
-    const createFlangedRoller = (width: number, radius: number): THREE.Group => {
+    // Helper: creates a flanged metal roller + external drive pulley wheel that spins in the exact belt direction
+    const createFlangedRoller = (width: number, radius: number, isRightSide: boolean): THREE.Group => {
       const g = new THREE.Group();
       const drum = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 16), steelMat);
       drum.rotation.x = Math.PI / 2;
@@ -1278,11 +1422,14 @@ export class PoolScene {
       const spoke = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.9, 0.004, 0.012), darkChassisMat);
       spoke.position.z = width * 0.5 + 0.016;
       g.add(spoke);
-      this.pulleyWheels.push(pulley);
+      if (isRightSide) this.rightPulleys.push(pulley);
+      else this.leftPulleys.push(pulley);
       return g;
     };
 
-    // Helper: precision twin-rail stainless guide gully with CNC U-clamps & vertical suspension struts
+    const apronBottomY = -0.180; // Exact underside of solid table cabinet apron
+
+    // Helper: precision twin-rail stainless guide gully with slope-aligned CNC U-clamps & bolted ceiling mounts
     const addPrecisionGuideTrack = (a: THREE.Vector3, b: THREE.Vector3) => {
       const dir = new THREE.Vector3().subVectors(b, a);
       const len = dir.length();
@@ -1293,63 +1440,84 @@ export class PoolScene {
       const side = new THREE.Vector3().crossVectors(dirNorm, this.upVec);
       if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
       else side.normalize();
+      const trackUp = new THREE.Vector3().crossVectors(side, dirNorm).normalize();
 
       const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirNorm);
+      // Full slope-aligned basis for U-clamps (X = side, Y = trackUp, Z = dirNorm)
+      const clampBasis = new THREE.Matrix4().makeBasis(side, trackUp, dirNorm);
+      const clampQuat = new THREE.Quaternion().setFromRotationMatrix(clampBasis);
+
       const railOffset = R * 0.86;
-      const railGeo = new THREE.CylinderGeometry(0.006, 0.006, len, 10);
+      const railGeo = new THREE.CylinderGeometry(0.0055, 0.0055, len, 10);
 
       for (const s of [-1, 1]) {
         // Lower main polished bearing rail
         const rail = new THREE.Mesh(railGeo, steelMat);
-        rail.position.copy(mid).addScaledVector(side, s * railOffset);
-        rail.position.y -= R * 0.56;
+        rail.position.copy(mid).addScaledVector(side, s * railOffset).addScaledVector(trackUp, -R * 0.56);
         rail.quaternion.copy(quat);
         mechGroup.add(rail);
 
         // Upper guard rail keeping fast balls cleanly aligned
-        const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, len, 8), aluminumMat);
-        guard.position.copy(mid).addScaledVector(side, s * (R * 1.12));
-        guard.position.y += R * 0.12;
+        const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, len, 8), aluminumMat);
+        guard.position.copy(mid).addScaledVector(side, s * (R * 1.12)).addScaledVector(trackUp, R * 0.12);
         guard.quaternion.copy(quat);
         mechGroup.add(guard);
       }
 
-      // CNC U-clamps + vertical hanger struts anchored up into table apron underside
-      const clampBaseGeo = new THREE.BoxGeometry(railOffset * 2.5, 0.008, 0.016);
-      const clampArmGeo = new THREE.BoxGeometry(0.007, 0.036, 0.014);
+      // Slope-aligned CNC U-clamps + vertical hanger rods capped with bolted apron mounting pads
+      const clampBaseGeo = new THREE.BoxGeometry(railOffset * 2.55, 0.007, 0.015);
+      const clampArmGeo = new THREE.BoxGeometry(0.0065, 0.034, 0.013);
+      const mountPadGeo = new THREE.CylinderGeometry(0.013, 0.014, 0.005, 12);
       const steps = Math.max(2, Math.floor(len / 0.24));
       for (let i = 1; i < steps; i++) {
         const t = i / steps;
         const pt = new THREE.Vector3().lerpVectors(a, b, t);
-        const yaw = Math.atan2(dirNorm.x, dirNorm.z);
 
         const clamp = new THREE.Group();
-        clamp.position.set(pt.x, pt.y - R * 0.85, pt.z);
-        clamp.rotation.y = yaw;
+        clamp.position.copy(pt).addScaledVector(trackUp, -R * 0.84);
+        clamp.quaternion.copy(clampQuat);
 
         const base = new THREE.Mesh(clampBaseGeo, darkChassisMat);
         clamp.add(base);
         for (const s of [-1, 1]) {
           const arm = new THREE.Mesh(clampArmGeo, darkChassisMat);
-          arm.position.set(s * (R * 1.14), 0.016, 0);
+          arm.position.set(s * (R * 1.14), 0.015, 0);
           clamp.add(arm);
         }
         mechGroup.add(clamp);
 
-        // Vertical ceiling suspension rod anchoring gully to table bottom (y = -0.175)
-        const rodTopY = -0.175;
-        const rodBotY = pt.y - R * 0.85;
-        if (rodTopY - rodBotY > 0.015) {
-          const rodH = rodTopY - rodBotY;
-          const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, rodH, 8), aluminumMat);
-          rod.position.set(pt.x, rodBotY + rodH * 0.5, pt.z);
-          mechGroup.add(rod);
+        // Twin outer trapeze ceiling hanger rods rising from the TOP of each outer U-clamp arm
+        // so the entire center ball passage stays 100% wide open and unobstructed!
+        const armTopOffset = 0.031;
+        for (const s of [-1, 1]) {
+          const armTopPos = clamp.position
+            .clone()
+            .addScaledVector(side, s * (R * 1.14))
+            .addScaledVector(trackUp, armTopOffset);
+          const rodH = apronBottomY - armTopPos.y;
+          if (rodH > 0.006) {
+            const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, rodH, 8), aluminumMat);
+            rod.position.set(armTopPos.x, armTopPos.y + rodH * 0.5, armTopPos.z);
+            mechGroup.add(rod);
+
+            const pad = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.008, 0.009, 0.004, 10),
+              steelMat
+            );
+            pad.position.set(armTopPos.x, apronBottomY - 0.002, armTopPos.z);
+            mechGroup.add(pad);
+          }
         }
       }
     };
 
-    const spineBallY = this.spineY + 0.014 + R;
-    const pocketExitY = -0.155;
+    const spineBeltTopY = this.spineY + 0.005;
+    // Ball sits EXACTLY flush (0.0mm air gap!) on top of the central conveyor belt cleats!
+    const spineBallY = spineBeltTopY + R;
+    const spineWidth = 0.088;
+    const spineMergeEdgeZ = spineWidth * 0.5 + 0.012; // 0.056m: pipes terminate flush at outer belt edge, NEVER over the belt!
+    // Strictly below apron underside (-0.180) so collector elbows & rails NEVER pierce the cabinet floor!
+    const pocketExitY = -0.214;
     const pocketNodes: Array<{ x: number; z: number; entryX: number }> = [
       { x: -HL - TABLE.CORNER_POCKET_OFFSET, z: -HW - TABLE.CORNER_POCKET_OFFSET, entryX: -1.12 },
       { x: HL + TABLE.CORNER_POCKET_OFFSET, z: -HW - TABLE.CORNER_POCKET_OFFSET, entryX: 1.12 },
@@ -1359,29 +1527,93 @@ export class PoolScene {
       { x: 0, z: HW + TABLE.SIDE_POCKET_OFFSET, entryX: 0 },
     ];
 
-    // 1. 6 Flanged Metallic Collector Funnels directly under pocket wells + precision guide gullies
-    const funnelGeo = new THREE.CylinderGeometry(0.052, 0.036, 0.045, 20, 1, true);
-    const flangeRingGeo = new THREE.TorusGeometry(0.052, 0.005, 8, 20);
-    flangeRingGeo.rotateX(Math.PI / 2);
+    // 1. 6 TRUE HOLLOW OPEN-THROUGH Collector Flanges + 90° Curved Drop Chute Tubes (concentric with pocket wells!)
+    const flangeRingShape = new THREE.Shape();
+    flangeRingShape.absarc(0, 0, 0.060, 0, Math.PI * 2, false);
+    const flangeInnerHole = new THREE.Path();
+    flangeInnerHole.absarc(0, 0, 0.042, 0, Math.PI * 2, true);
+    flangeRingShape.holes.push(flangeInnerHole);
+    const hollowCollarGeo = new THREE.ExtrudeGeometry(flangeRingShape, { depth: 0.008, bevelEnabled: false });
+    hollowCollarGeo.rotateX(-Math.PI / 2);
+
+    const boltGeo = new THREE.CylinderGeometry(0.0038, 0.0038, 0.006, 6);
+    const chuteTubeMat = new THREE.MeshStandardMaterial({
+      color: '#181e29',
+      roughness: 0.62,
+      metalness: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const chuteRimMat = new THREE.MeshStandardMaterial({
+      color: '#788496',
+      roughness: 0.25,
+      metalness: 0.88,
+      side: THREE.DoubleSide,
+    });
 
     for (const p of pocketNodes) {
-      const funnel = new THREE.Mesh(funnelGeo, aluminumMat);
-      funnel.position.set(p.x, pocketExitY + 0.012, p.z);
-      mechGroup.add(funnel);
+      // Exact pocket coordinates (concentric with the hollow pocket shaft above — ZERO offset!)
+      const cx = p.x;
+      const cz = p.z;
 
-      const flange = new THREE.Mesh(flangeRingGeo, steelMat);
-      flange.position.set(p.x, pocketExitY + 0.034, p.z);
-      mechGroup.add(flange);
+      // Open-center bolted CNC flange ring flush under the perforated cabinet floor
+      const collar = new THREE.Mesh(hollowCollarGeo, steelMat);
+      collar.position.set(cx, apronBottomY - 0.008, cz);
+      mechGroup.add(collar);
 
-      addPrecisionGuideTrack(
-        new THREE.Vector3(p.x, pocketExitY, p.z),
-        new THREE.Vector3(p.entryX, spineBallY, 0)
-      );
+      for (let b = 0; b < 4; b++) {
+        const ang = (b * Math.PI) / 2 + Math.PI / 4;
+        const bolt = new THREE.Mesh(boltGeo, aluminumMat);
+        bolt.position.set(cx + Math.cos(ang) * 0.051, apronBottomY - 0.010, cz + Math.sin(ang) * 0.051);
+        mechGroup.add(bolt);
+      }
+
+      // Compute exact horizontal unit direction from pocket toward flush side-entry edge of central conveyor
+      const sideSign = Math.sign(cz) || 1;
+      const mergeZ = sideSign * spineMergeEdgeZ;
+      const toSpineX = p.entryX - cx;
+      const toSpineZ = mergeZ - cz;
+      const toSpineLen = Math.hypot(toSpineX, toSpineZ) || 1;
+      const ux = toSpineX / toSpineLen;
+      const uz = toSpineZ / toSpineLen;
+
+      // True hollow open-ended 90° curved drop chute tube (no closed sphere, no blocking end-cap!)
+      const elbowStart = new THREE.Vector3(cx, apronBottomY - 0.002, cz);
+      const elbowMid = new THREE.Vector3(cx, pocketExitY, cz);
+      const elbowEnd = new THREE.Vector3(cx + ux * 0.058, pocketExitY - 0.003, cz + uz * 0.058);
+      const curve = new THREE.QuadraticBezierCurve3(elbowStart, elbowMid, elbowEnd);
+      const chuteGeo = new THREE.TubeGeometry(curve, 14, 0.036, 18, false);
+      const chuteMesh = new THREE.Mesh(chuteGeo, chuteTubeMat);
+      mechGroup.add(chuteMesh);
+
+      // Open metallic mouth bezel ring around the curved chute exit
+      const exitDir = new THREE.Vector3().subVectors(elbowEnd, elbowMid).normalize();
+      const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0038, 10, 20), chuteRimMat);
+      mouthRing.position.copy(elbowEnd);
+      mouthRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), exitDir);
+      mechGroup.add(mouthRing);
+
+      // Twin stainless rails terminate FLUSH at the conveyor outer side edge (z = ±0.056), NEVER protruding over the belt!
+      addPrecisionGuideTrack(elbowEnd, new THREE.Vector3(p.entryX, spineBallY, mergeZ));
+
+      // Flush stainless side-entry apron ramp + twin flared entry guide cheeks guiding balls smoothly onto the belt
+      const entryRamp = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.008, 0.022), steelMat);
+      entryRamp.position.set(p.entryX, spineBeltTopY - 0.004, sideSign * (spineWidth * 0.5 + 0.008));
+      mechGroup.add(entryRamp);
+      for (const sx of [-1, 1]) {
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.034, 0.024), aluminumMat);
+        cheek.position.set(p.entryX + sx * 0.044, this.spineY + 0.020, sideSign * (spineWidth * 0.5 + 0.016));
+        cheek.rotation.y = -sx * sideSign * 0.28;
+        mechGroup.add(cheek);
+      }
     }
 
     // 2. Central Extruded Aluminum Motorized Conveyor Gantry (x = -1.22 .. +1.22, z = 0)
+    // Features DUAL COUNTER-RUNNING BELTS meeting at x = elevatorX (+0.44):
+    // - Left Belt (-1.20 .. +0.396) moves RIGHTWARD (+X) toward the elevator gate
+    // - Right Belt (+0.484 .. +1.20) moves LEFTWARD (-X) toward the elevator gate
     const spineLen = 2.44;
-    const spineWidth = 0.088;
+    const spineMinX = -spineLen * 0.5;
+    const spineMaxX = spineLen * 0.5;
 
     // Lower dark anodized C-channel chassis
     const spineBed = new THREE.Mesh(
@@ -1391,54 +1623,164 @@ export class PoolScene {
     spineBed.position.set(0, this.spineY - 0.009, 0);
     mechGroup.add(spineBed);
 
-    // Brushed aluminum extruded side rails along chassis
-    for (const sz of [-1, 1]) {
-      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(spineLen + 0.02, 0.016, 0.009), aluminumMat);
-      sideBeam.position.set(0, this.spineY - 0.006, sz * (spineWidth * 0.5 + 0.014));
-      mechGroup.add(sideBeam);
+    // Sculpted end-stop bumper bulkheads closing BOTH left (-1.22) and right (+1.22) ends of the conveyor gantry!
+    const endCapBodyGeo = new THREE.BoxGeometry(0.014, 0.068, spineWidth + 0.028);
+    const endCapPadGeo = new THREE.BoxGeometry(0.006, 0.044, spineWidth + 0.006);
+    const endCapTopGeo = new THREE.BoxGeometry(0.018, 0.007, spineWidth + 0.032);
+    for (const sx of [-1, 1]) {
+      const endBody = new THREE.Mesh(endCapBodyGeo, darkChassisMat);
+      endBody.position.set(sx * (spineLen * 0.5 + 0.005), this.spineY + 0.017, 0);
+      mechGroup.add(endBody);
 
-      // Translucent smoked-acrylic inspection side-shields (lets you clearly watch balls gliding inside!)
-      const acrylicShield = new THREE.Mesh(
-        new THREE.BoxGeometry(spineLen - 0.04, 0.044, 0.005),
-        acrylicMat
-      );
-      acrylicShield.position.set(0, this.spineY + 0.024, sz * (spineWidth * 0.5 + 0.009));
-      mechGroup.add(acrylicShield);
+      const endPad = new THREE.Mesh(endCapPadGeo, rubberMat);
+      endPad.position.set(sx * (spineLen * 0.5 - 0.004), this.spineY + 0.026, 0);
+      mechGroup.add(endPad);
 
-      // Sleek top stainless retainer bar on acrylic shield
-      const topBar = new THREE.Mesh(new THREE.BoxGeometry(spineLen - 0.02, 0.006, 0.008), steelMat);
-      topBar.position.set(0, this.spineY + 0.048, sz * (spineWidth * 0.5 + 0.009));
-      mechGroup.add(topBar);
+      const endTop = new THREE.Mesh(endCapTopGeo, steelMat);
+      endTop.position.set(sx * (spineLen * 0.5 + 0.005), this.spineY + 0.053, 0);
+      mechGroup.add(endTop);
     }
 
-    // Moving cleated rubber conveyor belt
-    this.conveyorBeltTex = createConveyorBeltTexture();
-    const beltMat = new THREE.MeshStandardMaterial({
-      map: this.conveyorBeltTex,
+    // Side rails + smoked acrylic inspection shields with CLEAN OPEN PORTALS at all 6 pipe merge points AND the elevator gate!
+    const addSpineSideSegment = (x0: number, x1: number, sz: number) => {
+      const segLen = x1 - x0;
+      if (segLen < 0.015) return;
+      const midX = (x0 + x1) * 0.5;
+      const sideBeam = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.016, 0.009), aluminumMat);
+      sideBeam.position.set(midX, this.spineY - 0.006, sz * (spineWidth * 0.5 + 0.014));
+      mechGroup.add(sideBeam);
+
+      const acrylicShield = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.044, 0.005), acrylicMat);
+      acrylicShield.position.set(midX, this.spineY + 0.024, sz * (spineWidth * 0.5 + 0.009));
+      mechGroup.add(acrylicShield);
+
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.006, 0.008), steelMat);
+      topBar.position.set(midX, this.spineY + 0.048, sz * (spineWidth * 0.5 + 0.009));
+      mechGroup.add(topBar);
+    };
+
+    const mergeHalfW = 0.044;
+    const gateMinX = this.elevatorX - 0.052;
+    const gateMaxX = this.elevatorX + 0.052;
+    // Back wall (sz = -1): open at the 3 back pocket entry portals (-1.12, 0, +1.12)
+    addSpineSideSegment(spineMinX, -1.12 - mergeHalfW, -1);
+    addSpineSideSegment(-1.12 + mergeHalfW, -mergeHalfW, -1);
+    addSpineSideSegment(mergeHalfW, 1.12 - mergeHalfW, -1);
+    addSpineSideSegment(1.12 + mergeHalfW, spineMaxX, -1);
+
+    // Front wall (sz = +1): open at the 3 front pocket entry portals (-1.12, 0, +1.12) AND the elevator exit gate (+0.44)
+    addSpineSideSegment(spineMinX, -1.12 - mergeHalfW, 1);
+    addSpineSideSegment(-1.12 + mergeHalfW, -mergeHalfW, 1);
+    addSpineSideSegment(mergeHalfW, gateMinX, 1);
+    addSpineSideSegment(gateMaxX, 1.12 - mergeHalfW, 1);
+    addSpineSideSegment(1.12 + mergeHalfW, spineMaxX, 1);
+
+    // Dual Counter-Running Cleated Rubber Conveyor Belts!
+    const beltMinX = -1.20;
+    const beltMaxX = 1.20;
+    const transferHalfW = 0.044;
+    const leftBeltLen = (this.elevatorX - transferHalfW) - beltMinX;
+    const rightBeltLen = beltMaxX - (this.elevatorX + transferHalfW);
+
+    this.conveyorBeltLeftTex = createConveyorBeltTexture();
+    this.conveyorBeltLeftTex.repeat.set(9, 1);
+    const leftBeltMat = new THREE.MeshStandardMaterial({
+      map: this.conveyorBeltLeftTex,
       roughness: 0.72,
       metalness: 0.12,
     });
-    const spineBelt = new THREE.Mesh(new THREE.PlaneGeometry(spineLen - 0.04, spineWidth), beltMat);
-    spineBelt.rotation.x = -Math.PI / 2;
-    spineBelt.position.set(0, this.spineY + 0.005, 0);
-    mechGroup.add(spineBelt);
+    const leftBelt = new THREE.Mesh(new THREE.PlaneGeometry(leftBeltLen, spineWidth), leftBeltMat);
+    leftBelt.rotation.x = -Math.PI / 2;
+    leftBelt.position.set(beltMinX + leftBeltLen * 0.5, spineBeltTopY, 0);
+    mechGroup.add(leftBelt);
 
-    // 7 Flanged Drive Rollers + External Copper Pulleys along the conveyor spine
-    const rollerXs = [-1.18, -0.78, -0.38, 0, 0.44, 0.82, 1.18];
-    for (const rx of rollerXs) {
-      const rGroup = createFlangedRoller(spineWidth + 0.008, 0.014);
-      rGroup.position.set(rx, this.spineY - 0.008, 0);
-      mechGroup.add(rGroup);
-      this.conveyorRollers.push(rGroup as unknown as THREE.Mesh);
+    this.conveyorBeltRightTex = createConveyorBeltTexture();
+    this.conveyorBeltRightTex.repeat.set(4, 1);
+    const rightBeltMat = new THREE.MeshStandardMaterial({
+      map: this.conveyorBeltRightTex,
+      roughness: 0.72,
+      metalness: 0.12,
+    });
+    const rightBelt = new THREE.Mesh(new THREE.PlaneGeometry(rightBeltLen, spineWidth), rightBeltMat);
+    rightBelt.rotation.x = -Math.PI / 2;
+    rightBelt.position.set(this.elevatorX + transferHalfW + rightBeltLen * 0.5, spineBeltTopY, 0);
+    mechGroup.add(rightBelt);
+
+    // Low-friction brushed stainless transfer deck at x = elevatorX bridging Left Belt, Right Belt & Forward Elevator!
+    const transferDeck = new THREE.Mesh(new THREE.BoxGeometry(transferHalfW * 2, 0.008, spineWidth + 0.024), steelMat);
+    transferDeck.position.set(this.elevatorX, spineBeltTopY - 0.004, 0.008);
+    mechGroup.add(transferDeck);
+
+    // Sculpted Bidirectional Mechanical Diverter Bumper Block on the back edge of the transfer deck:
+    // Deflects incoming balls from BOTH Left Belt (+X) and Right Belt (-X) smoothly 90° forward (+Z) onto the elevator!
+    const diverterGroup = new THREE.Group();
+    diverterGroup.position.set(this.elevatorX, spineBeltTopY, 0);
+
+    // Curved rear backstop housing behind transfer deck (z = -0.048)
+    const divBack = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.044, 0.014), darkChassisMat);
+    divBack.position.set(0, 0.022, -spineWidth * 0.5 - 0.004);
+    diverterGroup.add(divBack);
+
+    // Twin 45° rubber-cushioned V-guide deflectors steering left/right balls cleanly toward the front elevator mouth!
+    const wingGeo = new THREE.BoxGeometry(0.046, 0.036, 0.012);
+    const padGeo = new THREE.BoxGeometry(0.044, 0.024, 0.005);
+    for (const sx of [-1, 1]) {
+      const wing = new THREE.Mesh(wingGeo, steelMat);
+      wing.position.set(sx * 0.038, 0.019, -0.026);
+      wing.rotation.y = sx * 0.62;
+      diverterGroup.add(wing);
+
+      const bumperPad = new THREE.Mesh(padGeo, rubberMat);
+      bumperPad.position.set(sx * 0.035, 0.019, -0.021);
+      bumperPad.rotation.y = sx * 0.62;
+      diverterGroup.add(bumperPad);
+
+      // Subtle glowing cyan chevron accent strip on top of diverter wing
+      const accent = new THREE.Mesh(
+        new THREE.BoxGeometry(0.036, 0.004, 0.005),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+      );
+      accent.position.set(sx * 0.038, 0.038, -0.026);
+      accent.rotation.y = sx * 0.62;
+      diverterGroup.add(accent);
     }
 
-    // External side rubber timing belt loop visibly linking all front pulley wheels!
+    // Center rounded bumper boss at the V apex (prevents head-on stalling between left & right balls)
+    const apexBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.038, 12), rubberMat);
+    apexBoss.position.set(0, 0.019, -0.034);
+    diverterGroup.add(apexBoss);
+
+    mechGroup.add(diverterGroup);
+
+    // Drive Rollers + External Copper Pulleys split cleanly into Left-Belt (+X) and Right-Belt (-X) groups!
+    const leftRollerXs = [-1.18, -0.78, -0.38, 0, 0.36];
+    for (const rx of leftRollerXs) {
+      const rGroup = createFlangedRoller(spineWidth + 0.008, 0.014, false);
+      rGroup.position.set(rx, this.spineY - 0.008, 0);
+      mechGroup.add(rGroup);
+      this.leftRollers.push(rGroup as unknown as THREE.Mesh);
+    }
+    const rightRollerXs = [0.52, 0.86, 1.18];
+    for (const rx of rightRollerXs) {
+      const rGroup = createFlangedRoller(spineWidth + 0.008, 0.014, true);
+      rGroup.position.set(rx, this.spineY - 0.008, 0);
+      mechGroup.add(rGroup);
+      this.rightRollers.push(rGroup as unknown as THREE.Mesh);
+    }
+
+    // Separate Left & Right external side rubber timing belt loops (split cleanly at the elevator gate!)
     const timingBeltZ = spineWidth * 0.5 + 0.020;
-    const timingTop = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.004, 0.007), rubberMat);
-    timingTop.position.set(0, this.spineY + 0.008, timingBeltZ);
-    const timingBot = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.004, 0.007), rubberMat);
-    timingBot.position.set(0, this.spineY - 0.024, timingBeltZ);
-    mechGroup.add(timingTop, timingBot);
+    const addTimingLoop = (x0: number, x1: number) => {
+      const l = x1 - x0;
+      const mx = (x0 + x1) * 0.5;
+      const tTop = new THREE.Mesh(new THREE.BoxGeometry(l, 0.004, 0.007), rubberMat);
+      tTop.position.set(mx, this.spineY + 0.008, timingBeltZ);
+      const tBot = new THREE.Mesh(new THREE.BoxGeometry(l, 0.004, 0.007), rubberMat);
+      tBot.position.set(mx, this.spineY - 0.024, timingBeltZ);
+      mechGroup.add(tTop, tBot);
+    };
+    addTimingLoop(-1.18, 0.36);
+    addTimingLoop(0.52, 1.18);
 
     // 3. Detailed Finned Servo Drive Motor Assembly + Armored Conduit + Status LED Bar
     const motorGroup = new THREE.Group();
@@ -1478,16 +1820,31 @@ export class PoolScene {
     ledBar.position.set(0, 0.012, 0.042);
     motorGroup.add(ledBar);
 
-    // Armored power conduit rising neatly into table underside
-    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.13, 8), rubberMat);
-    conduit.position.set(-0.05, 0.065, -0.02);
+    // Armored power conduit rising cleanly into a bolted industrial junction box flush on apron underside
+    const conduitTopY = apronBottomY - (this.spineY - 0.008); // Local Y of apron bottom relative to motorGroup
+    const conduitH = Math.max(0.04, conduitTopY - 0.02);
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, conduitH, 8), rubberMat);
+    conduit.position.set(-0.05, 0.02 + conduitH * 0.5, -0.02);
     motorGroup.add(conduit);
+
+    const glandNut = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 6), copperMat);
+    glandNut.position.set(-0.05, 0.024, -0.02);
+    motorGroup.add(glandNut);
+
+    const jBox = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.022, 0.052), darkChassisMat);
+    jBox.position.set(-0.05, conduitTopY - 0.011, -0.02);
+    motorGroup.add(jBox);
+    const jBoxLid = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.004, 0.056), aluminumMat);
+    jBoxLid.position.set(-0.05, conduitTopY - 0.023, -0.02);
+    motorGroup.add(jBoxLid);
 
     mechGroup.add(motorGroup);
 
-    // 4. Precision Front Inclined Motorized Belt Elevator (feeds cleanly up into the open hollow tray portal!)
-    const elevStart = new THREE.Vector3(this.elevatorX, spineBallY, 0);
-    const elevEnd = new THREE.Vector3(this.elevatorX, this.trayY + 0.008 + R, this.trayZ);
+    // 4. Precision Front Inclined Motorized Belt Elevator:
+    // Positioned STRICTLY IN FRONT of the central conveyor (z = +0.058 .. trayZ) and lowered flush to belt level
+    // so NOTHING overlaps or sits above the central conveyor belt! Balls sit tangentially with 0.0mm air gap!
+    const elevStart = new THREE.Vector3(this.elevatorX, spineBallY - 0.003, this.elevStartZ);
+    const elevEnd = new THREE.Vector3(this.elevatorX, this.trayY + 0.007 + R, this.trayZ);
     const elevVec = new THREE.Vector3().subVectors(elevEnd, elevStart);
     const elevLen = elevVec.length();
     const elevMid = new THREE.Vector3().addVectors(elevStart, elevEnd).multiplyScalar(0.5);
@@ -1501,8 +1858,15 @@ export class PoolScene {
       metalness: 0.12,
     });
 
+    // Exact perpendicular surface normal of the sloped belt so ball bottom kisses belt plane with 0.0mm gap!
+    const beltNormalY = Math.cos(elevPitch);
+    const beltNormalZ = -Math.sin(elevPitch);
     const elevGroup = new THREE.Group();
-    elevGroup.position.set(elevMid.x, elevMid.y - R * 0.92, elevMid.z);
+    elevGroup.position.set(
+      elevMid.x,
+      elevMid.y - beltNormalY * (R + 0.013),
+      elevMid.z - beltNormalZ * (R + 0.013)
+    );
     elevGroup.rotation.x = -elevPitch;
 
     const elevFrame = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.022, elevLen), darkChassisMat);
@@ -1531,22 +1895,88 @@ export class PoolScene {
       elevGroup.add(railTop);
     }
 
-    // Elevator flanged top, mid & bottom drive rollers
-    const elevRollerGeo = new THREE.CylinderGeometry(0.013, 0.013, 0.106, 14);
+    // Elevator flanged top, mid & bottom drive rollers (tucked cleanly inside elevator chassis)
+    const elevRollerGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.102, 14);
     elevRollerGeo.rotateZ(Math.PI / 2);
     for (const rz of [-elevLen * 0.45, 0, elevLen * 0.45]) {
       const er = new THREE.Mesh(elevRollerGeo, steelMat);
-      er.position.set(0, -0.002, rz);
+      er.position.set(0, -0.001, rz);
       elevGroup.add(er);
-      this.conveyorRollers.push(er);
+      this.elevatorRollers.push(er);
     }
 
     mechGroup.add(elevGroup);
+
+    // 4b. Open-Throat Inner Frame + Sleek Exterior Under-Portal Belly Cowl (clean factory-molded front look, 100% open inside!)
+    const frontApronZ = TABLE.HALF_WIDTH + TABLE.RAIL_WIDTH - 0.009;
+    const shroudGroup = new THREE.Group();
+    shroudGroup.position.set(this.elevatorX, 0, frontApronZ);
+
+    // Flush side-skirt fairings cleanly sealing the exterior gap between front apron and return portal (leaving interior shaft 100% open!)
+    const portalFrontZ = this.trayZ + 0.039 - frontApronZ; // ~0.090m proud of front apron
+    const fairingH = Math.abs(apronBottomY - (this.trayY - 0.008)); // ~0.128m vertical span below tray
+    for (const sx of [-1, 1]) {
+      // Sculpted right-triangular side fairing from front apron edge up to front tray lip
+      const sideShape = new THREE.Shape();
+      sideShape.moveTo(0, apronBottomY);
+      sideShape.lineTo(portalFrontZ, this.trayY - 0.008);
+      sideShape.lineTo(portalFrontZ, this.trayY + 0.006);
+      sideShape.lineTo(0, -0.008);
+      sideShape.closePath();
+      const sideGeo = new THREE.ExtrudeGeometry(sideShape, { depth: 0.009, bevelEnabled: false });
+      sideGeo.rotateY(-Math.PI / 2); // Shape +X -> world +Z, Shape +Y -> world +Y
+      const sideSkirt = new THREE.Mesh(sideGeo, darkChassisMat);
+      sideSkirt.position.set(sx * 0.056 + (sx < 0 ? 0.0045 : 0.0045), 0, 0);
+      shroudGroup.add(sideSkirt);
+
+      // Brushed stainless edge trim along the diagonal underside lip
+      const diagLen = Math.hypot(portalFrontZ, fairingH);
+      const diagAngle = Math.atan2(fairingH, portalFrontZ);
+      const trimBar = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, diagLen + 0.008), steelMat);
+      trimBar.position.set(sx * 0.057, (apronBottomY + this.trayY - 0.008) * 0.5, portalFrontZ * 0.5);
+      trimBar.rotation.x = -diagAngle;
+      shroudGroup.add(trimBar);
+
+      // Open underside structural side rails flanking the real floor notch (leaving center shaft 100% open!)
+      const notchLen = frontApronZ - 0.085;
+      const underRail = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, notchLen), steelMat);
+      underRail.position.set(sx * 0.062, apronBottomY - 0.006, -notchLen * 0.5);
+      shroudGroup.add(underRail);
+    }
+
+    // Sleek angled exterior belly fairing plate closing the visible underside gap beneath the front tray portal
+    // (sits strictly BELOW the inclined elevator chassis so ZERO clipping occurs internally!)
+    const bellyLen = Math.hypot(portalFrontZ, fairingH);
+    const bellyAngle = Math.atan2(fairingH, portalFrontZ);
+    const bellyPlate = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.009, bellyLen + 0.006), darkChassisMat);
+    bellyPlate.position.set(0, (apronBottomY + this.trayY - 0.008) * 0.5 - 0.004, portalFrontZ * 0.5 + 0.002);
+    bellyPlate.rotation.x = -bellyAngle;
+    shroudGroup.add(bellyPlate);
+
+    // Matching brushed-steel lower horizontal lip tying the belly fairing cleanly into the front apron trim
+    const bottomLip = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.014, 0.014), steelMat);
+    bottomLip.position.set(0, -0.174, 0.002);
+    shroudGroup.add(bottomLip);
+
+    // Open-ended back edge lip of floor cutout at z = +0.085
+    const notchBackLip = new THREE.Mesh(new THREE.BoxGeometry(0.136, 0.012, 0.012), steelMat);
+    notchBackLip.position.set(0, apronBottomY - 0.006, -(frontApronZ - 0.085));
+    shroudGroup.add(notchBackLip);
+
+    // Low side-only intake guide rails at central spine gate (zero solid block across the moving belt!)
+    for (const sx of [-1, 1]) {
+      const gateCheek = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.036, 0.032), aluminumMat);
+      gateCheek.position.set(this.elevatorX + sx * 0.052, this.spineY + 0.020, spineWidth * 0.5 + 0.012);
+      mechGroup.add(gateCheek);
+    }
+
+    mechGroup.add(shroudGroup);
     this.scene.add(mechGroup);
   }
 
   public setFeltTheme(theme: FeltTheme): void {
-    const tex = createFeltTextures(theme);
+    this.currentFeltTheme = theme;
+    const tex = createFeltTextures(theme, this.isSnookerMode);
     const palette = FELT_THEMES[theme];
     const mat = this.feltMesh.material as THREE.MeshStandardMaterial;
     mat.map?.dispose();
@@ -1568,14 +1998,35 @@ export class PoolScene {
     }
   }
 
+  /**
+   * Switches 3D table markings (Baulk D-Zone + 6 color spots) and ball textures cleanly between
+   * Pool (8-Ball / 9-Ball numbered) and Championship Snooker (15 crimson reds + 6 pure colors).
+   */
+  public setSnookerMode(enabled: boolean): void {
+    if (this.isSnookerMode === enabled) return;
+    this.isSnookerMode = enabled;
+    if (this.poolTrayGroup && this.snookerTrayGroup) {
+      this.poolTrayGroup.visible = !enabled;
+      this.snookerTrayGroup.visible = enabled;
+    }
+    this.setFeltTheme(this.currentFeltTheme);
+
+    for (let id = 0; id < this.ballMeshes.length; id++) {
+      const mat = this.ballMeshes[id].material as THREE.MeshPhysicalMaterial;
+      mat.map = enabled ? createSnookerBallTexture(id) : this.poolBallTextures[id];
+      mat.needsUpdate = true;
+    }
+  }
+
   private buildBalls(): void {
     const R = TABLE.BALL_RADIUS;
     const sphereGeo = new THREE.SphereGeometry(R, 36, 28);
     const shadowTex = createContactShadowTexture();
     const shadowGeo = new THREE.PlaneGeometry(R * 2.55, R * 2.55);
 
-    for (let id = 0; id < 16; id++) {
-      const tex = createBallTexture(id);
+    for (let id = 0; id < SNOOKER.TOTAL_BALLS; id++) {
+      const tex = id < 16 ? createBallTexture(id) : createSnookerBallTexture(id);
+      this.poolBallTextures.push(tex);
       const mat = new THREE.MeshPhysicalMaterial({
         map: tex,
         roughness: 0.085,
@@ -1865,6 +2316,21 @@ export class PoolScene {
     this.kitchenOverlay.position.set(-TABLE.HALF_LENGTH + kitchenLen * 0.5, 0.002, 0);
     this.kitchenOverlay.visible = false;
     this.scene.add(this.kitchenOverlay);
+
+    // Snooker Baulk D-Zone glowing semicircle highlight for D-zone ball-in-hand placement!
+    const dGeo = new THREE.CircleGeometry(SNOOKER.D_RADIUS, 36, Math.PI * 0.5, Math.PI);
+    dGeo.rotateX(-Math.PI / 2);
+    const dMat = new THREE.MeshBasicMaterial({
+      color: '#4ade80',
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.snookerDOverlay = new THREE.Mesh(dGeo, dMat);
+    this.snookerDOverlay.position.set(SNOOKER.BAULK_X, 0.0024, 0);
+    this.snookerDOverlay.visible = false;
+    this.scene.add(this.snookerDOverlay);
   }
 
   private buildPocketCallMarkers(): void {
@@ -1943,6 +2409,124 @@ export class PoolScene {
     this.cueAccentMat.emissive.set(skin.accent);
     this.cueWrapMat.color.set(skin.wrap);
     this.cueButtMat.color.set(skin.butt);
+  }
+
+  /**
+   * Real-time 3D Arena Theme switch ('tournament' | 'cyber-neon' | 'vintage-lodge').
+   */
+  public setArenaTheme(themeId: ArenaTheme): void {
+    const pal = ARENA_THEMES[themeId] ?? ARENA_THEMES.tournament;
+    this.scene.background = new THREE.Color(pal.bgHex);
+    this.scene.fog = new THREE.FogExp2(pal.fogHex, themeId === 'cyber-neon' ? 0.052 : 0.048);
+
+    if (this.hemiLight) {
+      this.hemiLight.color.set(pal.ambientHex);
+      this.hemiLight.groundColor.set(pal.floorHex);
+      this.hemiLight.intensity = themeId === 'vintage-lodge' ? 1.15 : 1.05;
+    }
+    if (this.ambLight) {
+      this.ambLight.color.set(pal.ambientHex);
+      this.ambLight.intensity = pal.ambientIntensity * 0.56;
+    }
+    if (this.mainDirLight) {
+      this.mainDirLight.color.set(pal.spotHex);
+      this.mainDirLight.intensity = themeId === 'vintage-lodge' ? 2.15 : 2.0;
+    }
+    for (const sp of this.spotLights) {
+      sp.color.set(pal.spotHex);
+      sp.intensity = pal.spotIntensity * 0.76;
+    }
+    if (this.fillPointLights.length >= 2) {
+      this.fillPointLights[0].color.set(pal.trimHex);
+      this.fillPointLights[1].color.set(pal.accentHex);
+    }
+    if (this.arenaFloorMat) {
+      this.arenaFloorMat.color.set(themeId === 'tournament' ? '#ffffff' : pal.floorHex);
+      if (themeId === 'vintage-lodge') this.arenaFloorMat.color.set('#d9b08c');
+      if (themeId === 'cyber-neon') this.arenaFloorMat.color.set('#a5b4fc');
+    }
+    if (this.arenaWallMat) this.arenaWallMat.color.set(pal.wallHex);
+    if (this.arenaTierMat) this.arenaTierMat.color.set(pal.floorHex);
+    if (this.arenaColMat) this.arenaColMat.color.set(pal.wallHex);
+    for (const tm of this.arenaTrimMats) {
+      tm.color.set(pal.trimHex);
+      tm.opacity = themeId === 'cyber-neon' ? 0.85 : themeId === 'vintage-lodge' ? 0.45 : 0.65;
+    }
+    if (this.arenaLampDiffuserMat) this.arenaLampDiffuserMat.color.set(pal.lampGlowHex);
+    if (this.underglowMat) this.underglowMat.color.set(pal.trimHex);
+    if (this.underglowLight) this.underglowLight.color.set(pal.trimHex);
+  }
+
+  /**
+   * Real-time Mobile/Desktop Graphics Quality Preset ('ultra' | 'balanced' | 'saver').
+   */
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    const cfg = GRAPHICS_QUALITIES[quality] ?? GRAPHICS_QUALITIES.balanced;
+    this.maxPixelRatio = cfg.maxDpr;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
+    this.renderer.shadowMap.enabled = cfg.shadows;
+    if (this.mainDirLight) {
+      this.mainDirLight.castShadow = cfg.shadows;
+    }
+    const enableExtraLights = quality !== 'saver';
+    for (const fl of this.fillPointLights) {
+      fl.visible = enableExtraLights;
+    }
+    if (this.underglowLight) {
+      this.underglowLight.visible = enableExtraLights;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /**
+   * Interactive Cue Chalking Ritual: spawns 24 drifting blue chalk dust particles right at the cue tip
+   * and plays a crisp 0.36s micro-rub animation on the cue stick!
+   */
+  public triggerChalkEffect(cueX: number, cueZ: number): void {
+    this.cueChalkAnim = 1.0;
+
+    // Locate the real 3D cue tip world coordinates when visible, fallback near cue ball
+    const tipWorld = new THREE.Vector3();
+    if (this.cuePivot.visible) {
+      this.cueStickGroup.updateWorldMatrix(true, false);
+      tipWorld.set(0, 0, 0).applyMatrix4(this.cueStickGroup.matrixWorld);
+    } else {
+      const dirX = Math.cos(this.aimAngle);
+      const dirZ = Math.sin(this.aimAngle);
+      tipWorld.set(
+        cueX - dirX * (TABLE.BALL_RADIUS + 0.025),
+        TABLE.BALL_RADIUS + 0.02,
+        cueZ - dirZ * (TABLE.BALL_RADIUS + 0.025)
+      );
+    }
+
+    const geo = new THREE.SphereGeometry(0.0042, 6, 6);
+    const palette = ['#38bdf8', '#7dd3fc', '#bae6fd', '#60a5fa'];
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.random() * 0.016;
+      m.position.set(
+        tipWorld.x + Math.cos(ang) * rad,
+        tipWorld.y + (Math.random() - 0.35) * 0.016,
+        tipWorld.z + Math.sin(ang) * rad
+      );
+      this.scene.add(m);
+      this.chalkParticles.push({
+        mesh: m,
+        vx: Math.cos(ang) * (0.08 + Math.random() * 0.16),
+        vy: 0.12 + Math.random() * 0.22,
+        vz: Math.sin(ang) * (0.08 + Math.random() * 0.16),
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.28,
+      });
+    }
   }
 
   public updateArenaScoreboard(data: ScoreboardRenderData): void {
@@ -2134,35 +2718,76 @@ export class PoolScene {
       // Compact sleek 3D avatar scale
       const radius = opts.role === 'spectator' ? 0.058 : 0.052;
 
-      // Glossy 3D Sphere Head (u=0.5 faces local +X, matching yaw = atan2(z, x) via rotation.y = -yaw!)
+      // Glossy 3D Sculpted Stylized Head (u=0.5 faces local +X, matching yaw = atan2(z, x) via rotation.y = -yaw!)
       const headMat = new THREE.MeshPhysicalMaterial({
         map: faceTex,
-        roughness: 0.18,
-        metalness: 0.04,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.08,
+        roughness: 0.15,
+        metalness: 0.05,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06,
         transparent: true,
         opacity: 1,
       });
-      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 18), headMat);
+      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), headMat);
       headMesh.castShadow = true;
       group.add(headMesh);
 
-      // Soft glowing levitation ring floating cleanly beneath the avatar
-      const haloGeo = new THREE.RingGeometry(radius * 0.7, radius * 0.96, 24);
+      // Sculpted 3D character accessory group (sunglasses / devil horns / cowboy hat / robot antenna / cat ears / crown!)
+      const accessoryGroup = new THREE.Group();
+      this.populateAvatarAccessories(accessoryGroup, baseEmoji, radius, haloHex);
+      headMesh.add(accessoryGroup);
+
+      // Stylized floating championship tuxedo bow-tie beneath the head!
+      const bowTieMat = new THREE.MeshStandardMaterial({
+        color: haloHex,
+        roughness: 0.28,
+        metalness: 0.35,
+        emissive: haloHex,
+        emissiveIntensity: 0.18,
+      });
+      const bowGroup = new THREE.Group();
+      bowGroup.position.set(radius * 0.42, -(radius * 1.12), 0);
+      for (const sz of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.20, radius * 0.38, 8), bowTieMat);
+        wing.rotation.x = sz * (Math.PI / 2);
+        wing.scale.set(0.45, 1, 1);
+        wing.position.z = sz * radius * 0.18;
+        bowGroup.add(wing);
+      }
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.11, 10, 8), bowTieMat);
+      bowGroup.add(knot);
+      headMesh.add(bowGroup);
+
+      // Dual concentric glowing levitation rings floating cleanly beneath the avatar
+      const haloGeo = new THREE.RingGeometry(radius * 0.68, radius * 0.94, 32);
       haloGeo.rotateX(-Math.PI / 2);
       const haloMat = new THREE.MeshBasicMaterial({
         color: haloHex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.78,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const halo = new THREE.Mesh(haloGeo, haloMat);
-      halo.position.y = -(radius + 0.016);
+      halo.position.y = -(radius + 0.022);
       group.add(halo);
 
-      // Floating nickname badge sprite above the avatar
+      const outerHaloGeo = new THREE.RingGeometry(radius * 1.12, radius * 1.24, 32);
+      outerHaloGeo.rotateX(-Math.PI / 2);
+      const outerHalo = new THREE.Mesh(
+        outerHaloGeo,
+        new THREE.MeshBasicMaterial({
+          color: haloHex,
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      outerHalo.position.y = -(radius + 0.026);
+      group.add(outerHalo);
+
+      // Floating nickname badge sprite perched cleanly above 3D hats/horns/crowns
       const tagTex = createSpectatorNameTagTexture(
         opts.name || (opts.role === 'spectator' ? '观战者' : '选手'),
         opts.role,
@@ -2175,7 +2800,7 @@ export class PoolScene {
       });
       const tagSprite = new THREE.Sprite(tagMat);
       tagSprite.scale.set(0.28, 0.064, 1);
-      tagSprite.position.y = radius + 0.052;
+      tagSprite.position.y = radius + 0.072;
       group.add(tagSprite);
 
       group.position.set(opts.x, opts.y, opts.z);
@@ -2192,7 +2817,11 @@ export class PoolScene {
         group,
         headMesh,
         headMat,
+        accessoryGroup,
+        outerHalo,
         haloMat,
+        bowTieMat,
+        radius,
         tagSprite,
         targetPos: new THREE.Vector3(opts.x, opts.y, opts.z),
         targetYaw: opts.yaw,
@@ -2208,10 +2837,14 @@ export class PoolScene {
         if (avatar.mood !== mood && mood !== 'base') {
           avatar.moodPop = 1.0; // Trigger expressive scale pop on mood switch!
         }
+        const emojiChanged = avatar.baseEmoji !== baseEmoji;
         avatar.baseEmoji = baseEmoji;
         avatar.mood = mood;
         avatar.headMat.map = faceTex;
         avatar.headMat.needsUpdate = true;
+        if (emojiChanged) {
+          this.populateAvatarAccessories(avatar.accessoryGroup, baseEmoji, avatar.radius, haloHex);
+        }
       }
       if (avatar.name !== opts.name || avatar.role !== opts.role || avatar.haloHex !== haloHex) {
         avatar.name = opts.name;
@@ -2226,6 +2859,9 @@ export class PoolScene {
         avatar.tagSprite.material.needsUpdate = true;
         oldMap?.dispose();
         avatar.haloMat.color.set(haloHex);
+        (avatar.outerHalo.material as THREE.MeshBasicMaterial).color.set(haloHex);
+        avatar.bowTieMat.color.set(haloHex);
+        avatar.bowTieMat.emissive.set(haloHex);
       }
       avatar.targetPos.set(opts.x, opts.y, opts.z);
       avatar.targetYaw = opts.yaw;
@@ -2233,6 +2869,141 @@ export class PoolScene {
       avatar.bobAmp = opts.bobAmp ?? 0.018;
       avatar.isLocalPlayer = Boolean(opts.isLocalPlayer);
       avatar.hideLocally = Boolean(opts.hideLocally);
+    }
+  }
+
+  /**
+   * Sculpted 3D signature headgear & accessories per AvatarEmoji (oriented cleanly toward local +X face!).
+   */
+  private populateAvatarAccessories(
+    accGroup: THREE.Group,
+    emoji: AvatarEmoji,
+    r: number,
+    haloHex: string
+  ): void {
+    while (accGroup.children.length > 0) {
+      accGroup.remove(accGroup.children[0]);
+    }
+
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.22, metalness: 0.9 });
+    const darkMetal = new THREE.MeshPhysicalMaterial({
+      color: '#0f172a',
+      roughness: 0.14,
+      metalness: 0.45,
+      clearcoat: 1.0,
+    });
+
+    if (emoji === 'cool') {
+      // 😎 Real 3D Glossy Sculpted Aviator Sunglasses!
+      const frameMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.22, metalness: 0.92 });
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(r * 0.08, r * 0.08, r * 0.42), frameMat);
+      bridge.position.set(r * 0.96, r * 0.14, 0);
+      accGroup.add(bridge);
+      for (const sz of [-1, 1]) {
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(r * 0.10, r * 0.34, r * 0.44), darkMetal);
+        lens.position.set(r * 0.94, r * 0.10, sz * r * 0.34);
+        lens.rotation.y = -sz * 0.24;
+        accGroup.add(lens);
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(r * 0.85, r * 0.06, r * 0.05), frameMat);
+        temple.position.set(r * 0.46, r * 0.16, sz * r * 0.88);
+        accGroup.add(temple);
+      }
+    } else if (emoji === 'devil') {
+      // 😈 Twin Sculpted 3D Curved Crimson-Violet Devil Horns!
+      const hornMat = new THREE.MeshPhysicalMaterial({
+        color: '#6b21a8',
+        emissive: '#9333ea',
+        emissiveIntensity: 0.25,
+        roughness: 0.22,
+        clearcoat: 0.9,
+      });
+      for (const sz of [-1, 1]) {
+        const hornBase = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, r * 0.62, 12), hornMat);
+        hornBase.position.set(r * 0.14, r * 0.96, sz * r * 0.48);
+        hornBase.rotation.x = sz * 0.36;
+        hornBase.rotation.z = -0.18;
+        accGroup.add(hornBase);
+      }
+    } else if (emoji === 'cowboy') {
+      // 🤠 Real 3D Sculpted Leather Cowboy Hat with Brim, Band & Gold Sheriff Buckle!
+      const leatherMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.68 });
+      const bandMat = new THREE.MeshStandardMaterial({ color: '#3b1506', roughness: 0.52 });
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.48, r * 1.54, r * 0.09, 24), leatherMat);
+      brim.scale.set(1.06, 1, 0.92);
+      brim.position.set(0, r * 0.72, 0);
+      brim.rotation.z = 0.06;
+      accGroup.add(brim);
+
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.74, r * 0.90, r * 0.64, 20), leatherMat);
+      crown.position.set(-r * 0.04, r * 1.04, 0);
+      crown.rotation.z = 0.06;
+      accGroup.add(crown);
+
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.91, r * 0.92, r * 0.15, 20), bandMat);
+      band.position.set(-r * 0.02, r * 0.80, 0);
+      band.rotation.z = 0.06;
+      accGroup.add(band);
+
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(r * 0.10, r * 0.16, r * 0.24), goldMat);
+      buckle.position.set(r * 0.88, r * 0.80, 0);
+      accGroup.add(buckle);
+    } else if (emoji === 'robot') {
+      // 🤖 3D Cyber Mecha Antenna + Glowing Cyan Beacon + Twin Metallic Ear Pods!
+      const steelMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.24, metalness: 0.9 });
+      const cyanGlow = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.05, r * 0.07, r * 0.56, 10), steelMat);
+      stalk.position.set(0, r * 1.18, 0);
+      accGroup.add(stalk);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(r * 0.15, 14, 12), cyanGlow);
+      orb.position.set(0, r * 1.48, 0);
+      accGroup.add(orb);
+      for (const sz of [-1, 1]) {
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.24, r * 0.24, r * 0.18, 16), steelMat);
+        pod.rotation.x = Math.PI / 2;
+        pod.position.set(0, r * 0.04, sz * r * 0.96);
+        accGroup.add(pod);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.17, r * 0.03, 8, 16), cyanGlow);
+        ring.position.set(0, r * 0.04, sz * r * 1.06);
+        accGroup.add(ring);
+      }
+    } else if (emoji === 'cat') {
+      // 🐱 Twin Sculpted 3D Pointed Tabby Cat Ears with Pink Inner Ears + Whiskers!
+      const furMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.45 });
+      const innerMat = new THREE.MeshStandardMaterial({ color: '#fb7185', roughness: 0.55 });
+      const whiskerMat = new THREE.MeshBasicMaterial({ color: '#fffbeb' });
+      for (const sz of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(r * 0.30, r * 0.58, 4), furMat);
+        ear.position.set(r * 0.06, r * 0.94, sz * r * 0.52);
+        ear.rotation.x = sz * 0.34;
+        ear.rotation.y = Math.PI / 4;
+        accGroup.add(ear);
+
+        const inner = new THREE.Mesh(new THREE.ConeGeometry(r * 0.18, r * 0.36, 4), innerMat);
+        inner.position.set(r * 0.14, r * 0.92, sz * r * 0.52);
+        inner.rotation.x = sz * 0.34;
+        inner.rotation.y = Math.PI / 4;
+        accGroup.add(inner);
+
+        for (const dy of [-0.08, 0.06]) {
+          const wh = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.015, r * 0.015, r * 0.48, 6), whiskerMat);
+          wh.rotation.x = Math.PI / 2 + sz * dy * 1.8;
+          wh.position.set(r * 0.72, -r * 0.12 + dy * r, sz * r * 0.76);
+          accGroup.add(wh);
+        }
+      }
+    } else {
+      // 😃 Classic Champion: Sleek floating miniature golden crown halo crest!
+      const crownRing = new THREE.Mesh(new THREE.TorusGeometry(r * 0.56, r * 0.055, 10, 24), goldMat);
+      crownRing.rotation.x = Math.PI / 2;
+      crownRing.position.set(0, r * 1.18, 0);
+      accGroup.add(crownRing);
+
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(r * 0.14, 0),
+        new THREE.MeshBasicMaterial({ color: haloHex })
+      );
+      gem.position.set(r * 0.56, r * 1.24, 0);
+      accGroup.add(gem);
     }
   }
 
@@ -2337,9 +3108,11 @@ export class PoolScene {
     const HL = TABLE.HALF_LENGTH;
     const HW = TABLE.HALF_WIDTH;
     const R = TABLE.BALL_RADIUS;
-    const spineBallY = this.spineY + 0.012 + R;
-    const trayBallY = this.trayY + 0.008 + R;
-    const pocketExitY = -0.155;
+    // Exact 0.0mm flush contact heights on every belt & tray surface!
+    const spineBallY = this.spineY + 0.005 + R;
+    const trayBallY = this.trayY + 0.007 + R;
+    const pocketExitY = -0.214;
+    const spineMergeEdgeZ = 0.056;
 
     const pocketCoords = [
       { x: -HL - TABLE.CORNER_POCKET_OFFSET, z: -HW - TABLE.CORNER_POCKET_OFFSET, entryX: -1.12 },
@@ -2350,18 +3123,27 @@ export class PoolScene {
       { x: 0, z: HW + TABLE.SIDE_POCKET_OFFSET, entryX: 0 },
     ];
     const pk = pocketCoords[Math.max(0, Math.min(5, pocketIndex))];
-    const targetTrayX = -0.43 + slotIndex * (R * 2.04);
+    const sideSign = Math.sign(pk.z) || 1;
+    // Snooker uses the left-extended 21-ball tray (starting at x=-0.855); 8-ball/9-ball keep standard x=-0.43!
+    const trayStartX = this.isSnookerMode ? -0.855 : -0.43;
+    const targetTrayX = Math.min(this.elevatorX - R * 2.1, trayStartX + slotIndex * (R * 2.04));
 
     return [
-      // 0: Emerge from bottom of pocket well
+      // 0: Drop straight down the open hollow pocket shaft
+      new THREE.Vector3(pk.x, -0.176, pk.z),
+      // 1: Curve cleanly through the hollow 90° drop elbow
       new THREE.Vector3(pk.x, pocketExitY, pk.z),
-      // 1: Roll down sloped twin-rail gully onto central conveyor spine
+      // 2: Roll down sloped twin-rail gully to flush side-entry edge of central conveyor
+      new THREE.Vector3(pk.entryX, spineBallY, sideSign * spineMergeEdgeZ),
+      // 3: Glide smoothly onto the center of the counter-running conveyor belt
       new THREE.Vector3(pk.entryX, spineBallY, 0),
-      // 2: Carried by central motorized conveyor belt to elevator intake
+      // 4: Carried along Left (+X) or Right (-X) belt to the V-diverter bumper at x = elevatorX
       new THREE.Vector3(this.elevatorX, spineBallY, 0),
-      // 3: Lifted upward & outward by inclined front motorized belt elevator into tray mouth
+      // 5: Deflected cleanly forward (+Z) onto the flush inclined elevator intake
+      new THREE.Vector3(this.elevatorX, spineBallY - 0.003, this.elevStartZ),
+      // 6: Lifted smoothly up the inclined elevator belt through the open shaft into front tray mouth
       new THREE.Vector3(this.elevatorX, trayBallY, this.trayZ),
-      // 4: Roll leftward across padded front ball return tray to final slot
+      // 7: Roll leftward across padded front ball return tray to final slot
       new THREE.Vector3(targetTrayX, trayBallY, this.trayZ),
     ];
   }
@@ -2396,11 +3178,11 @@ export class PoolScene {
     const transitMap = new Map<number, { pos: THREE.Vector3; moved: number; dir: THREE.Vector3 }>();
     let motorActive = false;
 
-    // Calibrated mechanical speeds so full under-table transit takes ~14-17 seconds total!
-    const segSpeeds = [0.30, 0.26, 0.105, 0.38]; // gully -> central belt -> slow steady elevator -> front tray
+    // Calibrated mechanical speeds across all 7 transit segments (drop -> gully -> side-entry -> central belt -> diverter -> elevator -> front tray)
+    const segSpeeds = [0.44, 0.30, 0.24, 0.26, 0.22, 0.115, 0.38];
     for (const tr of this.returnTransits) {
       if (!tr.arrived) {
-        if (tr.segmentIndex <= 2) motorActive = true;
+        if (tr.segmentIndex <= 5) motorActive = true;
         let remainingMove = segSpeeds[Math.min(segSpeeds.length - 1, tr.segmentIndex)] * dt;
         let totalMoved = 0;
 
@@ -2444,15 +3226,27 @@ export class PoolScene {
       }
     }
 
-    // Animate conveyor belt textures, drive rollers, pulley wheels, and motor status LED
+    // Animate dual counter-running conveyor belts, opposing drive rollers/pulleys, upward elevator & status LED!
     if (motorActive) {
-      if (this.conveyorBeltTex) this.conveyorBeltTex.offset.x -= dt * 1.15;
-      if (this.elevatorBeltTex) this.elevatorBeltTex.offset.x -= dt * 0.62;
-      for (const r of this.conveyorRollers) {
+      // Left Belt moves RIGHTWARD (+X -> offset.x decreases); Right Belt moves LEFTWARD (-X -> offset.x increases)!
+      if (this.conveyorBeltLeftTex) this.conveyorBeltLeftTex.offset.x -= dt * 1.15;
+      if (this.conveyorBeltRightTex) this.conveyorBeltRightTex.offset.x += dt * 1.15;
+      // Inclined Elevator moves UPWARD (+Z -> offset.x increases)!
+      if (this.elevatorBeltTex) this.elevatorBeltTex.offset.x += dt * 0.62;
+      for (const r of this.leftRollers) {
         r.rotation.z -= dt * 3.8;
       }
-      for (const pw of this.pulleyWheels) {
+      for (const r of this.rightRollers) {
+        r.rotation.z += dt * 3.8;
+      }
+      for (const er of this.elevatorRollers) {
+        er.rotation.x += dt * 3.2;
+      }
+      for (const pw of this.leftPulleys) {
         pw.rotation.z -= dt * 3.8;
+      }
+      for (const pw of this.rightPulleys) {
+        pw.rotation.z += dt * 3.8;
       }
       if (this.motorLedMat) this.motorLedMat.color.set('#22d3ee');
     } else if (this.motorLedMat) {
@@ -2526,6 +3320,7 @@ export class PoolScene {
       isIllegalTarget?: boolean;
       ballInHand: boolean;
       behindHeadString: boolean;
+      inSnookerD?: boolean;
       placementValid: boolean;
       ballsMoving: boolean;
       slowMoFocus?: { x: number; z: number } | null;
@@ -2533,6 +3328,7 @@ export class PoolScene {
       remoteSpectate?: boolean;
       showPocketCall?: boolean;
       calledPocket?: number | null;
+      replayBottomClearance?: boolean;
     }
   ): void {
     const cue = physics.getCueBall();
@@ -2565,11 +3361,22 @@ export class PoolScene {
         this.cueStickGroup.rotation.z = -elevRad;
 
         const R = TABLE.BALL_RADIUS;
-        const backDist = R + 0.016 + this.cuePullOffset;
+        let chalkShiftX = 0;
+        let chalkShiftZ = 0;
+        let chalkSpin = 0;
+        if (this.cueChalkAnim > 0) {
+          this.cueChalkAnim = Math.max(0, this.cueChalkAnim - dt * 2.8);
+          const env = Math.sin(this.cueChalkAnim * Math.PI);
+          chalkShiftX = Math.sin(this.cueChalkAnim * Math.PI * 6) * 0.014 * env;
+          chalkShiftZ = Math.cos(this.cueChalkAnim * Math.PI * 6) * 0.008 * env;
+          chalkSpin = Math.sin(this.cueChalkAnim * Math.PI * 6) * 0.18 * env;
+        }
+        const backDist = R + 0.016 + this.cuePullOffset + Math.max(0, chalkShiftX);
+        this.cueStickGroup.rotation.x = chalkSpin;
         this.cueStickGroup.position.set(
           -backDist * cosE,
           backDist * sinE + options.spinY * R * 0.45,
-          options.spinX * R * 0.48
+          options.spinX * R * 0.48 + chalkShiftZ
         );
 
         // Show 3D power bar + golden last-shot memory tick directly beneath cue shaft when pulling/locking power
@@ -2732,7 +3539,8 @@ export class PoolScene {
     // 3. Ball-in-hand helpers
     this.cuePlaceRing.visible = options.ballInHand;
     this.cuePlaceCrosshair.visible = options.ballInHand;
-    this.kitchenOverlay.visible = options.ballInHand && options.behindHeadString;
+    this.kitchenOverlay.visible = options.ballInHand && options.behindHeadString && !options.inSnookerD;
+    this.snookerDOverlay.visible = options.ballInHand && Boolean(options.inSnookerD);
     if (options.ballInHand) {
       this.cuePlaceRing.position.set(cue.x, 0.003, cue.z);
       this.cuePlaceCrosshair.position.set(cue.x, 0.0034, cue.z);
@@ -2822,7 +3630,8 @@ export class PoolScene {
       options.ballInHand,
       options.slowMoFocus ?? null,
       Boolean(options.menuShowcase),
-      Boolean(options.remoteSpectate)
+      Boolean(options.remoteSpectate),
+      Boolean(options.replayBottomClearance)
     );
 
     // 6. Smoothly glide all floating 3D 😃 Player & Spectator Avatars
@@ -2890,7 +3699,8 @@ export class PoolScene {
     ballInHand: boolean,
     slowMoFocus: { x: number; z: number } | null,
     menuShowcase: boolean,
-    remoteSpectate: boolean
+    remoteSpectate: boolean,
+    replayBottomClearance = false
   ): void {
     const cue = balls[0];
     const targetPos = new THREE.Vector3();
@@ -2936,14 +3746,18 @@ export class PoolScene {
       return;
     } else if (effectiveTopDown) {
       const aspect = this.camera.aspect;
-      // Fit full table with clean breathing room around HUD panels on all sides
+      // Fit full table cleanly: during replay with expanded bottom dock, frame slightly higher so
+      // ALL 6 pockets & rails sit squarely in the clear band between top HUD and bottom replay dock!
       const vFovRad = (this.camera.fov * Math.PI) / 180;
-      const neededHeightForZ = 2.18 / (2 * Math.tan(vFovRad * 0.5));
-      const neededHeightForX = 3.55 / (2 * Math.tan(vFovRad * 0.5) * aspect);
-      const height = Math.max(neededHeightForZ, neededHeightForX, 2.85);
+      const spanZ = replayBottomClearance ? 2.72 : 2.42;
+      const spanX = replayBottomClearance ? 3.72 : 3.58;
+      const neededHeightForZ = spanZ / (2 * Math.tan(vFovRad * 0.5));
+      const neededHeightForX = spanX / (2 * Math.tan(vFovRad * 0.5) * aspect);
+      const height = Math.max(neededHeightForZ, neededHeightForX, replayBottomClearance ? 3.35 : 3.05);
 
-      targetPos.set(0, height, 0.001);
-      targetLook.set(0, 0, 0);
+      const topHudOffsetZ = replayBottomClearance ? 0.04 : -0.115;
+      targetPos.set(0, height, topHudOffsetZ + 0.001);
+      targetLook.set(0, 0, topHudOffsetZ);
       this.isShotCameraActive = false;
     } else if (slowMoFocus) {
       // Dramatic 0.6s highlight close-up zooming cleanly toward the pocket!
@@ -2994,28 +3808,33 @@ export class PoolScene {
       targetLook.set(actionX * 0.18, 0.0, 0);
     } else {
       this.isShotCameraActive = false;
-      const dirX = Math.cos(this.aimAngle);
-      const dirZ = Math.sin(this.aimAngle);
+      const aimDirX = Math.cos(this.aimAngle);
+      const aimDirZ = Math.sin(this.aimAngle);
+      const camAngle = this.aimAngle + this.viewYawOffset;
+      const camDirX = Math.cos(camAngle);
+      const camDirZ = Math.sin(camAngle);
       const horiz = Math.cos(this.camElevation) * this.camDistance;
       const vert = Math.sin(this.camElevation) * this.camDistance;
 
       // Allow crouching below table height (camElevation < 0) to inspect the under-table motorized ball return!
       const camY = Math.max(-TABLE.TABLE_HEIGHT + 0.14, TABLE.BALL_RADIUS + vert + 0.04);
-      targetPos.set(cue.x - dirX * horiz, camY, cue.z - dirZ * horiz);
+      targetPos.set(cue.x - camDirX * horiz, camY, cue.z - camDirZ * horiz);
+
+      // When orbiting freely around a locked cue, frame the cue ball + aiming line cleanly
+      const freeOrbitFrac = Math.min(1, Math.abs(this.viewYawOffset) / 0.35);
+      const lookFwd = THREE.MathUtils.lerp(0.42, 0.22, freeOrbitFrac);
+      const baseLookX = cue.x + aimDirX * lookFwd;
+      const baseLookZ = cue.z + aimDirZ * lookFwd;
 
       if (this.camElevation < 0) {
         const peekFrac = Math.min(1, -this.camElevation / 0.28);
         targetLook.set(
-          THREE.MathUtils.lerp(cue.x + dirX * 0.42, 0.12, peekFrac),
+          THREE.MathUtils.lerp(baseLookX, 0.12, peekFrac),
           THREE.MathUtils.lerp(TABLE.BALL_RADIUS + 0.01, this.spineY + 0.04, peekFrac),
-          THREE.MathUtils.lerp(cue.z + dirZ * 0.42, 0.15, peekFrac)
+          THREE.MathUtils.lerp(baseLookZ, 0.15, peekFrac)
         );
       } else {
-        targetLook.set(
-          cue.x + dirX * 0.42,
-          TABLE.BALL_RADIUS + 0.01,
-          cue.z + dirZ * 0.42
-        );
+        targetLook.set(baseLookX, TABLE.BALL_RADIUS + 0.01, baseLookZ);
       }
     }
 

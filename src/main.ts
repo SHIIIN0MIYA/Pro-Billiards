@@ -1,5 +1,6 @@
 import './styles.css';
 import {
+  ArenaTheme,
   AVATAR_EMOJIS,
   AvatarEmoji,
   AvatarHaloColor,
@@ -7,13 +8,22 @@ import {
   CallPocketMode,
   CueSkin,
   FeltTheme,
+  GraphicsQuality,
   MatchFormat,
   POCKET_NAMES,
   RuleVariant,
+  SNOOKER,
+  SNOOKER_BALLS,
 } from './game/constants';
+import {
+  ACHIEVEMENTS,
+  isArenaThemeUnlocked,
+  isCueSkinUnlocked,
+} from './game/career/CareerManager';
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
 import { HudSnapshot, PoolGame } from './game/PoolGame';
+import { BgmTrack } from './game/audio/BgmEngine';
 import { PUZZLE_CATEGORY_LABELS, PUZZLE_LEVELS, PuzzleCategory } from './game/puzzle/PuzzleLevels';
 import { AIDifficulty, GameMode } from './game/rules/EightBallRules';
 
@@ -25,10 +35,19 @@ const gameHud = document.getElementById('game-hud')!;
 const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
 const homeAvatarIcon = document.getElementById('home-avatar-icon')!;
 const homeAiTag = document.getElementById('home-ai-tag')!;
+const btnHomeCareer = document.getElementById('btn-home-career')!;
+const homeCareerBadge = document.getElementById('home-career-badge')!;
 const btnHomeReplays = document.getElementById('btn-home-replays')!;
 const homeReplayCount = document.getElementById('home-replay-count')!;
 const btnHomeCustomize = document.getElementById('btn-home-customize')!;
 const btnHomeMute = document.getElementById('btn-home-mute')!;
+const btnChalk = document.getElementById('btn-chalk')!;
+const careerModal = document.getElementById('career-modal')!;
+const btnCloseCareer = document.getElementById('btn-close-career')!;
+const careerModalCount = document.getElementById('career-modal-count')!;
+const careerStatsGrid = document.getElementById('career-stats-grid')!;
+const careerUnlockSelector = document.getElementById('career-unlock-selector')!;
+const achievementGrid = document.getElementById('achievement-grid')!;
 const btnPlayAi = document.getElementById('btn-play-ai')!;
 const btnPlayLan = document.getElementById('btn-play-lan')!;
 const btnPlayPvp = document.getElementById('btn-play-pvp')!;
@@ -52,6 +71,11 @@ const p1Emote = document.getElementById('p1-emote')!;
 const modeLabel = document.getElementById('mode-label')!;
 const seriesScoreBadge = document.getElementById('series-score-badge')!;
 const nineballStrip = document.getElementById('nineball-strip')!;
+const snookerStrip = document.getElementById('snooker-strip')!;
+const btnSnookerConcede = document.getElementById('btn-snooker-concede')!;
+const btnSettingsReplays = document.getElementById('btn-settings-replays')!;
+const bgmVolumeSlider = document.getElementById('bgm-volume-slider') as HTMLInputElement;
+const bgmVolumeVal = document.getElementById('bgm-volume-val')!;
 const turnStatus = document.getElementById('turn-status')!;
 const reconnectBanner = document.getElementById('reconnect-banner')!;
 const reconnectText = document.getElementById('reconnect-text')!;
@@ -109,7 +133,13 @@ const replaySpeedSlider = document.getElementById('replay-speed-slider') as HTML
 const replaySpeedVal = document.getElementById('replay-speed-val')!;
 const btnReplayExport = document.getElementById('btn-replay-export')!;
 const btnReplayOpenLib = document.getElementById('btn-replay-open-lib')!;
+const btnReplayCollapse = document.getElementById('btn-replay-collapse')!;
 const btnReplayExit = document.getElementById('btn-replay-exit')!;
+const replayMiniPill = document.getElementById('replay-mini-pill')!;
+const btnReplayMiniPlayPause = document.getElementById('btn-replay-mini-playpause')!;
+const replayMiniTime = document.getElementById('replay-mini-time')!;
+const btnReplayExpand = document.getElementById('btn-replay-expand')!;
+const btnReplayMiniExit = document.getElementById('btn-replay-mini-exit')!;
 
 // Replay Library Modal refs
 const replayLibraryModal = document.getElementById('replay-library-modal')!;
@@ -126,6 +156,9 @@ const hudLeft = document.getElementById('hud-left')!;
 const hudRight = document.getElementById('hud-right')!;
 const btnCamera = document.getElementById('btn-camera')!;
 const cameraLabel = document.getElementById('camera-label')!;
+const btnCueLock = document.getElementById('btn-cue-lock')!;
+const cueLockIcon = document.getElementById('cue-lock-icon')!;
+const cueLockLabel = document.getElementById('cue-lock-label')!;
 const btnFreeroam = document.getElementById('btn-freeroam')!;
 const freeroamIcon = document.getElementById('freeroam-icon')!;
 const freeroamLabel = document.getElementById('freeroam-label')!;
@@ -313,14 +346,22 @@ function updateHud(snap: HudSnapshot): void {
   homeOverlay.classList.toggle('hidden', !snap.inMenu);
   gameHud.classList.toggle('hidden', snap.inMenu);
 
-  const diffLabel = snap.difficulty === 'easy' ? '新手' : snap.difficulty === 'pro' ? '大师' : '进阶';
+  const diffLabel =
+    snap.difficulty === 'easy'
+      ? '新手'
+      : snap.difficulty === 'grandmaster'
+        ? '👑超级大师'
+        : snap.difficulty === 'pro'
+          ? '大师'
+          : '进阶';
   homeAiTag.textContent = snap.matchFormat > 1 ? `${diffLabel}·Bo${snap.matchFormat}` : diffLabel;
   homeAvatarIcon.textContent = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
   homeReplayCount.textContent = String(snap.savedReplayCount);
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
+  homeCareerBadge.textContent = `${snap.unlockedAchievementCount}/${snap.totalAchievementCount}`;
   homePuzzleStars.textContent = `⭐ ${snap.puzzleTotalStars}/${snap.puzzleMaxStars}`;
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
-  btnMute.textContent = snap.muted ? '🔇' : '🔊';
+  btnMute.textContent = snap.muted ? '🔇 音效：关' : '🔊 音效：开';
 
   // Hide mode/rule/format/call-pocket switching inside settings while in LAN match
   settingRuleGroup.classList.toggle('hidden', snap.mode === 'lan' && !snap.inMenu);
@@ -346,7 +387,31 @@ function updateHud(snap: HudSnapshot): void {
   syncSegmented('lan-halo-selector', 'halo', snap.avatarHalo);
   syncSegmented('felt-selector', 'felt', snap.feltTheme);
   syncSegmented('cue-selector', 'cue', snap.cueSkin);
+  syncSegmented('arena-selector', 'arena', snap.arenaTheme);
+  syncSegmented('quality-selector', 'quality', snap.graphicsQuality);
   syncSegmented('aim-selector', 'aim', snap.aimGuideMode);
+  syncSegmented('bgm-track-selector', 'bgm', snap.bgmTrack);
+  const bgmPct = Math.round(snap.bgmVolume * 100);
+  if (document.activeElement !== bgmVolumeSlider) {
+    bgmVolumeSlider.value = String(bgmPct);
+  }
+  bgmVolumeVal.textContent = `${bgmPct}%`;
+
+  // Sync lock indicators on Cue Skins & Limited Arenas when Achievement-Unlock Mode is active
+  document.querySelectorAll<HTMLButtonElement>('#cue-selector button[data-cue]').forEach((btn) => {
+    const skin = btn.dataset.cue as CueSkin;
+    const unlocked = isCueSkinUnlocked(skin, snap.careerStats);
+    btn.classList.toggle('locked-opt', !unlocked);
+  });
+  document.querySelectorAll<HTMLButtonElement>('#arena-selector button[data-arena]').forEach((btn) => {
+    const arena = btn.dataset.arena as ArenaTheme;
+    const unlocked = isArenaThemeUnlocked(arena, snap.careerStats);
+    btn.classList.toggle('locked-opt', !unlocked);
+  });
+
+  if (!careerModal.classList.contains('hidden')) {
+    renderCareerModal(snap);
+  }
 
   // Reconnect / Peer Grace Period Banner
   if (snap.reconnectNotice && !snap.inMenu) {
@@ -401,12 +466,20 @@ function updateHud(snap: HudSnapshot): void {
   p1Card.classList.toggle('active', snap.currentPlayer === 1 && snap.phase !== 'game-over');
 
   const isNineBall = snap.ruleVariant === '9ball' && !isPuzzle;
+  const isSnooker = snap.ruleVariant === 'snooker' && !isPuzzle;
   const formatGroup = (g: 'solid' | 'stripe' | null) =>
     g === 'solid' ? '全色 1-7' : g === 'stripe' ? '花色 9-15' : '开放球局';
 
   if (isPuzzle && snap.activePuzzle) {
     const remShots = Math.max(0, snap.activePuzzle.maxShots - snap.puzzleShotsTaken);
     p0Group.textContent = `剩余 ${remShots}/${snap.activePuzzle.maxShots} 杆`;
+  } else if (isSnooker) {
+    p0Group.textContent = isPractice
+      ? `单杆 ${snap.snookerBreak}`
+      : snap.currentPlayer === 0
+        ? `打${snap.snookerTargetLabel}`
+        : '等待出杆';
+    p1Group.textContent = snap.currentPlayer === 1 ? `打${snap.snookerTargetLabel}` : '等待出杆';
   } else if (isNineBall) {
     const lowLabel = snap.lowestBallId ? `先碰 ${snap.lowestBallId} 号` : '清台';
     p0Group.textContent = isPractice ? '9球特训' : snap.currentPlayer === 0 ? lowLabel : '等待出杆';
@@ -416,11 +489,25 @@ function updateHud(snap: HudSnapshot): void {
     p1Group.textContent = formatGroup(snap.playerGroups[1]);
   }
 
-  p0Streak.textContent = isPuzzle && snap.activePuzzle ? `★标准 ${snap.activePuzzle.parShots}杆` : snap.streaks[0] >= 2 ? `🔥 x${snap.streaks[0]}` : '';
-  p1Streak.textContent = snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
+  // Hide duplicate streak pill in Snooker (already shown cleanly beside score!)
+  p0Streak.textContent =
+    isPuzzle && snap.activePuzzle
+      ? `★标准 ${snap.activePuzzle.parShots}杆`
+      : isSnooker
+        ? ''
+        : snap.streaks[0] >= 2
+          ? `🔥 x${snap.streaks[0]}`
+          : '';
+  p1Streak.textContent = isSnooker ? '' : snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
+
+  btnSnookerConcede.classList.toggle(
+    'hidden',
+    !isSnooker || isPractice || snap.inMenu || snap.isReplaying || snap.isSpectator || snap.phase === 'game-over'
+  );
 
   if (isPuzzle && snap.activePuzzle) {
     nineballStrip.classList.add('hidden');
+    snookerStrip.classList.add('hidden');
     const remSet = new Set(snap.puzzleRemainingTargetIds);
     const nextRequiredId = snap.activePuzzle.strictOrder
       ? snap.activePuzzle.targetIds.find((id) => remSet.has(id)) ?? null
@@ -457,7 +544,42 @@ function updateHud(snap: HudSnapshot): void {
     p0Balls.innerHTML = `<span style="font-size:11px;color:#cbd5e1;margin-right:4px">${labelPrefix}</span>${targetsHtml}${
       ruleTags.length > 0 ? `<span style="margin-left:6px;display:inline-flex;gap:5px">${ruleTags.join('')}</span>` : ''
     }`;
+  } else if (isSnooker) {
+    nineballStrip.classList.add('hidden');
+    const renderSnookerCardScore = (el: HTMLElement, playerIdx: 0 | 1) => {
+      const score = snap.snookerScores[playerIdx];
+      const oppScore = snap.snookerScores[1 - playerIdx];
+      const diff = score - oppScore;
+      const isTurn = snap.currentPlayer === playerIdx && snap.phase !== 'game-over';
+      const brk = isTurn && snap.snookerBreak > 0
+        ? `<span class="snooker-break-pill ${snap.snookerBreak >= 50 ? 'century' : ''}">单杆 ${snap.snookerBreak}</span>`
+        : !isPractice && diff !== 0
+          ? `<span style="font-size:10.5px;color:${diff > 0 ? '#86efac' : '#fca5a5'}">${diff > 0 ? `+${diff}` : diff}</span>`
+          : '';
+      el.innerHTML = `<div class="snooker-score-row"><span class="snooker-score-num">${score}</span>${brk}</div>`;
+    };
+    renderSnookerCardScore(p0Balls, 0);
+    if (!isPractice) renderSnookerCardScore(p1Balls, 1);
+
+    snookerStrip.classList.toggle('hidden', snap.isReplaying);
+    if (!snap.isReplaying) {
+      const colorsAliveSet = new Set(snap.snookerColorsAlive);
+      const lowestColorId = SNOOKER.COLOR_IDS.find((cid) => colorsAliveSet.has(cid)) ?? null;
+      const redTarget = snap.snookerTargetPhase === 'red' && snap.snookerRedsRemaining > 0;
+      const colorDots = SNOOKER.COLOR_IDS.map((cid) => {
+        const info = SNOOKER_BALLS[cid];
+        const alive = colorsAliveSet.has(cid);
+        const isTarget =
+          alive &&
+          (snap.snookerTargetPhase === 'color' ||
+            (snap.snookerTargetPhase === 'colors-order' && cid === lowestColorId) ||
+            (snap.snookerTargetPhase === 'respotted-black' && cid === 21));
+        return `<span class="snooker-color-dot ${alive ? '' : 'is-potted'} ${isTarget ? 'is-target' : ''}" style="background:${info.color}" title="${info.name} (${info.points}分)">${info.points}</span>`;
+      }).join('');
+      snookerStrip.innerHTML = `<span class="snooker-red-pill ${redTarget ? 'is-target' : ''}" title="剩余红球">🔴×${snap.snookerRedsRemaining}</span>${colorDots}<span class="snooker-rem-pts">剩${snap.snookerRemainingPoints}分</span>`;
+    }
   } else if (isNineBall) {
+    snookerStrip.classList.add('hidden');
     const renderNinePlayerInfo = (el: HTMLElement, playerIdx: 0 | 1) => {
       const f = snap.consecutiveFouls[playerIdx];
       const foulHtml =
@@ -489,6 +611,7 @@ function updateHud(snap: HudSnapshot): void {
     }
   } else {
     nineballStrip.classList.add('hidden');
+    snookerStrip.classList.add('hidden');
     if (isPractice) {
       const remainingTotal =
         snap.remainingSolids.length + snap.remainingStripes.length + (snap.eightAlive ? 1 : 0);
@@ -500,11 +623,29 @@ function updateHud(snap: HudSnapshot): void {
   }
 
   // Center pill + Bo3/Bo5 Series Score Badge
-  const rulePrefix = isNineBall ? '美式 9 球' : '美式 8 球';
+  const rulePrefix = isSnooker ? '🔴 斯诺克' : isNineBall ? '美式 9 球' : '美式 8 球';
   if (snap.isReplaying && snap.replayTitle) {
     modeLabel.textContent = `🎬 ${snap.replayTitle}`;
   } else if (isPuzzle && snap.activePuzzle) {
     modeLabel.textContent = `🧩 第 ${snap.activePuzzle.id} 关 · ${snap.activePuzzle.title}`;
+  } else if (isSnooker) {
+    // Ultra-slim 2-line Snooker header so top-down center pocket is NEVER occluded!
+    const activeName = snap.playerNames[snap.currentPlayer];
+    const compactTurn =
+      snap.phase === 'game-over'
+        ? '本局结束'
+        : snap.phase === 'shooting'
+          ? '滚球中…'
+          : snap.phase === 'ai-thinking'
+            ? 'AI 思考中'
+            : snap.phase === 'ball-in-hand'
+              ? 'D区摆球'
+              : `轮到 ${activeName}`;
+    const seriesInline =
+      snap.matchFormat > 1 && !isSingleBoard
+        ? ` · ${snap.matchScores[0]}:${snap.matchScores[1]}`
+        : '';
+    modeLabel.textContent = `🔴 斯诺克${seriesInline} · ${compactTurn}`;
   } else {
     modeLabel.textContent =
       snap.mode === 'ai'
@@ -516,7 +657,9 @@ function updateHud(snap: HudSnapshot): void {
             : `${rulePrefix} · 自由练习`;
   }
 
-  if (snap.matchFormat > 1 && !isSingleBoard && !snap.isReplaying) {
+  turnStatus.classList.toggle('hidden', isSnooker && !snap.isReplaying);
+
+  if (snap.matchFormat > 1 && !isSingleBoard && !snap.isReplaying && !isSnooker) {
     seriesScoreBadge.textContent = `Bo${snap.matchFormat} · 第 ${snap.rackNumber} 局 · ${snap.matchScores[0]} : ${snap.matchScores[1]}`;
     seriesScoreBadge.classList.remove('hidden');
   } else {
@@ -575,6 +718,10 @@ function updateHud(snap: HudSnapshot): void {
   hudRight.classList.toggle('hidden', hideShootUi);
   hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
   fineAimWidget.classList.toggle('hidden', hideShootUi);
+  btnCueLock.classList.toggle('hidden', hideShootUi);
+  btnCueLock.classList.toggle('active', snap.cueLocked);
+  cueLockIcon.textContent = snap.cueLocked ? '🔒' : '🔓';
+  cueLockLabel.textContent = snap.cueLocked ? '观景中' : '锁杆';
 
   // Replay button, saved count badge, & Full-Match Cinema Replay Studio Bar
   homeReplayCount.textContent = String(snap.savedReplayCount);
@@ -583,8 +730,15 @@ function updateHud(snap: HudSnapshot): void {
   btnGameoverReplay.classList.toggle('hidden', !snap.canReplay);
   btnGameoverReplayFull.classList.toggle('hidden', !snap.canReplay);
   replayBar.classList.toggle('hidden', !snap.isReplaying);
+  replayMiniPill.classList.toggle('hidden', !snap.isReplaying);
+  if (!snap.isReplaying) {
+    replayBar.classList.remove('collapsed');
+    replayMiniPill.classList.remove('visible');
+  }
   if (snap.isReplaying) {
-    btnReplayPlayPause.textContent = snap.replayPaused || snap.replayFinished ? '▶' : '⏸';
+    const playIcon = snap.replayPaused || snap.replayFinished ? '▶' : '⏸';
+    btnReplayPlayPause.textContent = playIcon;
+    btnReplayMiniPlayPause.textContent = playIcon;
     replaySpeedSlider.value = snap.replaySpeed.toFixed(2);
     replaySpeedVal.textContent = `${snap.replaySpeed.toFixed(2)}×`;
     replayTimeTotal.textContent = formatReplayTime(snap.replayDuration);
@@ -685,9 +839,11 @@ function updateHud(snap: HudSnapshot): void {
   // Ball-in-hand banner
   bihBanner.classList.toggle('hidden', snap.phase !== 'ball-in-hand');
   if (snap.phase === 'ball-in-hand') {
-    bihText.textContent = snap.behindHeadString
-      ? '开球线后自由球：在屏幕任意处滑动摆球（慢滑更精细）'
-      : '全桌自由球：在屏幕任意处滑动摆球（慢滑更精细）';
+    bihText.textContent = snap.inSnookerD
+      ? '斯诺克 D 区自由球：在绿色半圆 D 区内滑动摆放母球'
+      : snap.behindHeadString
+        ? '开球线后自由球：在屏幕任意处滑动摆球（慢滑更精细）'
+        : '全桌自由球：在屏幕任意处滑动摆球（慢滑更精细）';
     (btnConfirmBih as HTMLButtonElement).disabled = !snap.placementValid;
     btnConfirmBih.style.opacity = snap.placementValid ? '1' : '0.45';
   }
@@ -792,7 +948,9 @@ function updateReplayProgressVisual(
   shooterName: string
 ): void {
   const ratio = totalSec > 0.001 ? Math.max(0, Math.min(1, timeSec / totalSec)) : 0;
-  replayTimeCur.textContent = formatReplayTime(timeSec);
+  const curFormatted = formatReplayTime(timeSec);
+  replayTimeCur.textContent = curFormatted;
+  replayMiniTime.textContent = curFormatted;
   replayTimeTotal.textContent = formatReplayTime(totalSec);
   replayProgressFill.style.width = `${(ratio * 100).toFixed(2)}%`;
   if (!replayScrubbing) {
@@ -816,11 +974,17 @@ function syncReplayTimelineMarkers(snap: HudSnapshot): void {
     })
     .join('');
 
+  const isSnookerReplay = snap.ruleVariant === 'snooker';
   replayPotMarkers.innerHTML = snap.replayPots
     .map((p, idx) => {
       const pct = Math.max(1.5, Math.min(98.5, (p.timeSec / total) * 100));
-      const spec = BALL_SPECS[p.ballId];
       const isCue = p.ballId === 0;
+      if (isSnookerReplay && !isCue) {
+        const sInfo = SNOOKER_BALLS[p.ballId] ?? SNOOKER_BALLS[1];
+        const tip = `${formatReplayTime(p.timeSec)} · ${sInfo.name}(${sInfo.points}分) → ${p.pocketName}`;
+        return `<button type="button" class="pot-marker-dot" data-pot-idx="${idx}" data-tip="${escapeHtml(tip)}" style="left:${pct.toFixed(2)}%;background:${sInfo.color}" title="${escapeHtml(tip)}">${sInfo.shortName}</button>`;
+      }
+      const spec = BALL_SPECS[p.ballId];
       const isStripe = p.ballId >= 9 && p.ballId <= 15;
       const cls = isCue ? 'is-cue' : isStripe ? 'is-stripe' : '';
       const bgStyle = isCue
@@ -1339,10 +1503,13 @@ canvasEl.addEventListener('pointerdown', (e) => {
     // Simply record where the finger started on the table plane.
     lastBihWorldPt = game.scene.screenToTablePoint(e.clientX, e.clientY);
   } else if (game.phase === 'aiming' && game.scene.cameraMode === 'topdown') {
-    // In topdown with Call Pocket active, let direct pocket taps select pocket without jerking aim
-    if (!(game.isHumanTurn() && game.needsCallPocket() && game.scene.pickPocketAtScreen(e.clientX, e.clientY) !== null)) {
-      const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
-      if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    // When cue is locked, ignore canvas tap/drag aim changes (fine-aim wheel still adjusts aim!)
+    if (!game.cueLocked) {
+      // In topdown with Call Pocket active, let direct pocket taps select pocket without jerking aim
+      if (!(game.isHumanTurn() && game.needsCallPocket() && game.scene.pickPocketAtScreen(e.clientX, e.clientY) !== null)) {
+        const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+        if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+      }
     }
   }
 });
@@ -1387,8 +1554,17 @@ canvasEl.addEventListener('pointermove', (e) => {
   }
 
   if (game.scene.cameraMode === 'topdown') {
-    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
-    if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    if (!game.cueLocked) {
+      const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+      if (pt) game.aimTowardTablePoint(pt.x, pt.z);
+    }
+    return;
+  }
+
+  if (game.cueLocked) {
+    // Cue is locked: dragging canvas orbits camera freely around the cue ball without moving the stick!
+    game.adjustCameraOrbitYaw(dx * 0.0058);
+    game.adjustCameraElevation(dy * 0.0038);
     return;
   }
 
@@ -1576,7 +1752,20 @@ emotePicker.addEventListener('click', (e) => {
 });
 
 btnMute.addEventListener('click', () => game.toggleMute());
+document.getElementById('bgm-track-selector')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn?.dataset.bgm) return;
+  game.setBgmTrack(btn.dataset.bgm as BgmTrack);
+});
+bgmVolumeSlider.addEventListener('input', () => {
+  const pct = Math.max(0, Math.min(100, Number(bgmVolumeSlider.value)));
+  bgmVolumeVal.textContent = `${pct}%`;
+  game.sound.unlock();
+  game.setBgmVolume(pct / 100);
+});
+window.addEventListener('pointerdown', () => game.sound.unlock(), { once: true });
 btnCamera.addEventListener('click', () => game.toggleCameraMode());
+btnCueLock.addEventListener('click', () => game.toggleCueLock());
 btnFreeroam.addEventListener('click', () => game.toggleFreeRoam());
 btnExitFreeroam.addEventListener('click', () => game.toggleFreeRoam());
 btnResetCam.addEventListener('click', () => game.resetCameraView());
@@ -1771,7 +1960,7 @@ function renderReplayLibrary(): void {
           <div class="replay-lib-info">
             <div class="replay-lib-title-row">
               <span class="replay-lib-title">${title}</span>
-              <span class="replay-lib-tag">${rec.ruleVariant === '9ball' ? '9球' : '8球'} · ${modeMap[rec.mode] || rec.mode} · 第${rec.rackNumber || 1}局</span>
+              <span class="replay-lib-tag">${rec.ruleVariant === 'snooker' ? '斯诺克' : rec.ruleVariant === '9ball' ? '9球' : '8球'} · ${modeMap[rec.mode] || rec.mode} · 第${rec.rackNumber || 1}局</span>
               <span class="replay-lib-tag">${winnerTag}</span>
             </div>
             <div class="replay-lib-meta">${timeStr} · 共 ${rec.shots.length} 杆 · 时长 ${durStr}</div>
@@ -1845,6 +2034,7 @@ replayImportInput.addEventListener('change', async () => {
 });
 
 btnReplayShot.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
   game.startInstantReplay(true);
@@ -1881,7 +2071,16 @@ btnReplayExport.addEventListener('click', () => {
     showToast(`💾 已导出回放：${res.filename}`, 'good');
   }
 });
+const setReplayCollapsed = (collapsed: boolean) => {
+  replayBar.classList.toggle('collapsed', collapsed);
+  replayMiniPill.classList.toggle('visible', collapsed);
+  game.setReplayBarCollapsed(collapsed);
+};
+btnReplayCollapse.addEventListener('click', () => setReplayCollapsed(true));
+btnReplayExpand.addEventListener('click', () => setReplayCollapsed(false));
+btnReplayMiniPlayPause.addEventListener('click', () => game.toggleReplayPause());
 btnReplayExit.addEventListener('click', () => game.exitInstantReplay());
+btnReplayMiniExit.addEventListener('click', () => game.exitInstantReplay());
 
 replaySpeedSlider.addEventListener('input', () => {
   const spd = Number(replaySpeedSlider.value);
@@ -1945,21 +2144,23 @@ const bindCallPocketSelector = (elId: string, isLanLobby = false) => {
 bindCallPocketSelector('call-pocket-selector', false);
 bindCallPocketSelector('lan-call-pocket-selector', true);
 
-// v1.3.0 Nine-Ball / Eight-Ball Rule Variant & Push Out controls
+// v1.3.0 / v1.6.0 Eight-Ball / Nine-Ball / Snooker Rule Variant & Push Out controls
 const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLanLobby?: boolean }) => {
   document.getElementById(elId)?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
     if (!btn?.dataset.rule || btn.disabled) return;
     const rule = btn.dataset.rule as RuleVariant;
-    if (rule !== '8ball' && rule !== '9ball') return;
+    if (rule !== '8ball' && rule !== '9ball' && rule !== 'snooker') return;
     game.setRuleVariant(rule, Boolean(opts.restartIfInGame));
     if (opts.isLanLobby && lanClient.role === 'host') {
       broadcastRosterFromHost();
     }
     showToast(
-      rule === '9ball'
-        ? '🟡 已切换为：美式 9 球（1–9 菱形摆球 · 先碰最小号 · 早进 9 胜 · Push Out）'
-        : '🎱 已切换为：美式 8 球（15 球标准三角摆球）',
+      rule === 'snooker'
+        ? '🔴 已切换为：标准 15 红球斯诺克（红彩交替 · 彩球归位 · 罚 4–7 分 · 满分 147）'
+        : rule === '9ball'
+          ? '🟡 已切换为：美式 9 球（1–9 菱形摆球 · 先碰最小号 · 早进 9 胜 · Push Out）'
+          : '🎱 已切换为：美式 8 球（15 球标准三角摆球）',
       'info'
     );
   });
@@ -1967,6 +2168,16 @@ const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLan
 bindRuleSelector('home-rule-selector', { restartIfInGame: false });
 bindRuleSelector('rule-selector', { restartIfInGame: true });
 bindRuleSelector('lan-rule-selector', { isLanLobby: true });
+
+btnSnookerConcede.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  game.concedeSnookerFrame();
+});
+
+btnSettingsReplays.addEventListener('click', () => {
+  settingsModal.classList.add('hidden');
+  openReplayLibrary();
+});
 
 btnDeclarePushout.addEventListener('click', () => game.declarePushOut());
 btnPushoutShoot.addEventListener('click', () => game.resolvePushOutDecision('shoot'));
@@ -2075,7 +2286,84 @@ puzzleGrid.addEventListener('click', (e) => {
   ) => game.loadCustomTestLayout(balls, opts),
   startPuzzle: (levelId: number) => game.startPuzzleLevel(levelId),
   getSnapshot: () => game.getHudSnapshot(),
+  applyChalk: () => game.applyChalk(),
 };
+
+// ==================== v1.5.0 CAREER STATS, ACHIEVEMENTS, CHALK & ARENA/QUALITY ====================
+function renderCareerModal(snap = game.getHudSnapshot()): void {
+  const s = snap.careerStats;
+  const winRate = s.matchesPlayed > 0 ? Math.round((s.matchesWon / s.matchesPlayed) * 100) : 0;
+  careerModalCount.textContent = `🏆 ${snap.unlockedAchievementCount} / ${snap.totalAchievementCount}`;
+  syncSegmented('career-unlock-selector', 'free', s.freeUnlockAll ? '1' : '0');
+
+  careerStatsGrid.innerHTML = `
+    <div class="career-stat-cell"><span class="career-stat-val gold">${winRate}%</span><span class="career-stat-lbl">生涯胜率 (${s.matchesWon}/${s.matchesPlayed})</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val accent">${s.totalPottedBalls}</span><span class="career-stat-lbl">累计进球</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val">${s.bestStreak}</span><span class="career-stat-lbl">最高连进</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val gold">${s.runOutCount}</span><span class="career-stat-lbl">清台 / 3星残局</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val">${s.eightBallWins} / ${s.nineBallWins} / ${s.snookerWins}</span><span class="career-stat-lbl">8球 / 9球 / 斯诺克胜</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val gold">${s.snookerBestBreak}</span><span class="career-stat-lbl">斯诺克最高单杆</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val">${snap.puzzleTotalStars}/${snap.puzzleMaxStars}</span><span class="career-stat-lbl">残局总星数</span></div>
+    <div class="career-stat-cell"><span class="career-stat-val accent">${s.chalkCount}</span><span class="career-stat-lbl">擦巧粉次数</span></div>
+  `;
+
+  const unlockedSet = new Set(s.unlockedAchievements);
+  achievementGrid.innerHTML = ACHIEVEMENTS.map((ach) => {
+    const isDone = unlockedSet.has(ach.id);
+    const prog = ach.progress(s, snap.puzzleTotalStars);
+    const pct = Math.min(100, Math.round((prog.cur / Math.max(1, prog.target)) * 100));
+    return `
+      <div class="achievement-card ${isDone ? 'unlocked' : ''}">
+        <div class="ach-icon">${ach.icon}</div>
+        <div class="ach-body">
+          <div class="ach-title-row">
+            <span class="ach-title">${escapeHtml(ach.title)}</span>
+            <span class="ach-status">${isDone ? '✓ 已解锁' : `${prog.cur}/${prog.target}`}</span>
+          </div>
+          <div class="ach-desc">${escapeHtml(ach.desc)}</div>
+          ${ach.rewardText ? `<div class="ach-reward">🎁 ${escapeHtml(ach.rewardText)}</div>` : ''}
+          <div class="ach-progress-track"><div class="ach-progress-fill" style="width:${isDone ? 100 : pct}%"></div></div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+btnHomeCareer.addEventListener('click', () => {
+  game.sound.unlock();
+  renderCareerModal();
+  careerModal.classList.remove('hidden');
+});
+btnCloseCareer.addEventListener('click', () => careerModal.classList.add('hidden'));
+careerModal.addEventListener('click', (e) => {
+  if (e.target === careerModal) careerModal.classList.add('hidden');
+});
+
+careerUnlockSelector.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn?.dataset.free) return;
+  game.setFreeUnlockAll(btn.dataset.free === '1');
+  renderCareerModal();
+});
+
+btnChalk.addEventListener('click', () => {
+  game.sound.unlock();
+  if (game.applyChalk()) {
+    btnChalk.classList.add('chalking');
+    setTimeout(() => btnChalk.classList.remove('chalking'), 360);
+  }
+});
+
+document.getElementById('arena-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.arena) return;
+  game.setArenaTheme(btn.dataset.arena as ArenaTheme);
+});
+
+document.getElementById('quality-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn?.dataset.quality) return;
+  game.setGraphicsQuality(btn.dataset.quality as GraphicsQuality);
+});
 
 // v1.1.0 Format & Dynamic 3D Avatar Emoji/Halo Selectors
 const bindFormatSelector = (elId: string, isLanLobby = false) => {
@@ -2171,8 +2459,9 @@ document.getElementById('felt-selector')!.addEventListener('click', (e) => {
 document.getElementById('cue-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.cue) return;
-  game.setCueSkin(btn.dataset.cue as CueSkin);
-  showToast(`已切换球杆：${btn.textContent}`, 'info');
+  if (game.setCueSkin(btn.dataset.cue as CueSkin)) {
+    showToast(`已切换球杆：${btn.textContent}`, 'info');
+  }
 });
 
 document.getElementById('aim-selector')!.addEventListener('click', (e) => {

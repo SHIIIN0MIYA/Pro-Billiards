@@ -7,7 +7,7 @@ import {
   MatchFormat,
   RuleVariant,
 } from '../constants';
-import { PlayerGroup } from '../rules/EightBallRules';
+import { PlayerGroup, SnookerTargetPhase } from '../rules/EightBallRules';
 
 export interface DiscoveredRoom {
   id: string;
@@ -133,10 +133,15 @@ export type LanMessage =
       pushOutShooter?: number;
       ballInHand?: boolean;
       behindHeadString?: boolean;
+      inSnookerD?: boolean;
+      snookerScores?: [number, number];
+      snookerBreak?: number;
+      snookerTargetPhase?: SnookerTargetPhase;
     }
   | { type: 'call-pocket'; pocketIndex: number | null }
   | { type: 'push-out-declare' }
   | { type: 'push-out-decision'; action: 'shoot' | 'pass' }
+  | { type: 'snooker-concede'; playerIndex: number }
   | {
       type: 'aim';
       angle: number;
@@ -172,6 +177,10 @@ export type LanMessage =
       rackNumber?: number;
       ballInHand: boolean;
       behindHeadString: boolean;
+      inSnookerD?: boolean;
+      snookerScores?: [number, number];
+      snookerBreak?: number;
+      snookerTargetPhase?: SnookerTargetPhase;
       consecutiveFouls?: [number, number];
       pushOutAvailable?: boolean;
       awaitingPushOutDecision?: boolean;

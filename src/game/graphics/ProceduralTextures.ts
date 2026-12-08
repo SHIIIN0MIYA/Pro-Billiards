@@ -1,5 +1,15 @@
 import * as THREE from 'three';
-import { AvatarEmoji, AvatarMood, BALL_SPECS, FELT_THEMES, FeltTheme, MatchFormat } from '../constants';
+import {
+  AvatarEmoji,
+  AvatarMood,
+  BALL_SPECS,
+  FELT_THEMES,
+  FeltTheme,
+  MatchFormat,
+  SNOOKER,
+  SNOOKER_BALLS,
+  TABLE,
+} from '../constants';
 
 /**
  * Generates high-resolution equirectangular Aramith-style billiard ball textures.
@@ -89,6 +99,60 @@ export function createBallTexture(id: number): THREE.CanvasTexture {
   return tex;
 }
 
+const snookerBallTexCache = new Map<string, THREE.CanvasTexture>();
+
+/**
+ * Generates authentic pure glossy un-numbered Aramith Tournament Snooker ball textures
+ * (ivory cue ball, 15 crimson reds, and pure Yellow/Green/Brown/Blue/Pink/Black colors).
+ */
+export function createSnookerBallTexture(id: number): THREE.CanvasTexture {
+  const info = SNOOKER_BALLS[id] ?? SNOOKER_BALLS[1];
+  const cacheKey = id === 0 ? 'cue' : info.isRed ? 'red' : `c_${id}`;
+  const cached = snookerBallTexCache.get(cacheKey);
+  if (cached) return cached;
+
+  const width = 512;
+  const height = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = info.color;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle phenolic depth gradient so spinning solid balls look lustrous under studio lamps
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  if (id === 0) {
+    grad.addColorStop(0, 'rgba(255,252,244,0.22)');
+    grad.addColorStop(0.5, 'rgba(240,234,218,0)');
+    grad.addColorStop(1, 'rgba(210,200,180,0.18)');
+  } else {
+    grad.addColorStop(0, 'rgba(255,255,255,0.16)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.24)');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  if (id === 0) {
+    // Subtle authentic tournament cue-ball micro-dots for visible spin rotation
+    ctx.fillStyle = 'rgba(185, 28, 28, 0.72)';
+    for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+      ctx.beginPath();
+      ctx.arc(u * width, height * 0.5, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  snookerBallTexCache.set(cacheKey, tex);
+  return tex;
+}
+
 function drawNumberMedallions(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -137,7 +201,7 @@ function drawNumberMedallions(
 /**
  * Generates high-resolution worsted tournament felt diffuse + bump textures.
  */
-export function createFeltTextures(theme: FeltTheme): {
+export function createFeltTextures(theme: FeltTheme, isSnooker = false): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
@@ -232,52 +296,107 @@ export function createFeltTextures(theme: FeltTheme): {
   ctx.font = '700 28px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('CHAMPIONSHIP', 0, -14);
+  ctx.fillText(isSnooker ? 'WORLD SNOOKER' : 'CHAMPIONSHIP', 0, -14);
   ctx.font = '500 18px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('PRO TOURNAMENT SERIES', 0, 18);
+  ctx.fillText(isSnooker ? 'CRUCIBLE TOURNAMENT SERIES' : 'PRO TOURNAMENT SERIES', 0, 18);
   ctx.restore();
 
-  // Official Head String (开球线) at x = 25% of width
-  const headX = width * 0.25;
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(headX, 18);
-  ctx.lineTo(headX, height - 18);
-  ctx.stroke();
+  if (isSnooker) {
+    // Official Snooker Baulk Line, D-Zone Semicircle & 6 Colored Spots!
+    const toPxX = (wx: number) => ((wx + TABLE.HALF_LENGTH) / TABLE.LENGTH) * width;
+    const toPxY = (wz: number) => ((wz + TABLE.HALF_WIDTH) / TABLE.WIDTH) * height;
+    const baulkPx = toPxX(SNOOKER.BAULK_X);
+    const dRadPx = (SNOOKER.D_RADIUS / TABLE.WIDTH) * height;
 
-  // Head spot dot
-  ctx.fillStyle = 'rgba(255,255,255,0.42)';
-  ctx.beginPath();
-  ctx.arc(headX, height * 0.5, 5.5, 0, Math.PI * 2);
-  ctx.fill();
+    // Baulk line
+    ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(baulkPx, 16);
+    ctx.lineTo(baulkPx, height - 16);
+    ctx.stroke();
 
-  // Center spot
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  ctx.beginPath();
-  ctx.arc(width * 0.5, height * 0.5, 4, 0, Math.PI * 2);
-  ctx.fill();
+    // Subtle D-zone fill & crisp white semicircle opening toward baulk cushion
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    ctx.beginPath();
+    ctx.arc(baulkPx, height * 0.5, dRadPx, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.closePath();
+    ctx.fill();
 
-  // Foot spot (置球点) at x = 75% of width
-  const footX = width * 0.75;
-  ctx.fillStyle = 'rgba(20,20,24,0.68)';
-  ctx.beginPath();
-  ctx.arc(footX, height * 0.5, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.beginPath();
-  ctx.arc(footX, height * 0.5, 4.5, 0, Math.PI * 2);
-  ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(baulkPx, height * 0.5, dRadPx, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.stroke();
 
-  // Subtle rack triangle outline around foot spot
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(footX - 18, height * 0.5);
-  ctx.lineTo(footX + 215, height * 0.5 - 135);
-  ctx.lineTo(footX + 215, height * 0.5 + 135);
-  ctx.closePath();
-  ctx.stroke();
+    // 6 Snooker Color Spot markers (Yellow, Green, Brown, Blue, Pink, Black)
+    const spots = [
+      SNOOKER.YELLOW_SPOT,
+      SNOOKER.GREEN_SPOT,
+      SNOOKER.BROWN_SPOT,
+      SNOOKER.BLUE_SPOT,
+      SNOOKER.PINK_SPOT,
+      SNOOKER.BLACK_SPOT,
+    ];
+    for (const sp of spots) {
+      const sx = toPxX(sp.x);
+      const sy = toPxY(sp.z);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx - 9, sy);
+      ctx.lineTo(sx + 9, sy);
+      ctx.moveTo(sx, sy - 9);
+      ctx.lineTo(sx, sy + 9);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Official Head String (开球线) at x = 25% of width
+    const headX = width * 0.25;
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(headX, 18);
+    ctx.lineTo(headX, height - 18);
+    ctx.stroke();
+
+    // Head spot dot
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.beginPath();
+    ctx.arc(headX, height * 0.5, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center spot
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.beginPath();
+    ctx.arc(width * 0.5, height * 0.5, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Foot spot (置球点) at x = 75% of width
+    const footX = width * 0.75;
+    ctx.fillStyle = 'rgba(20,20,24,0.68)';
+    ctx.beginPath();
+    ctx.arc(footX, height * 0.5, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.arc(footX, height * 0.5, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rack triangle outline around foot spot
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(footX - 18, height * 0.5);
+    ctx.lineTo(footX + 215, height * 0.5 - 135);
+    ctx.lineTo(footX + 215, height * 0.5 + 135);
+    ctx.closePath();
+    ctx.stroke();
+  }
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
