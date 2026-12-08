@@ -34,7 +34,7 @@
             <a class="home-chip-btn" id="btn-back-site" href="./index.html" style="text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center;">← 返回官网</a>
             <button class="home-chip-btn" id="btn-home-career">🏅 生涯成就 <span class="replay-count-badge" id="home-career-badge">0/10</span></button>
             <button class="home-chip-btn" id="btn-home-replays">🎞️ 回放库 <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
-            <button class="home-chip-btn" id="btn-home-customize">🎨 球馆与球杆</button>
+            <button type="button" class="home-chip-btn" id="btn-home-settings" aria-controls="settings-modal" title="设置、裁判、球馆与球杆">⚙️ 设置</button>
             <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
           </div>
           <script>
@@ -721,6 +721,11 @@
               <button data-arena="cyber-neon">🌌 赛博霓虹</button>
               <button data-arena="vintage-lodge">🪵 复古木屋</button>
             </div>
+          </div>
+
+          <div class="setting-group">
+            <label id="referee-selector-label">裁判形象</label>
+            <div class="segmented" id="referee-selector" role="group" aria-labelledby="referee-selector-label"></div>
           </div>
 
           <div class="setting-group">

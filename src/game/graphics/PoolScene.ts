@@ -17,6 +17,8 @@ import {
 } from '../constants';
 import { AimPrediction, BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { RefereeCharacter, RefereeGesture, SpectatorCrowd } from './ArenaCharacters';
+import type { RefereeAppearance } from './ArenaCharacters';
+import { REFEREE_STYLES, type RefereeStyle } from './RefereeStyles';
 import {
   createArenaEnvMap,
   createArenaWoodFloorTexture,
@@ -38,6 +40,9 @@ export type CameraMode = 'orbit3d' | 'topdown' | 'freeroam';
 export type AimGuideMode = 'full' | 'line-only' | 'off';
 
 export type SmileyAvatarRole = 'player0' | 'player1' | 'spectator';
+
+const POCKET_CHUTE_RADIUS = 0.036;
+const POCKET_CHUTE_ENTRY_Y = -0.182;
 
 interface FloatingSmileyAvatar {
   clientId: string;
@@ -100,8 +105,13 @@ export class PoolScene {
 
   // Live 3D Arena Scoreboard, Referee & Audience Crowd
   private arenaScoreboard = createDynamicArenaScoreboard();
-  public readonly referee = new RefereeCharacter();
+  private refereeCharacter: RefereeCharacter;
+  private refereeStyle: RefereeStyle | undefined;
   public readonly crowd = new SpectatorCrowd();
+
+  public get referee(): RefereeCharacter {
+    return this.refereeCharacter;
+  }
 
   // Table underglow LED ambiance & live-swappable Arena Theme / Graphics Quality refs
   private underglowMat!: THREE.MeshBasicMaterial;
@@ -211,7 +221,13 @@ export class PoolScene {
   private readonly raycaster = new THREE.Raycaster();
   private readonly ndc = new THREE.Vector2();
 
-  constructor(private readonly container: HTMLElement, feltTheme: FeltTheme = 'tournament-blue') {
+  constructor(
+    private readonly container: HTMLElement,
+    feltTheme: FeltTheme = 'tournament-blue',
+    refereeAppearance?: RefereeAppearance,
+  ) {
+    this.refereeCharacter = new RefereeCharacter(refereeAppearance);
+    this.refereeStyle = refereeAppearance ? undefined : 'tournament';
     // 1. Renderer
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -255,7 +271,18 @@ export class PoolScene {
 
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
+    this.referee.dispose();
     this.renderer.dispose();
+  }
+
+  public setRefereeStyle(style: RefereeStyle): void {
+    if (this.refereeStyle === style) return;
+    const definition = REFEREE_STYLES[style];
+    const replacement = new RefereeCharacter(definition.build, 'restPose' in definition ? definition.restPose : undefined);
+    this.referee.dispose();
+    this.refereeCharacter = replacement;
+    this.refereeStyle = style;
+    this.scene.add(replacement.root);
   }
 
   public handleResize = (): void => {
@@ -631,7 +658,7 @@ export class PoolScene {
     ];
 
     // 1. Real Cutout Slate Playing Surface (Shape with 6 real circular pocket holes!)
-    // bedPad (0.105) strictly encloses ALL 6 pocket circles (corner outer extent = 0.035 + 0.054 = 0.089)
+    // Keep its boundary beyond every pocket hole, including the corner offset.
     // so Earcut triangulates every circular hole cleanly with ZERO felt triangles intruding into pockets!
     const bedPad = 0.105;
     const bedShape = new THREE.Shape();
@@ -683,8 +710,9 @@ export class PoolScene {
 
     const cDepth = 0.046;
     const cHeight = 0.036;
-    const cjInset = 0.052; // Mitered corner jaw taper along cushion back
-    const sjInset = 0.014; // Mitered side jaw taper
+    // Leave room for the bevel at the cushion back without crossing the hole in the cloth.
+    const cjInset = 0.043;
+    const sjInset = 0.004;
 
     const buildMiteredCushion = (pts: Array<[number, number]>) => {
       // pts are in world (x, z); convert to shape (x, -z) then rotateX(-PI/2)
@@ -840,7 +868,7 @@ export class PoolScene {
     const leatherRimMat = new THREE.MeshStandardMaterial({
       color: '#1e222a',
       roughness: 0.76,
-      metalness: 0.08,
+      side: THREE.DoubleSide,
     });
     const pocketWellMat = new THREE.MeshStandardMaterial({
       color: '#08090d',
@@ -848,53 +876,34 @@ export class PoolScene {
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
-    const pocketBottomMat = new THREE.MeshBasicMaterial({ color: '#030406' });
 
     for (const pk of pocketDefs) {
-      // TRUE THROUGH-GOING open leather-lined pocket shaft running cleanly from felt (y=0)
-      // straight through the perforated cabinet bottom (y=-0.182) into the hollow curved drop chute!
+      const segments = 56; // Match the segments of the circular cutout in the felt.
+      const wellDepth = -POCKET_CHUTE_ENTRY_Y;
       const well = new THREE.Mesh(
-        new THREE.CylinderGeometry(pk.r, pk.r * 0.82, 0.184, 28, 1, true),
+        new THREE.CylinderGeometry(pk.r, POCKET_CHUTE_RADIUS, wellDepth, segments, 1, true),
         pocketWellMat
       );
-      well.position.set(pk.x, -0.092, pk.z);
+      well.position.set(pk.x, -wellDepth * 0.5, pk.z);
       this.scene.add(well);
 
-      // Molded 3D rounded leather pocket collar hugging the back rim of the pocket opening
-      const collarRadius = pk.r + 0.008;
-      const collarArc = pk.corner ? Math.PI * 1.18 : Math.PI * 1.06;
-      const collarGeo = new THREE.TorusGeometry(collarRadius, 0.011, 12, 28, collarArc);
-      collarGeo.rotateX(Math.PI / 2);
-      const collar = new THREE.Mesh(collarGeo, leatherRimMat);
-      collar.position.set(pk.x, rh - 0.011, pk.z);
-
-      // Orient the partial torus so it wraps cleanly around the OUTER back wall of each pocket
-      if (pk.corner) {
-        // Angle pointing from pocket center outward toward the corner exterior (sx, sz)
-        const outAngle = Math.atan2(pk.sz, pk.sx);
-        // TorusGeometry after rotateX(PI/2) spans angle 0..collarArc in XZ (+X to +Z)
-        collar.rotation.y = -(outAngle - collarArc * 0.5);
-      } else {
-        const outAngle = pk.sz > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
-        collar.rotation.y = -(outAngle - collarArc * 0.5);
-      }
-      collar.castShadow = true;
-      collar.receiveShadow = true;
-      this.scene.add(collar);
-
-      // Vertical leather throat wall lining the back of the pocket from felt level up to the collar
-      const wallHeight = rh - 0.006;
-      const thetaStart = pk.corner
-        ? Math.atan2(pk.sx, pk.sz) - collarArc * 0.5
-        : pk.sz > 0
-          ? -collarArc * 0.5
-          : Math.PI - collarArc * 0.5;
-      const throatWall = new THREE.Mesh(
-        new THREE.CylinderGeometry(pk.r + 0.004, pk.r + 0.004, wallHeight, 24, 1, true, thetaStart, collarArc),
-        leatherRimMat
-      );
-      throatWall.position.set(pk.x, wallHeight * 0.5, pk.z);
-      this.scene.add(throatWall);
+      // Follow the casting cutout with a single flared surface from slate to rail height.
+      const addPocketLiner = (cutR: number, start: number, end: number) => {
+        const span = THREE.MathUtils.euclideanModulo(end - start, Math.PI * 2);
+        const profile = [
+          new THREE.Vector2(pk.r, 0),
+          new THREE.Vector2(pk.r + 0.001, rh * 0.38),
+          new THREE.Vector2(pk.r + (cutR - pk.r) * 0.28, rh * 0.73),
+          new THREE.Vector2(cutR - 0.003, rh - 0.004),
+          new THREE.Vector2(cutR + 0.001, rh + 0.001),
+        ];
+        const geometry = new THREE.LatheGeometry(profile, segments, Math.PI / 2 - start - span, span);
+        const liner = new THREE.Mesh(geometry, leatherRimMat);
+        liner.position.set(pk.x, 0, pk.z);
+        liner.scale.set(pk.corner ? pk.sx : 1, 1, pk.sz);
+        liner.receiveShadow = true;
+        this.scene.add(liner);
+      };
 
       if (pk.corner) {
         // Sleek sculpted L-shaped brushed-metal corner casting with rounded outer corner & curved inner pocket cutout!
@@ -924,6 +933,7 @@ export class PoolScene {
         const angEnd = Math.atan2(railZInner - pCz, xIn - pCx);
         cShape.absarc(pCx, pCz, cutR, angStart, angEnd, false);
         cShape.closePath();
+        addPocketLiner(cutR, angStart, angEnd);
 
         const castGeo = new THREE.ExtrudeGeometry(cShape, {
           depth: rh - 0.002,
@@ -964,6 +974,7 @@ export class PoolScene {
         const angEnd = Math.atan2(zIn - pCz, -halfW);
         sShape.absarc(0, pCz, cutR, angStart, angEnd, false);
         sShape.closePath();
+        addPocketLiner(cutR, angStart, angEnd);
 
         const sideGeo = new THREE.ExtrudeGeometry(sShape, {
           depth: rh - 0.002,
@@ -996,9 +1007,11 @@ export class PoolScene {
       roughness: 0.34,
       metalness: 0.72,
     });
-    const apronHalfX = HL + rw - 0.010; // 1.370 (inner face 1.360 strictly clears all 4 corner pockets ±1.359!)
-    const apronHalfZ = HW + rw - 0.009; // 0.736 (inner face 0.726 strictly clears all 6 pockets ±0.724 / ±0.714!)
+    const apronHalfX = HL + rw - 0.010;
+    const apronHalfZ = HW + rw - 0.009;
     const wallThick = 0.010;
+    // The side pocket sits farther out than the four corners. Keep its full well inside the apron.
+    const longWallThick = 0.004;
     const apronTopY = -0.008;
     const apronBotY = -0.180;
     const apronH = apronTopY - apronBotY;
@@ -1009,13 +1022,13 @@ export class PoolScene {
     const elevCutBackZ = 0.085; // Real floor cutout starts cleanly ahead of central conveyor spine!
 
     // 6a. 4 Outer Perimeter Cabinet Walls (Front wall cleanly SPLIT around the real open elevator shaft!)
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(apronHalfX * 2, apronH, wallThick), apronMat);
-    backWall.position.set(0, apronMidY, -apronHalfZ + wallThick * 0.5);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(apronHalfX * 2, apronH, longWallThick), apronMat);
+    backWall.position.set(0, apronMidY, -apronHalfZ + longWallThick * 0.5);
     backWall.castShadow = true;
     backWall.receiveShadow = true;
     this.scene.add(backWall);
 
-    const sideWallLen = apronHalfZ * 2 - wallThick * 2;
+    const sideWallLen = (apronHalfZ - longWallThick) * 2;
     for (const sx of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.BoxGeometry(wallThick, apronH, sideWallLen), apronMat);
       sw.position.set(sx * (apronHalfX - wallThick * 0.5), apronMidY, 0);
@@ -1026,12 +1039,12 @@ export class PoolScene {
 
     const frontLeftW = elevOpenMin - -apronHalfX;
     const frontRightW = apronHalfX - elevOpenMax;
-    const frontLeftWall = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, apronH, wallThick), apronMat);
-    frontLeftWall.position.set(-apronHalfX + frontLeftW * 0.5, apronMidY, apronHalfZ - wallThick * 0.5);
+    const frontLeftWall = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, apronH, longWallThick), apronMat);
+    frontLeftWall.position.set(-apronHalfX + frontLeftW * 0.5, apronMidY, apronHalfZ - longWallThick * 0.5);
     frontLeftWall.castShadow = true;
     frontLeftWall.receiveShadow = true;
-    const frontRightWall = new THREE.Mesh(new THREE.BoxGeometry(frontRightW, apronH, wallThick), apronMat);
-    frontRightWall.position.set(elevOpenMax + frontRightW * 0.5, apronMidY, apronHalfZ - wallThick * 0.5);
+    const frontRightWall = new THREE.Mesh(new THREE.BoxGeometry(frontRightW, apronH, longWallThick), apronMat);
+    frontRightWall.position.set(elevOpenMax + frontRightW * 0.5, apronMidY, apronHalfZ - longWallThick * 0.5);
     frontRightWall.castShadow = true;
     frontRightWall.receiveShadow = true;
     this.scene.add(frontLeftWall, frontRightWall);
@@ -1531,7 +1544,7 @@ export class PoolScene {
     const flangeRingShape = new THREE.Shape();
     flangeRingShape.absarc(0, 0, 0.060, 0, Math.PI * 2, false);
     const flangeInnerHole = new THREE.Path();
-    flangeInnerHole.absarc(0, 0, 0.042, 0, Math.PI * 2, true);
+    flangeInnerHole.absarc(0, 0, POCKET_CHUTE_RADIUS + 0.002, 0, Math.PI * 2, true);
     flangeRingShape.holes.push(flangeInnerHole);
     const hollowCollarGeo = new THREE.ExtrudeGeometry(flangeRingShape, { depth: 0.008, bevelEnabled: false });
     hollowCollarGeo.rotateX(-Math.PI / 2);
@@ -1544,9 +1557,9 @@ export class PoolScene {
       side: THREE.DoubleSide,
     });
     const chuteRimMat = new THREE.MeshStandardMaterial({
-      color: '#788496',
-      roughness: 0.25,
-      metalness: 0.88,
+      color: '#252b34',
+      roughness: 0.64,
+      metalness: 0.32,
       side: THREE.DoubleSide,
     });
 
@@ -1577,17 +1590,17 @@ export class PoolScene {
       const uz = toSpineZ / toSpineLen;
 
       // True hollow open-ended 90° curved drop chute tube (no closed sphere, no blocking end-cap!)
-      const elbowStart = new THREE.Vector3(cx, apronBottomY - 0.002, cz);
+      const elbowStart = new THREE.Vector3(cx, POCKET_CHUTE_ENTRY_Y, cz);
       const elbowMid = new THREE.Vector3(cx, pocketExitY, cz);
       const elbowEnd = new THREE.Vector3(cx + ux * 0.058, pocketExitY - 0.003, cz + uz * 0.058);
       const curve = new THREE.QuadraticBezierCurve3(elbowStart, elbowMid, elbowEnd);
-      const chuteGeo = new THREE.TubeGeometry(curve, 14, 0.036, 18, false);
+      const chuteGeo = new THREE.TubeGeometry(curve, 14, POCKET_CHUTE_RADIUS, 56, false);
       const chuteMesh = new THREE.Mesh(chuteGeo, chuteTubeMat);
       mechGroup.add(chuteMesh);
 
       // Open metallic mouth bezel ring around the curved chute exit
       const exitDir = new THREE.Vector3().subVectors(elbowEnd, elbowMid).normalize();
-      const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0038, 10, 20), chuteRimMat);
+      const mouthRing = new THREE.Mesh(new THREE.TorusGeometry(POCKET_CHUTE_RADIUS, 0.0038, 10, 32), chuteRimMat);
       mouthRing.position.copy(elbowEnd);
       mouthRing.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), exitDir);
       mechGroup.add(mouthRing);

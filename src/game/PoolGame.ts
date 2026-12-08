@@ -30,6 +30,7 @@ import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
 import { SoundEngine } from './audio/SoundEngine';
 import { BGM_TRACK_LABELS, BgmTrack } from './audio/BgmEngine';
 import { AimGuideMode, CameraMode, PoolScene } from './graphics/PoolScene';
+import { isRefereeStyle, type RefereeStyle } from './graphics/RefereeStyles';
 import { hapticImpact, initMobileNativeUI } from './native/MobileBridge';
 import { LanClient, LanMessage, LanSeatRole, SyncedBallData } from './net/LanClient';
 import { BallState, BilliardsPhysics } from './physics/BilliardsPhysics';
@@ -108,6 +109,7 @@ export interface HudSnapshot {
   feltTheme: FeltTheme;
   cueSkin: CueSkin;
   arenaTheme: ArenaTheme;
+  refereeStyle: RefereeStyle;
   graphicsQuality: GraphicsQuality;
   careerStats: CareerStats;
   unlockedAchievementCount: number;
@@ -204,6 +206,7 @@ export class PoolGame {
   public feltTheme: FeltTheme = 'tournament-blue';
   public cueSkin: CueSkin = 'classic-maple';
   public arenaTheme: ArenaTheme = 'tournament';
+  public refereeStyle: RefereeStyle = 'tournament';
   public graphicsQuality: GraphicsQuality = 'ultra';
   public careerStats: CareerStats = loadCareerStats();
   private lastChalkAt = 0;
@@ -472,6 +475,8 @@ export class PoolGame {
           this.arenaTheme = savedArena;
         }
       }
+      const savedReferee = localStorage.getItem('pro3dbilliards_referee_style');
+      if (isRefereeStyle(savedReferee)) this.refereeStyle = savedReferee;
       const savedQuality = localStorage.getItem('pro3dbilliards_graphics_quality') as GraphicsQuality | null;
       if (savedQuality === 'ultra' || savedQuality === 'balanced' || savedQuality === 'saver') {
         this.graphicsQuality = savedQuality;
@@ -502,6 +507,7 @@ export class PoolGame {
     this.scene.setSnookerMode(this.ruleVariant === 'snooker');
     this.scene.setCueSkin(this.cueSkin);
     this.scene.setArenaTheme(this.arenaTheme);
+    this.scene.setRefereeStyle(this.refereeStyle);
     this.scene.setGraphicsQuality(this.graphicsQuality);
   }
 
@@ -2378,6 +2384,16 @@ export class PoolGame {
     return true;
   }
 
+  public setRefereeStyle(style: RefereeStyle): void {
+    if (this.refereeStyle === style) return;
+    this.scene.setRefereeStyle(style);
+    this.refereeStyle = style;
+    try {
+      localStorage.setItem('pro3dbilliards_referee_style', style);
+    } catch {}
+    this.emitHud();
+  }
+
   public setGraphicsQuality(quality: GraphicsQuality): void {
     this.graphicsQuality = quality;
     try {
@@ -4022,6 +4038,7 @@ export class PoolGame {
       feltTheme: this.feltTheme,
       cueSkin: this.cueSkin,
       arenaTheme: this.arenaTheme,
+      refereeStyle: this.refereeStyle,
       graphicsQuality: this.graphicsQuality,
       careerStats: { ...this.careerStats, unlockedAchievements: [...this.careerStats.unlockedAchievements] },
       unlockedAchievementCount: this.careerStats.unlockedAchievements.length,

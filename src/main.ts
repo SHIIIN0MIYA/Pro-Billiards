@@ -21,6 +21,7 @@ import {
   isCueSkinUnlocked,
 } from './game/career/CareerManager';
 import { AimGuideMode } from './game/graphics/PoolScene';
+import { isRefereeStyle, REFEREE_STYLES } from './game/graphics/RefereeStyles';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
 import { HudSnapshot, PoolGame } from './game/PoolGame';
 import { BgmTrack } from './game/audio/BgmEngine';
@@ -39,7 +40,7 @@ const btnHomeCareer = document.getElementById('btn-home-career')!;
 const homeCareerBadge = document.getElementById('home-career-badge')!;
 const btnHomeReplays = document.getElementById('btn-home-replays')!;
 const homeReplayCount = document.getElementById('home-replay-count')!;
-const btnHomeCustomize = document.getElementById('btn-home-customize')!;
+const btnHomeSettings = document.getElementById('btn-home-settings')!;
 const btnHomeMute = document.getElementById('btn-home-mute')!;
 const btnChalk = document.getElementById('btn-chalk')!;
 const careerModal = document.getElementById('career-modal')!;
@@ -250,6 +251,15 @@ const lanError = document.getElementById('lan-error')!;
 
 // Settings & Gameover Modal refs
 const settingsModal = document.getElementById('settings-modal')!;
+const refereeSelector = document.getElementById('referee-selector')!;
+for (const [style, { label }] of Object.entries(REFEREE_STYLES)) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.dataset.referee = style;
+  button.setAttribute('aria-pressed', 'false');
+  refereeSelector.appendChild(button);
+}
 const settingModeGroup = document.getElementById('setting-mode-group')!;
 const btnCloseSettings = document.getElementById('btn-close-settings')!;
 const btnApplyClose = document.getElementById('btn-apply-close')!;
@@ -337,7 +347,11 @@ function syncSegmented(id: string, attr: string, activeValue: string): void {
   const wrap = document.getElementById(id);
   if (!wrap) return;
   wrap.querySelectorAll('button').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset[attr] === activeValue);
+    const active = btn.dataset[attr] === activeValue;
+    btn.classList.toggle('active', active);
+    if (btn.hasAttribute('aria-pressed') && btn.getAttribute('aria-pressed') !== String(active)) {
+      btn.setAttribute('aria-pressed', String(active));
+    }
   });
 }
 
@@ -388,6 +402,7 @@ function updateHud(snap: HudSnapshot): void {
   syncSegmented('felt-selector', 'felt', snap.feltTheme);
   syncSegmented('cue-selector', 'cue', snap.cueSkin);
   syncSegmented('arena-selector', 'arena', snap.arenaTheme);
+  syncSegmented('referee-selector', 'referee', snap.refereeStyle);
   syncSegmented('quality-selector', 'quality', snap.graphicsQuality);
   syncSegmented('aim-selector', 'aim', snap.aimGuideMode);
   syncSegmented('bgm-track-selector', 'bgm', snap.bgmTrack);
@@ -1464,7 +1479,7 @@ btnPlayPractice.addEventListener('click', () => {
   game.sound.unlock();
   game.startNewMatch('practice');
 });
-btnHomeCustomize.addEventListener('click', () => {
+btnHomeSettings.addEventListener('click', () => {
   settingsModal.classList.remove('hidden');
 });
 btnHomeMute.addEventListener('click', () => game.toggleMute());
@@ -2357,6 +2372,11 @@ document.getElementById('arena-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.arena) return;
   game.setArenaTheme(btn.dataset.arena as ArenaTheme);
+});
+
+refereeSelector.addEventListener('click', (e) => {
+  const style = (e.target as HTMLElement).closest('button')?.dataset.referee ?? null;
+  if (isRefereeStyle(style)) game.setRefereeStyle(style);
 });
 
 document.getElementById('quality-selector')!.addEventListener('click', (e) => {
