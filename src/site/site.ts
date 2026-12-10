@@ -284,10 +284,10 @@ function initCinemaStage(): void {
   if (!ctx) return;
 
   const labels = [
-    '01 / 04 · 240Hz 物理与旋球内核',
-    '02 / 04 · 扎杆弧线球（Masse）与影子预测',
+    '01 / 04 · 480Hz 物理与三赛制内核',
+    '02 / 04 · 扎杆弧线 · 跳球 · 15 关残局',
     '03 / 04 · 桌底电动机械回球系统',
-    '04 / 04 · 免服务器局域网联机 & 3D 笑脸观战',
+    '04 / 04 · 9 款小游戏擂台 · 举牌与弹幕',
   ];
 
   let activeBeat = 0;
@@ -463,7 +463,7 @@ function initCinemaStage(): void {
       // Telemetry pills
       ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
       ctx.font = '700 11px monospace';
-      ctx.fillText('SUBSTEP: 240Hz  |  SLIDING → ROLLING  |  WPA 142° JAW', padX, padY + th + 34);
+      ctx.fillText('SUBSTEP: 480Hz  |  8-BALL / 9-BALL / SNOOKER  |  JUMP & MASSE', padX, padY + th + 34);
     } else if (activeBeat === 1) {
       // Beat 1: Elevated Masse Curve bypassing obstacle ball!
       const padX = w * 0.08;
@@ -985,6 +985,62 @@ function initThemeStudio(): void {
     ctx.fillStyle = fg;
     ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 10); ctx.fill();
 
+    // Subtle bespoke artwork overlay for the 4 v1.2.0 Shop Premium Table Felts
+    if (felt.pattern) {
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 10); ctx.clip();
+      const midX = w * 0.5;
+      const midY = ty + th * 0.48;
+      if (felt.pattern === 'sakura-zen') {
+        ctx.strokeStyle = 'rgba(251, 207, 232, 0.34)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(tx + 10, ty + 10, tw - 20, th - 20);
+        for (let i = 0; i < 14; i++) {
+          const px = tx + 26 + ((i * 73) % (tw - 52));
+          const py = ty + 22 + ((i * 47) % (th - 44));
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 164, 175, 0.45)' : 'rgba(255, 241, 242, 0.35)';
+          ctx.beginPath();
+          ctx.ellipse(px, py, 6, 3.2, (i * 0.9) % Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (felt.pattern === 'ocean-wave') {
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.32)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(midX, midY, 44, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.38)';
+        for (let a = 0; a < 8; a++) {
+          const ang = (a * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(midX, midY);
+          ctx.lineTo(midX + Math.cos(ang) * (a % 2 === 0 ? 46 : 26), midY + Math.sin(ang) * (a % 2 === 0 ? 46 : 26));
+          ctx.stroke();
+        }
+      } else if (felt.pattern === 'starlight-cosmos') {
+        ctx.strokeStyle = 'rgba(196, 181, 253, 0.36)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(midX, midY, 54, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(midX, midY, 108, 34, -0.22, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 24; i++) {
+          const sx0 = tx + 16 + ((i * 89) % (tw - 32));
+          const sy0 = ty + 14 + ((i * 53) % (th - 28));
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 240, 138, 0.7)' : 'rgba(224, 231, 255, 0.6)';
+          ctx.beginPath(); ctx.arc(sx0, sy0, i % 4 === 0 ? 2 : 1.1, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (felt.pattern === 'obsidian-dragon') {
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(tx + 9, ty + 9, tw - 18, th - 18);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 15, ty + 15, tw - 30, th - 30);
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(midX, midY, 44, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(midX, midY, 32, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Glowing LED strip beneath rail
     ctx.fillStyle = felt.underglow;
     ctx.shadowColor = felt.underglow;
@@ -1037,6 +1093,13 @@ function initThemeStudio(): void {
       sg.addColorStop(0.32, color);
       sg.addColorStop(1, '#00000088');
       ctx.fillStyle = color;
+      if (cue.emissiveGlow && color === cue.accent) {
+        ctx.shadowColor = cue.accent;
+        ctx.shadowBlur = 16;
+      } else {
+        ctx.shadowColor = 'rgba(0,0,0,0.55)';
+        ctx.shadowBlur = 10;
+      }
       ctx.fillRect(sx, cy - thick * 0.5, len, thick);
       ctx.fillStyle = sg;
       ctx.fillRect(sx, cy - thick * 0.5, len, thick);

@@ -3,7 +3,9 @@ import {
   AvatarEmoji,
   AvatarMood,
   BALL_SPECS,
+  CuePatternKind,
   FELT_THEMES,
+  FeltPatternKind,
   FeltTheme,
   MatchFormat,
   SNOOKER,
@@ -280,26 +282,31 @@ export function createFeltTextures(theme: FeltTheme, isSnooker = false): {
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Subtle tournament watermark emblem at center
-  ctx.save();
-  ctx.translate(width * 0.5, height * 0.5);
-  ctx.strokeStyle = 'rgba(255,255,255,0.045)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(0, 0, 128, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0, 114, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.05)';
-  ctx.font = '700 28px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(isSnooker ? 'WORLD SNOOKER' : 'CHAMPIONSHIP', 0, -14);
-  ctx.font = '500 18px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(isSnooker ? 'CRUCIBLE TOURNAMENT SERIES' : 'PRO TOURNAMENT SERIES', 0, 18);
-  ctx.restore();
+  // Bespoke high-contrast tournament artwork for the 4 Premium Shop Felt Themes!
+  if (palette.pattern) {
+    drawPremiumFeltArtwork(ctx, width, height, palette.pattern, isSnooker);
+  } else {
+    // Classic subtle tournament watermark emblem at center
+    ctx.save();
+    ctx.translate(width * 0.5, height * 0.5);
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 128, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 114, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.font = '700 28px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isSnooker ? 'WORLD SNOOKER' : 'CHAMPIONSHIP', 0, -14);
+    ctx.font = '500 18px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(isSnooker ? 'CRUCIBLE TOURNAMENT SERIES' : 'PRO TOURNAMENT SERIES', 0, 18);
+    ctx.restore();
+  }
 
   if (isSnooker) {
     // Official Snooker Baulk Line, D-Zone Semicircle & 6 Colored Spots!
@@ -1389,5 +1396,526 @@ export function createSpectatorNameTagTexture(
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Deterministic seeded PRNG for consistent procedural felt & cue artwork.
+ */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function drawPremiumFeltArtwork(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  pattern: FeltPatternKind,
+  isSnooker: boolean
+): void {
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  ctx.save();
+
+  if (pattern === 'sakura-zen') {
+    // Soft golden Japanese double frame + corner lattice
+    ctx.strokeStyle = 'rgba(253, 224, 171, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(58, 52, w - 116, h - 104);
+    ctx.strokeStyle = 'rgba(251, 207, 232, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(72, 66, w - 144, h - 132);
+
+    // Subtle flowing gold-silk wind ribbons across table
+    ctx.strokeStyle = 'rgba(253, 186, 116, 0.12)';
+    ctx.lineWidth = 4;
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath();
+      ctx.moveTo(80, cy + k * 210);
+      ctx.bezierCurveTo(w * 0.34, cy + k * 140 - 95, w * 0.66, cy + k * 140 + 95, w - 80, cy + k * 210);
+      ctx.stroke();
+    }
+
+    // Center 5-petal sakura crest medallion
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(253, 224, 171, 0.24)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 152, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 134, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    for (let p = 0; p < 5; p++) {
+      ctx.save();
+      ctx.rotate((p * Math.PI * 2) / 5 - Math.PI / 2);
+      ctx.fillStyle = 'rgba(249, 168, 212, 0.18)';
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.bezierCurveTo(38, -42, 46, -104, 8, -118);
+      ctx.lineTo(0, -102);
+      ctx.lineTo(-8, -118);
+      ctx.bezierCurveTo(-46, -104, -38, -42, 0, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.32)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Scattered drifting sakura petals near outer rails & corners (never distracting center aim!)
+    const rand = mulberry32(202604);
+    for (let i = 0; i < 42; i++) {
+      const px = 85 + rand() * (w - 170);
+      const py = 75 + rand() * (h - 150);
+      if (Math.hypot(px - cx, py - cy) < 230) continue;
+      const rot = rand() * Math.PI * 2;
+      const sc = 0.7 + rand() * 0.9;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 215, 170, 0.18)' : 'rgba(251, 207, 232, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(10, -10, 18, -6, 15, 4);
+      ctx.bezierCurveTo(10, 10, 3, 8, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (pattern === 'ocean-wave') {
+    // Seigaiha (青海波) scalloped wave frieze along top & bottom cushion margins
+    const drawWaveBand = (bandY: number, dir: number) => {
+      const r = 46;
+      for (let row = 0; row < 2; row++) {
+        const y = bandY + dir * row * 24;
+        const offsetX = row % 2 === 0 ? 0 : r;
+        for (let x = -r; x <= w + r; x += r * 2) {
+          for (let ring = 1; ring <= 3; ring++) {
+            ctx.strokeStyle =
+              ring === 3 ? 'rgba(125, 211, 252, 0.22)' : 'rgba(165, 243, 252, 0.13)';
+            ctx.lineWidth = ring === 3 ? 2.2 : 1.3;
+            ctx.beginPath();
+            ctx.arc(x + offsetX, y, (r * ring) / 3, dir > 0 ? 0 : Math.PI, dir > 0 ? Math.PI : Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+    };
+    drawWaveBand(42, 1);
+    drawWaveBand(h - 42, -1);
+
+    // Sleek cyan-gold double inlay border
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(56, 56, w - 112, h - 112);
+
+    // Ornate 8-point Gilded Nautical Compass Rose at center!
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(165, 243, 252, 0.24)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 165, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.26)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 146, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Degree tick marks
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = (deg * Math.PI) / 180;
+      const inner = deg % 45 === 0 ? 128 : 138;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.22)';
+      ctx.lineWidth = deg % 45 === 0 ? 2.2 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(rad) * inner, Math.sin(rad) * inner);
+      ctx.lineTo(Math.cos(rad) * 146, Math.sin(rad) * 146);
+      ctx.stroke();
+    }
+
+    // 8 compass spikes
+    for (let i = 0; i < 8; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 4);
+      const len = i % 2 === 0 ? 132 : 88;
+      const halfW = i % 2 === 0 ? 18 : 12;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.22)' : 'rgba(103, 232, 249, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(0, -len);
+      ctx.lineTo(halfW, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.12)';
+      ctx.beginPath();
+      ctx.moveTo(0, -len);
+      ctx.lineTo(-halfW, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (pattern === 'starlight-cosmos') {
+    // Deep galaxy nebula soft radial clouds
+    const neb1 = ctx.createRadialGradient(w * 0.28, h * 0.32, 20, w * 0.28, h * 0.32, 420);
+    neb1.addColorStop(0, 'rgba(139, 92, 246, 0.22)');
+    neb1.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = neb1;
+    ctx.fillRect(0, 0, w, h);
+
+    const neb2 = ctx.createRadialGradient(w * 0.74, h * 0.68, 20, w * 0.74, h * 0.68, 440);
+    neb2.addColorStop(0, 'rgba(56, 189, 248, 0.18)');
+    neb2.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = neb2;
+    ctx.fillRect(0, 0, w, h);
+
+    // Fine gilded celestial frame
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(56, 52, w - 112, h - 104);
+
+    // Seeded starfield + crisp constellation geometry
+    const rand = mulberry32(990817);
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 140; i++) {
+      const sx = 72 + rand() * (w - 144);
+      const sy = 68 + rand() * (h - 136);
+      const r = 1 + rand() * 2.5;
+      ctx.fillStyle =
+        i % 5 === 0
+          ? 'rgba(254, 240, 138, 0.48)'
+          : i % 3 === 0
+            ? 'rgba(186, 230, 253, 0.42)'
+            : 'rgba(255, 255, 255, 0.32)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (i < 26) pts.push({ x: sx, y: sy });
+    }
+    ctx.strokeStyle = 'rgba(196, 181, 253, 0.14)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = Math.hypot(pts[i].x - pts[i + 1].x, pts[i].y - pts[i + 1].y);
+      if (d < 340) {
+        ctx.beginPath();
+        ctx.moveTo(pts[i].x, pts[i].y);
+        ctx.lineTo(pts[i + 1].x, pts[i + 1].y);
+        ctx.stroke();
+      }
+    }
+
+    // Golden Celestial Astrolabe & Elliptical Orbits at Center
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.26)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 162, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 128, 0, Math.PI * 2);
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(165, 180, 252, 0.22)';
+    for (let a = 0; a < 3; a++) {
+      ctx.save();
+      ctx.rotate((a * Math.PI) / 3);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 235, 86, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // 12 Zodiac radial spokes
+    for (let k = 0; k < 12; k++) {
+      const ang = (k * Math.PI) / 6;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * 128, Math.sin(ang) * 128);
+      ctx.lineTo(Math.cos(ang) * 162, Math.sin(ang) * 162);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (pattern === 'obsidian-dragon') {
+    // Luxurious Imperial Black & Gold Championship Table!
+    // Subtle dark-gold diagonal silk diamond lattice across entire cloth
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.055)';
+    ctx.lineWidth = 1.2;
+    const step = 96;
+    for (let x = -h; x < w + h; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + h, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + h, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+
+    // Ornate double gilded championship frame + corner filigree brackets
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.36)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(52, 48, w - 104, h - 96);
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.20)';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(68, 64, w - 136, h - 128);
+
+    // Corner imperial L-ornaments
+    const corners: Array<[number, number, number, number]> = [
+      [82, 78, 1, 1],
+      [w - 82, 78, -1, 1],
+      [82, h - 78, 1, -1],
+      [w - 82, h - 78, -1, -1],
+    ];
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+    ctx.lineWidth = 3.5;
+    for (const [bx, by, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(bx, by + sy * 62);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + sx * 62, by);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.rect(bx + (sx > 0 ? 10 : -26), by + (sy > 0 ? 10 : -26), 16, 16);
+      ctx.stroke();
+    }
+
+    // Center Imperial Gold Dragon Sunburst Medallion
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Radiant gold halo rays
+    for (let i = 0; i < 24; i++) {
+      const ang = (i * Math.PI) / 12;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(250, 204, 21, 0.22)' : 'rgba(250, 204, 21, 0.11)';
+      ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * 136, Math.sin(ang) * 136);
+      ctx.lineTo(Math.cos(ang) * (i % 2 === 0 ? 186 : 164), Math.sin(ang) * (i % 2 === 0 ? 186 : 164));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 134, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.26)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 118, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Stylized Twin Gold Dragon S-curves cradling the center emblem
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.34)';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(16, -92);
+      ctx.bezierCurveTo(96, -84, 108, -8, 62, 48);
+      ctx.bezierCurveTo(32, 84, 78, 102, 102, 74);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.26)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(22, -78);
+      ctx.bezierCurveTo(82, -68, 92, -10, 52, 38);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.34)';
+    ctx.font = '900 30px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(isSnooker ? 'IMPERIAL SNOOKER' : 'IMPERIAL DRAGON', 0, -10);
+    ctx.font = '700 16px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('BLACK GOLD EDITION', 0, 22);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+const cuePatternTexCache = new Map<CuePatternKind, THREE.CanvasTexture>();
+
+/**
+ * Generates bespoke high-detail procedural wraparound textures for the 4 Premium Shop Cue Skins!
+ */
+export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTexture {
+  const cached = cuePatternTexCache.get(pattern);
+  if (cached) return cached;
+
+  const w = 512;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  if (pattern === 'frost-dragon') {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#072f4a');
+    grad.addColorStop(0.5, '#0ea5e9');
+    grad.addColorStop(1, '#083344');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Layered crystalline ice-dragon scales + frost veins
+    const r = 34;
+    for (let row = 0; row <= h / 24 + 2; row++) {
+      const y = row * 24;
+      const ox = row % 2 === 0 ? 0 : r;
+      for (let x = -r; x <= w + r; x += r * 2) {
+        const g = ctx.createRadialGradient(x + ox, y - 6, 4, x + ox, y, r);
+        g.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+        g.addColorStop(0.55, 'rgba(56, 189, 248, 0.38)');
+        g.addColorStop(1, 'rgba(7, 89, 133, 0.78)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x + ox, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+  } else if (pattern === 'magma-ember') {
+    ctx.fillStyle = '#140908';
+    ctx.fillRect(0, 0, w, h);
+
+    // Cracked obsidian rock slabs with blazing glowing magma fissures!
+    const rand = mulberry32(440911);
+    for (let i = 0; i < 36; i++) {
+      const x1 = rand() * w;
+      const y1 = rand() * h;
+      const len = 80 + rand() * 180;
+      const ang = rand() * Math.PI * 2;
+      const mx = x1 + Math.cos(ang + 0.35) * len * 0.5;
+      const my = y1 + Math.sin(ang + 0.35) * len * 0.5;
+      const x2 = x1 + Math.cos(ang) * len;
+      const y2 = y1 + Math.sin(ang) * len;
+
+      // Outer crimson heat halo
+      ctx.strokeStyle = 'rgba(234, 88, 12, 0.58)';
+      ctx.lineWidth = 10 + rand() * 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx, my, x2, y2);
+      ctx.stroke();
+
+      // Inner molten bright orange-yellow lava core
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.6 + rand() * 2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx, my, x2, y2);
+      ctx.stroke();
+    }
+    // Glowing ember sparks
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#fef08a';
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 1.5 + rand() * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (pattern === 'nebula-aurora') {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#0f0728');
+    grad.addColorStop(0.32, '#4c1d95');
+    grad.addColorStop(0.65, '#0e7490');
+    grad.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sweeping aurora ribbons
+    const colors = ['rgba(232, 121, 249, 0.52)', 'rgba(56, 189, 248, 0.55)', 'rgba(52, 211, 153, 0.45)'];
+    for (let r = 0; r < 9; r++) {
+      ctx.strokeStyle = colors[r % colors.length];
+      ctx.lineWidth = 22 + (r % 3) * 14;
+      ctx.beginPath();
+      const baseY = (r / 9) * h;
+      ctx.moveTo(0, baseY);
+      ctx.bezierCurveTo(w * 0.33, baseY - 90, w * 0.66, baseY + 90, w, baseY);
+      ctx.stroke();
+    }
+
+    // Sparkling stardust
+    const rand = mulberry32(771204);
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = i % 4 === 0 ? '#fef08a' : '#ffffff';
+      ctx.globalAlpha = 0.45 + rand() * 0.55;
+      ctx.beginPath();
+      ctx.arc(rand() * w, rand() * h, 0.8 + rand() * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // 'imperial-jade': translucent emerald-jade marble veining + 24K gold filigree bands!
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#043927');
+    grad.addColorStop(0.45, '#059669');
+    grad.addColorStop(0.75, '#10b981');
+    grad.addColorStop(1, '#064e3b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Jade mineral veining
+    const rand = mulberry32(886622);
+    for (let i = 0; i < 28; i++) {
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(167, 243, 208, 0.34)' : 'rgba(6, 78, 59, 0.45)';
+      ctx.lineWidth = 5 + rand() * 12;
+      ctx.beginPath();
+      const y = rand() * h;
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(w * 0.3, y + (rand() - 0.5) * 120, w * 0.7, y + (rand() - 0.5) * 120, w, y + (rand() - 0.5) * 60);
+      ctx.stroke();
+    }
+    // 24K Gold filigree inlay bands & imperial diamond medallions
+    for (let y = 64; y < h; y += 128) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.88)';
+      ctx.fillRect(0, y - 4, w, 8);
+      ctx.fillStyle = 'rgba(254, 249, 195, 0.7)';
+      ctx.fillRect(0, y - 1, w, 2);
+      for (let x = 32; x < w; x += 64) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(x, y - 18);
+        ctx.lineTo(x + 14, y);
+        ctx.lineTo(x, y + 18);
+        ctx.lineTo(x - 14, y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  cuePatternTexCache.set(pattern, tex);
   return tex;
 }

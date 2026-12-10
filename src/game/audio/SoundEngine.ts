@@ -11,8 +11,13 @@ export class SoundEngine {
   private noiseBuffer: AudioBuffer | null = null;
   public readonly bgm = new BgmEngine();
   private _muted = false;
+  private appSuspended = false;
   private lastClackTime = 0;
   private lastCushionTime = 0;
+
+  constructor() {
+    this.bindLifecycleListeners();
+  }
 
   public get muted(): boolean {
     return this._muted;
@@ -23,7 +28,64 @@ export class SoundEngine {
     this.bgm.setGlobalMuted(val);
   }
 
+  private onVisibilityChange = (): void => {
+    this.setAppSuspended(document.hidden);
+  };
+
+  private onPageHide = (): void => {
+    this.setAppSuspended(true);
+  };
+
+  private onPageShow = (): void => {
+    if (!document.hidden) {
+      this.setAppSuspended(false);
+    }
+  };
+
+  private onNativePause = (): void => {
+    this.setAppSuspended(true);
+  };
+
+  private onNativeResume = (): void => {
+    if (!document.hidden) {
+      this.setAppSuspended(false);
+    }
+  };
+
+  private onCustomAppState = (e: Event): void => {
+    const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
+    this.setAppSuspended(!active);
+  };
+
+  private bindLifecycleListeners(): void {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener('pause', this.onNativePause);
+    document.addEventListener('resume', this.onNativeResume);
+    window.addEventListener('pagehide', this.onPageHide);
+    window.addEventListener('pageshow', this.onPageShow);
+    window.addEventListener('freeze', this.onPageHide);
+    window.addEventListener('probilliards-app-state', this.onCustomAppState);
+  }
+
+  public setAppSuspended(suspended: boolean): void {
+    if (this.appSuspended === suspended) return;
+    this.appSuspended = suspended;
+    this.bgm.setAppSuspended(suspended);
+    if (!this.ctx) return;
+    if (suspended) {
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else {
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+  }
+
   public unlock(): void {
+    if (this.appSuspended || (typeof document !== 'undefined' && document.hidden)) return;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -52,6 +114,15 @@ export class SoundEngine {
   }
 
   public dispose(): void {
+    if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      document.removeEventListener('pause', this.onNativePause);
+      document.removeEventListener('resume', this.onNativeResume);
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('pageshow', this.onPageShow);
+      window.removeEventListener('freeze', this.onPageHide);
+      window.removeEventListener('probilliards-app-state', this.onCustomAppState);
+    }
     this.bgm.dispose();
   }
 
@@ -74,8 +145,9 @@ export class SoundEngine {
     this.unlock();
     if (!this.ctx || !this.noiseBuffer) return;
 
+    const safePower = Number.isFinite(power01) ? Math.max(0.05, Math.min(1, power01)) : 0.5;
     const now = this.ctx.currentTime;
-    const gainScale = Math.max(0.12, Math.min(1, Math.pow(power01, 0.85)));
+    const gainScale = Math.max(0.12, Math.min(1, Math.pow(safePower, 0.85)));
 
     // 1. Crisp leather-tip transient click
     const noise = this.ctx.createBufferSource();
@@ -83,7 +155,7 @@ export class SoundEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1650 + power01 * 900, now);
+    filter.frequency.setValueAtTime(1650 + safePower * 900, now);
     filter.Q.setValueAtTime(2.4, now);
 
     const nGain = this.ctx.createGain();
@@ -99,7 +171,7 @@ export class SoundEngine {
     // 2. Warm wooden shaft thump resonance
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(215 + power01 * 55, now);
+    osc.frequency.setValueAtTime(215 + safePower * 55, now);
     osc.frequency.exponentialRampToValueAtTime(92, now + 0.048);
 
     const oGain = this.ctx.createGain();

@@ -6,7 +6,7 @@
     <title>Pro Billiards — 每一杆，皆如临赛场</title>
     <meta
       name="description"
-      content="Pro Billiards：基于 Three.js + TypeScript + Capacitor 打造的跨平台美式 8 球桌球游戏，内置 240Hz 真实物理引擎、桌底电动机械回球、第一人称广角漫游与免服务器局域网联机观战。"
+      content="Pro Billiards v1.2.0：基于 Three.js + TypeScript + Capacitor 打造的跨平台 3D 锦标赛台球，支持美式 8 球 / 美式 9 球 / 15 红球斯诺克、480Hz 真实物理与跳球弧线、15 关残局 & 离线每日一题、9 款小游戏擂台赛、观战举牌与弹幕、加密奖励币与 3D 精品皮肤商店。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <!-- Native Android Capacitor app opens directly into the 3D game without flash -->
@@ -28,7 +28,7 @@
         <a href="#hero" class="nav-brand">
           <img src="./favicon.png" alt="Pro Billiards" class="nav-logo" />
           <span class="nav-title">Pro Billiards</span>
-          <span class="nav-version">v1.0.0</span>
+          <span class="nav-version">v1.2.0</span>
         </a>
 
         <nav class="nav-links" aria-label="主导航">
@@ -43,7 +43,7 @@
         <div class="nav-actions">
           <a href="./play.html" class="nav-btn nav-btn-ghost">在线试玩</a>
           <a
-            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
             class="nav-btn nav-btn-primary"
           >
             免费下载
@@ -61,7 +61,7 @@
         <div class="hero-content">
           <div class="hero-badge reveal-hero" style="--d: 0.05s">
             <span class="badge-dot"></span>
-            <span>PRO BILLIARDS · ANDROID &amp; WEB 正式发布</span>
+            <span>PRO BILLIARDS v1.2.0 · 重大版本正式发布</span>
           </div>
 
           <h1 class="hero-headline reveal-hero" style="--d: 0.16s">
@@ -73,8 +73,9 @@
           </p>
 
           <p class="hero-sub reveal-hero" style="--d: 0.40s">
-            以 240Hz 亚毫秒物理引擎重塑掌上美式 8 球。从扎杆弧线球到桌底可见的电动机械回球系统，
-            从 64° 第一人称自由漫游到零服务器局域网联机与多人观战，把整座锦标赛球馆装进口袋。
+            以 480Hz 亚毫秒物理内核重塑掌上锦标赛桌球，完整囊括美式 8 球、美式 9 球与标准 15 红球斯诺克。
+            集成 15 关残局与离线每日一题、9 款抢序小游戏擂台车轮战、观战举牌运镜与飘屏弹幕，
+            更携硬件级加密奖励币与 3D 实景精品皮肤商店焕新登场。
           </p>
 
           <div class="hero-cta-row reveal-hero" style="--d: 0.52s">
@@ -84,12 +85,12 @@
               <span>立即在线试玩</span>
             </a>
             <a
-              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
               class="cta-btn cta-secondary magnetic"
             >
               <span class="cta-icon">↓</span>
               <span>下载 Android APK</span>
-              <span class="cta-meta">v1.0.0 · 4.0 MB</span>
+              <span class="cta-meta">v1.2.0 · 4.3 MB</span>
             </a>
           </div>
 
@@ -119,30 +120,30 @@
           <h2 class="manifesto-text" id="manifesto-text">
             <span class="m-word">我们不想做一款</span>
             <span class="m-word">只靠贴图敷衍的桌球小游戏。</span>
-            <span class="m-word">我们以真实 WPA 九英尺赛台为基准，</span>
-            <span class="m-word">用 240Hz 亚毫秒物理、</span>
-            <span class="m-word">可透视的桌底机械传动、</span>
-            <span class="m-word">能钻进桌底观察的自由漫游视角，</span>
-            <span class="m-word">以及手机直连的局域网多人对战，</span>
-            <span class="m-word accent-word">还原每一次清脆击球带来的纯粹掌控感。</span>
+            <span class="m-word">我们以真实 WPA 赛事赛台为基准，</span>
+            <span class="m-word">用 480Hz 亚毫秒物理、</span>
+            <span class="m-word">三大台球赛制与 15 关残局特训、</span>
+            <span class="m-word">9 款小游戏擂台战与观战举牌运镜、</span>
+            <span class="m-word">以及 3D 实景高定皮肤商店，</span>
+            <span class="m-word accent-word">还原每一次清脆击球与局域网狂欢的纯粹掌控感。</span>
           </h2>
 
           <div class="metrics-strip">
             <div class="metric-item reveal">
-              <div class="metric-num"><span class="count-up" data-target="240">0</span><span class="metric-unit">Hz</span></div>
-              <div class="metric-label">子步进刚体物理与影子预测</div>
+              <div class="metric-num"><span class="count-up" data-target="480">0</span><span class="metric-unit">Hz</span></div>
+              <div class="metric-label">固定子步进物理与跳球 / 弧线推演</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.08s">
-              <div class="metric-num"><span class="count-up" data-target="64">0</span><span class="metric-unit">°</span></div>
-              <div class="metric-label">第一人称广角自由漫游视野</div>
+              <div class="metric-num"><span class="count-up" data-target="3">0</span><span class="metric-unit">大赛制</span></div>
+              <div class="metric-label">美式 8 球 · 美式 9 球 · 15 红球斯诺克</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.16s">
-              <div class="metric-num"><span class="count-up" data-target="135">0</span><span class="metric-unit">+</span></div>
-              <div class="metric-label">InstancedMesh 同屏赛场观众</div>
+              <div class="metric-num"><span class="count-up" data-target="9">0</span><span class="metric-unit">款小游戏</span></div>
+              <div class="metric-label">擂台车轮战抢序 · 举牌打分与开局竞猜</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.24s">
-              <div class="metric-num"><span class="count-up" data-target="0">0</span><span class="metric-unit">服务器</span></div>
-              <div class="metric-label">手机内置 WebSocket 局域网联机</div>
+              <div class="metric-num"><span class="count-up" data-target="12">0</span><span class="metric-unit">款限定</span></div>
+              <div class="metric-label">3D 实景精品商店 · 加密防篡改奖励币</div>
             </div>
           </div>
         </div>
@@ -154,7 +155,7 @@
           <div class="cinema-stage">
             <div class="cinema-canvas-shell">
               <canvas id="cinema-canvas" class="cinema-canvas"></canvas>
-              <div class="cinema-hud-tag" id="cinema-hud-tag">01 / 04 · 240Hz 物理内核</div>
+              <div class="cinema-hud-tag" id="cinema-hud-tag">01 / 04 · 480Hz 物理内核</div>
               <div class="cinema-progress-dots" id="cinema-dots">
                 <button class="c-dot active" data-beat="0" aria-label="物理内核"></button>
                 <button class="c-dot" data-beat="1" aria-label="扎杆弧线球"></button>
@@ -166,30 +167,29 @@
             <div class="cinema-copy-panel">
               <div class="cinema-chapter active" data-chapter="0">
                 <div class="chapter-index">01 · PHYSICS ENGINE</div>
-                <h3 class="chapter-title">240Hz 真实旋球物理。<br />每一颗球，都有重量。</h3>
+                <h3 class="chapter-title">480Hz 真实旋球与跳球物理。<br />每一颗球，都有重量。</h3>
                 <p class="chapter-desc">
-                  引擎以每秒 240 次子步进实时求解球体滑动摩擦向纯滚动过渡的完整力学状态。高杆跟进、低杆拉回、
-                  左右加塞在撞击库边后的真实折角变化，以及 WPA 标准 142° 角袋 / 104° 中袋袋口弹跳，全部遵循真实刚体动力学。
+                  引擎以每秒 480 次固定子步进实时求解球体滑动摩擦向纯滚动过渡、扎杆跳球跃障的完整三维力学状态。
+                  高杆跟进、低杆拉回、左右加塞撞击库边后的折角变化，以及美式 8 球 / 9 球 / 15 红球斯诺克三种规则判罚，全部遵循真实刚体动力学。
                 </p>
                 <ul class="chapter-specs">
-                  <li><span>赛台尺寸</span><strong>2.54m × 1.27m（9 英尺赛事标准）</strong></li>
+                  <li><span>三大赛制</span><strong>美式 8 球 · 美式 9 球 (Push Out) · 标准 15 红球斯诺克 (147)</strong></li>
                   <li><span>球体规格</span><strong>57.15mm 酚醛树脂球 · 红点母球清晰可见旋转</strong></li>
-                  <li><span>碰撞检测</span><strong>连续时间防穿透 + 袋口双棱角精确反弹</strong></li>
+                  <li><span>碰撞检测</span><strong>480Hz 连续时间防穿透 + 跳球腾空 + 袋口双棱角精确反弹</strong></li>
                 </ul>
               </div>
 
               <div class="cinema-chapter" data-chapter="1">
-                <div class="chapter-index">02 · MASSE &amp; PRECISION</div>
-                <h3 class="chapter-title">5° 到 65° 扎杆弧线。<br />影子预测，指哪停哪。</h3>
+                <div class="chapter-index">02 · MASSE, JUMP &amp; PUZZLE</div>
+                <h3 class="chapter-title">5° 到 65° 扎杆弧线与跳球。<br />15 关残局，每日一题。</h3>
                 <p class="chapter-desc">
-                  抬高球杆俯仰角并叠加左右强加塞，即可打出绕过障碍球的经典弧线球（Masse）。
-                  拉杆蓄力时，引擎实时运行 240Hz 影子物理推演，精准绘出母球停点环与目标球落点环，
-                  并提供「完全辅助 / 仅辅助线 / 无辅助」三挡自由切换。
+                  抬高球杆俯仰角叠加左右强加塞可打出绕障弧线球（Masse），精准控力更能击出凌空越障跳球（Jump Shot）。
+                  拉杆蓄力时共享同一套 480Hz 影子物理推演，并内置 15 关残局闯关（含 AI 满分演示）、离线「每日一题」与自由练习走位教学。
                 </p>
                 <ul class="chapter-specs">
-                  <li><span>球杆俯仰</span><strong>5° 平杆至 65° 大角度扎杆实时联动 3D 模型</strong></li>
-                  <li><span>预测精度</span><strong>与真实击球共享同一套 240Hz 物理步进函数</strong></li>
-                  <li><span>控力记忆</span><strong>球杆下方 3D 力度条 + 上次击球黄金记忆刻度</strong></li>
+                  <li><span>残局 &amp; 每日一题</span><strong>非线性 1★/2★/3★ 阶梯奖币 · 连续打卡连胜加币</strong></li>
+                  <li><span>训练沙盒</span><strong>自由拖拽摆球 · 一键撤回重打 · 绿色走位目标区教学</strong></li>
+                  <li><span>回放接管</span><strong>全局 10 局确定性回放库 · 任意杆数一键接管重打</strong></li>
                 </ul>
               </div>
 
@@ -209,17 +209,17 @@
               </div>
 
               <div class="cinema-chapter" data-chapter="3">
-                <div class="chapter-index">04 · ZERO-SERVER LAN</div>
-                <h3 class="chapter-title">免服务器局域网联机。<br />打球，也能围观。</h3>
+                <div class="chapter-index">04 · LAN ARENA &amp; SOCIAL</div>
+                <h3 class="chapter-title">免服务器擂台房与 9 款小游戏。<br />举牌打分、竞猜、飘屏弹幕。</h3>
                 <p class="chapter-desc">
-                  Android 端内嵌纯 Java 编写的 RFC 6455 WebSocket 服务端与 UDP 广播搜房插件。
-                  无需外网服务器，同一 Wi-Fi 或手机热点下即刻建房开战。支持 2 名选手实时对战 + 多名观战者中途加入，
-                  选手与自由漫游观战者均以精致的悬浮 3D 笑脸实时同步走位。
+                  无需外网服务器，手机与电脑均可一键开房，房主可随时加入 AI 凑桌开启多人擂台车轮战。
+                  上场顺序靠 9 款原创台球小游戏实时抢夺；观战席支持加密奖励币开局竞猜、限次举牌打分触发全房中景运镜，
+                  并配可换肤右向左飘屏弹幕，气氛拉满不遮视线。
                 </p>
                 <ul class="chapter-specs">
-                  <li><span>网络架构</span><strong>UDP 41234 自动搜房 + WebSocket 8765 毫秒同步</strong></li>
-                  <li><span>跨端互通</span><strong>手机建房后，同局域网 PC 浏览器亦可直接输入 IP 加入</strong></li>
-                  <li><span>双观战模式</span><strong>「跟随选手」第一视角 / 「自由漫游」悬浮 😃 环场走动</strong></li>
+                  <li><span>9 款抢序小游戏</span><strong>贴库精准、飞镖靶心、极速推杆、台球钉板、重力切球等 9 合 1</strong></li>
+                  <li><span>观战互动体系</span><strong>房主限次举牌运镜 · 温和冻结不打断出杆蓄力 · 观战竞猜彩池</strong></li>
+                  <li><span>跨端直连同步</span><strong>UDP 41234 自动搜房 + WebSocket 8765 毫秒同步 + 断线重连</strong></li>
                 </ul>
               </div>
             </div>
@@ -306,8 +306,8 @@
             <div class="lab-card spotlight-card reveal" style="--delay: 0.1s">
               <div class="lab-card-head">
                 <div>
-                  <span class="lab-pill gold">外观工坊</span>
-                  <h3>3 套赛事台呢 · 4 款高定球杆</h3>
+                  <span class="lab-pill gold">3D 精品外观工坊 · v1.2.0 焕新</span>
+                  <h3>7 套赛事台呢 · 8 款高定球杆</h3>
                 </div>
               </div>
 
@@ -316,7 +316,7 @@
               </div>
 
               <div class="studio-picker">
-                <div class="picker-label">切换锦标赛台呢与落地氛围灯带</div>
+                <div class="picker-label">切换锦标赛台呢与落地氛围灯带（含 4 款商店高定艺术桌面）</div>
                 <div class="swatch-row" id="lab-felt-picker">
                   <button type="button" class="swatch-btn active" data-felt="tournament-blue">
                     <span class="swatch-dot" style="background: #2279c9; box-shadow: 0 0 12px #38bdf8"></span>
@@ -324,15 +324,31 @@
                   </button>
                   <button type="button" class="swatch-btn" data-felt="classic-emerald">
                     <span class="swatch-dot" style="background: #147a4c; box-shadow: 0 0 12px #4ade80"></span>
-                    <span>经典祖母绿</span>
+                    <span>祖母绿</span>
                   </button>
                   <button type="button" class="swatch-btn" data-felt="royal-burgundy">
                     <span class="swatch-dot" style="background: #8b2038; box-shadow: 0 0 12px #fb7185"></span>
-                    <span>皇家勃艮第</span>
+                    <span>勃艮第红</span>
+                  </button>
+                  <button type="button" class="swatch-btn shop-swatch" data-felt="sakura-zen">
+                    <span class="swatch-dot" style="background: #832a57; box-shadow: 0 0 12px #f472b6"></span>
+                    <span>🌸 绯樱和风</span>
+                  </button>
+                  <button type="button" class="swatch-btn shop-swatch" data-felt="ocean-wave">
+                    <span class="swatch-dot" style="background: #0d5c6c; box-shadow: 0 0 12px #22d3ee"></span>
+                    <span>🌊 浮世碧波</span>
+                  </button>
+                  <button type="button" class="swatch-btn shop-swatch" data-felt="starlight-cosmos">
+                    <span class="swatch-dot" style="background: #241b5e; box-shadow: 0 0 12px #a78bfa"></span>
+                    <span>🌌 银河星图</span>
+                  </button>
+                  <button type="button" class="swatch-btn shop-swatch" data-felt="obsidian-dragon">
+                    <span class="swatch-dot" style="background: #17181d; box-shadow: 0 0 12px #facc15"></span>
+                    <span>🐉 黑金龙纹</span>
                   </button>
                 </div>
 
-                <div class="picker-label" style="margin-top: 16px">切换 3D 物理材质球杆皮肤</div>
+                <div class="picker-label" style="margin-top: 14px">切换 3D 物理材质球杆皮肤（含 4 款商店自发光精雕球杆）</div>
                 <div class="cue-skin-grid" id="lab-cue-picker">
                   <button type="button" class="cue-chip active" data-cue="classic-maple">
                     <strong>枫木经典杆</strong>
@@ -349,6 +365,22 @@
                   <button type="button" class="cue-chip" data-cue="obsidian-violet">
                     <strong>黑曜幻紫</strong>
                     <span>深邃哑光黑曜 · 霓虹紫流光</span>
+                  </button>
+                  <button type="button" class="cue-chip shop-premium" data-cue="frost-dragon">
+                    <strong>❄️ 霜龙琉璃</strong>
+                    <span>冰晶龙鳞纹 · 寒光饰环</span>
+                  </button>
+                  <button type="button" class="cue-chip shop-premium" data-cue="magma-ember">
+                    <strong>🔥 熔岩赤焰</strong>
+                    <span>黑曜岩裂纹 · 炽核熔金</span>
+                  </button>
+                  <button type="button" class="cue-chip shop-premium" data-cue="nebula-aurora">
+                    <strong>🌌 星云极光</strong>
+                    <span>深空星尘漆 · 双流光环</span>
+                  </button>
+                  <button type="button" class="cue-chip shop-premium" data-cue="imperial-jade">
+                    <strong>👑 帝王翡翠金</strong>
+                    <span>祖母绿玉雕 · 24K 鎏金</span>
                   </button>
                 </div>
               </div>
@@ -369,87 +401,80 @@
           </div>
 
           <div class="bento-grid">
-            <!-- Large Featured Card 1 -->
+            <!-- New v1.2.0 Headline Featured Card -->
             <article class="bento-card bento-span-2 spotlight-card reveal">
-              <div class="bento-badge">第一人称自由漫游</div>
-              <h3>64° 广角环场走位。<br />升至高空俯瞰，或直接钻进桌底。</h3>
+              <div class="bento-badge gold">v1.2.0 重大新特性 · 3D 精品商店 &amp; 加密金库</div>
+              <h3>12 款高定球杆 / 球桌 / 弹幕皮肤。<br />内置 360° 3D 实景展台，凭实力赚币兑换。</h3>
               <p>
-                切入第一人称后，相机 FOV 自动平滑扩展至 64° 广角，可自由绕行球桌、裁判背后与休息椅区域；
-                高度支持 <strong>-0.68m 至 +2.35m</strong> 超大范围无级升降——放低视线即可从球桌正下方穿行，
-                零距离围观桌底传送带运球的全过程。
+                全新上线 <strong>3D 精品商店系统</strong>：球杆、艺术桌面与飘屏弹幕各增 4 款高辨识度限定皮肤，商店内嵌独立 Three.js 展台支持手指 360° 旋转赏析纹饰、发光环与实时飘屏效果。
+                奖励币通过残局、每日一题、击败 AI 与真人胜场获取，并由 <strong>Android Keystore AES-256-GCM 硬件密钥 + 哈希链账本</strong> 严密防篡改。
               </p>
               <div class="bento-tags">
-                <span>64° 广角 FOV</span>
-                <span>-0.68m ~ +2.35m 升降</span>
-                <span>桌底可穿行</span>
-                <span>双拇指人体工学布局</span>
+                <span>4 款高定 3D 球杆</span>
+                <span>4 款艺术 3D 球桌</span>
+                <span>4 款流光弹幕皮肤</span>
+                <span>Android Keystore 防篡改</span>
               </div>
             </article>
 
-            <!-- Card 2 -->
+            <!-- Card: King of the Hill & 9 Mini-Games -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.06s">
-              <div class="bento-icon">🧑‍⚖️</div>
-              <h3>高精 3D 裁判与 135 人观众席</h3>
+              <div class="bento-icon">🏆</div>
+              <h3>9 款抢序小游戏 · 擂台举牌与竞猜</h3>
               <p>
-                定制黑马甲、缎面翻领、领结、金色怀表链与白手套的仿真裁判全程盯球，在进球、犯规与绝杀时做出标准手势；
-                三层阶梯观众席以 4 次 InstancedMesh 渲染 135 名观众，随精彩进球齐声欢呼。
+                局域网建房支持随时加 AI 开擂台车轮战，赛前用 9 款台球小游戏抢上场顺序；观战席可开局押币竞猜、限次举牌打分触发全房中景运镜，还能发右向左飘屏弹幕为好球喝彩。
               </p>
             </article>
 
-            <!-- Card 3 -->
+            <!-- Card: Puzzle, Daily Challenge & Sandbox -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.12s">
-              <div class="bento-icon">🎯</div>
-              <h3>触控板式防遮挡摆球</h3>
+              <div class="bento-icon">🧩</div>
+              <h3>15 关残局 · 每日一题 · 回放接管</h3>
               <p>
-                摒弃“手指直接压在白球上”的反人类摆球方式：手机端采用相对位移触控板手感，手指在任意区域滑动即可精准微调母球，
-                配自适应精密增益与红/绿 3D 对齐十字准星，落点清晰无遮挡。
+                涵盖借力、翻袋、扎杆弧线与跳球越障 15 关残局与离线「每日一题」；自由练习支持拖拽摆球、一键撤回与走位目标区教学；全局 10 局回放库更支持任意一杆一键接管重打。
               </p>
             </article>
 
-            <!-- Card 4 -->
+            <!-- Card: Three Rule Variants & Grandmaster AI -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.04s">
-              <div class="bento-icon">🔒</div>
-              <h3>锁力微调 &amp; 黄金记忆刻度</h3>
+              <div class="bento-icon">🎱</div>
+              <h3>8 球 / 9 球 / 斯诺克 + 超级大师 AI</h3>
               <p>
-                支持「自由拉杆即松即打」与「锁力精细微调」一键切换；蓄力时 3D 球杆下方同步浮现渐变力度条，
-                并用金色记忆线标出上一杆力度，让你轻松复现精细控力走位。
+                一应俱全三大台球规则（含 9 球 Push Out 战术与 15 红球斯诺克 147 完整计分），配四档智能 AI（最高档 Web Worker 异步深度搜索）及可切换的锦标赛/恐龙 3D 裁判与 3 套氛围 BGM。
               </p>
             </article>
 
-            <!-- Card 5 -->
+            <!-- Card: Mobile Landscape Cockpit Redesign -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.10s">
-              <div class="bento-icon">🎬</div>
-              <h3>克制的 0.62s 赛事慢动作特写</h3>
+              <div class="bento-icon">📱</div>
+              <h3>手机横屏全新分栏驾驶舱 UI</h3>
               <p>
-                绝不打断日常连续清台节奏：仅在 <strong>黑 8 绝杀</strong> 或 <strong>母球洗袋</strong> 这两个决定胜负的关键瞬间，
-                自动触发 0.30× 慢动作与袋口特写镜头，仪式感拉满而不拖沓。
+                专为手机横屏重做左展台右导航主页、一屏无滚动双栏弹窗、触控板防遮挡摆球、拉杆蓄力 HUD 自动隐退聚焦与锁力黄金记忆刻度，大屏小屏同样舒展顺手。
               </p>
             </article>
 
-            <!-- Card 6 -->
+            <!-- Card: Zero-asset Web Audio & BGM -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.16s">
               <div class="bento-icon">🔊</div>
-              <h3>零音频素材的 Web Audio 干声合成</h3>
+              <h3>程序化 Web Audio 物理音效与爵士 BGM</h3>
               <p>
-                不加载任何 MP3/WAV 文件，纯靠 Web Audio API 根据撞击速度实时物理合成清脆酚醛球撞击声、库边闷响、
-                球体落袋与连进五声音阶升调提示音，响应零延迟且包体极度轻巧。
+                不依赖臃肿音频资源包，纯靠 Web Audio API 实时物理合成酚醛球撞击、库边闷响、落袋与连进五声音阶，并内置爵士酒廊 / Lo-Fi / 赛事专注三套程序化背景音乐。
               </p>
             </article>
 
-            <!-- Large Featured Card 7 -->
+            <!-- Large Featured Card: First-Person Roaming & Mechanical Ball Return -->
             <article class="bento-card bento-span-2 spotlight-card reveal" style="--delay: 0.08s">
-              <div class="bento-badge gold">动态场馆细节</div>
-              <h3>双面 LED 实时计分大屏 + 精致选手与观战者 3D 笑脸</h3>
+              <div class="bento-badge">第一人称自由漫游 · 桌底可见机械回球</div>
+              <h3>64° 广角环场走位，钻进桌底直击电动回球传动。</h3>
               <p>
-                赛场两端高悬实时同步的 3D LED 计分大屏，动态显示双方昵称、全色/花色归属、剩余球数与当前回合。
-                比赛中，等待击球的对手安坐于正对球桌的休息椅上；出杆时，其精致小巧的 3D 笑脸自然贴合球杆上方，
-                切入自由活动时平滑飞离环场漫游，而你在第一人称视角下绝不会被自己的模型遮挡。
+                切入第一人称后，相机 FOV 平滑扩展至 64° 广角，高度支持 <strong>-0.68m 至 +2.35m</strong> 无级升降——直接蹲低钻到球桌正下方，
+                近距离观看落袋彩球沿双轨导轨与防滑传送带运入前部透明亚克力回球槽；观战漫游时还可随时举牌打分、发表情弹幕与切换 3D 头像光环。
               </p>
               <div class="bento-tags">
-                <span>动态 Canvas LED 大屏</span>
-                <span>选手休息椅与毛巾水瓶</span>
-                <span>第一人称己方自动隐藏</span>
-                <span>真切孔圆袋石板与皮革袋口</span>
+                <span>64° 广角自由漫游</span>
+                <span>桌底可穿行机械回球</span>
+                <span>135+ InstancedMesh 观众</span>
+                <span>双面实时 3D LED 大屏</span>
               </div>
             </article>
           </div>
@@ -470,34 +495,34 @@
           <div class="lan-steps-grid">
             <div class="lan-step-card spotlight-card reveal">
               <div class="lan-step-num">01</div>
-              <h3>房主一键建房</h3>
+              <h3>一键建房 · 可加 AI 擂台</h3>
               <p>
-                Android 手机点击「创建局域网房间」，原生插件立即在 <code>8765</code> 端口启动 WebSocket 服务器，
-                并向局域网 <code>41234</code> 端口持续发送房间广播包，生成专属 4 位房间码与本机 IP。
+                Android 手机点击「创建我的房间」即在 <code>8765</code> 端口启动 WebSocket 服务端并广播房间码；
+                人数不够或单人想练擂台赛时，房主可直接点「➕ 增加 AI」凑桌开打！
               </p>
             </div>
             <div class="lan-step-card spotlight-card reveal" style="--delay: 0.08s">
               <div class="lan-step-num">02</div>
-              <h3>1 秒搜房 / 跨端直连</h3>
+              <h3>9 款小游戏抢上场顺序</h3>
               <p>
-                同一 Wi-Fi 或热点下的其他安卓手机自动刷新房间列表，点一下即可秒连；
-                也可以在<strong>电脑浏览器</strong>打开在线版输入房主 IP 直接跨端加入同一桌对战或观战！
+                开启「擂台车轮战」后，进场先用贴库比近、飞镖靶心、极速推杆、台球钉板、重力切球等 9 款原创小游戏决出先发与候场顺位，
+                胜者守擂、败者轮换，派对感直接拉满。
               </p>
             </div>
             <div class="lan-step-card spotlight-card reveal" style="--delay: 0.16s">
               <div class="lan-step-num">03</div>
-              <h3>自由选座与实时同步</h3>
+              <h3>开局竞猜 &amp; 实时同步</h3>
               <p>
-                进入房间大厅可自由切换「选手 1 / 选手 2 / 观战者」。开赛后实时同步瞄准角度、加塞打点、扎杆、
-                拉杆力度与摆球，每杆结束后下发权威 16 球坐标校验，杜绝浮点漂移。
+                观战者可在开球前用加密奖励币押注支持的选手，按动态赔率瓜分彩池；
+                对局全程支持 8 球 / 9 球 / 斯诺克与 Bo3 / Bo5 赛制，并内置掉线自动重连保护。
               </p>
             </div>
             <div class="lan-step-card spotlight-card reveal" style="--delay: 0.24s">
               <div class="lan-step-num">04</div>
-              <h3>观战双视角 &amp; 表情互动</h3>
+              <h3>举牌运镜 &amp; 飘屏弹幕</h3>
               <p>
-                观战者支持中途进出而不中断比赛，随时切换「👁️ 跟随选手」或「😃 自由漫游」——自由漫游时，
-                你的位置将以 15Hz 同步为悬浮 3D 笑脸，还能随时发送快捷气泡表情为好友加油喝彩。
+                每杆结束后，观战席可在限定次数内举起 6–10 分评分牌，全场自动中景运镜特写打分嘉宾且绝不打断出杆选手蓄力瞄准；
+                快捷互动全面升级为低遮挡右向左飘屏弹幕，并支持 8 款弹幕皮肤！
               </p>
             </div>
           </div>
@@ -520,35 +545,35 @@
               <div class="spec-cat">物理引擎与规则</div>
               <div class="spec-detail">
                 <ul>
-                  <li><strong>步进频率：</strong>240Hz 固定子步进（Fixed Sub-stepping），与瞄准影子预测引擎完全同源</li>
-                  <li><strong>赛台标准：</strong>WPA 9 英尺锦标赛标准台面（2.54m × 1.27m），标准球径 57.15mm</li>
-                  <li><strong>完整 8 球规则：</strong>开球线限制、开球定色、连进续杆、犯规手中球、母球洗袋与黑 8 胜负判罚</li>
-                  <li><strong>旋球与扎杆：</strong>支持高杆 / 低杆 / 左右加塞（English）/ 5°–65° 扎杆弧线（Masse）</li>
-                  <li><strong>单人模式：</strong>三档智能 AI 对战（新手 / 进阶 / 大师）、双人同屏对战、自由练习模式</li>
+                  <li><strong>步进频率：</strong>480Hz 固定子步进（Fixed Sub-stepping），与瞄准影子预测引擎完全同源</li>
+                  <li><strong>三大赛制：</strong>美式 8 球（含指定袋口）、美式 9 球（菱形摆球 + Push Out）、标准 15 红球斯诺克（彩球归位 + 147 计分）</li>
+                  <li><strong>花式杆法：</strong>支持高杆 / 低杆 / 左右加塞 / 5°–65° 扎杆弧线（Masse）与腾空跳球（Jump Shot）</li>
+                  <li><strong>丰富单人：</strong>四档智能 AI（含 Web Worker 超级大师）、15 关残局闯关、离线每日一题、训练沙盒与走位教学</li>
+                  <li><strong>回放工坊：</strong>全局自动保存最近 10 局确定性回放，支持慢放漫游、导出分享与任意一杆一键接管重打</li>
                 </ul>
               </div>
             </div>
 
             <div class="spec-row">
-              <div class="spec-cat">图形渲染与美术</div>
+              <div class="spec-cat">图形美术与 3D 商店</div>
               <div class="spec-detail">
                 <ul>
-                  <li><strong>渲染内核：</strong>Three.js r169 WebGL2 · ACES Filmic 色调映射 · PCFSoft 实时软阴影</li>
-                  <li><strong>程序化 PBR 材质：</strong>PMREM 动态场馆反射贴图、高光清漆球体、编织台呢、胡桃木与斜纹碳纤维</li>
-                  <li><strong>实体结构：</strong>真圆洞切孔石板台面、斜切库边胶条、金属弯角护口、镂空透明亚克力回球窗口</li>
-                  <li><strong>性能开销：</strong>全部纹理与音效均由代码实时程序化生成，整包体积仅约 <strong>4.0 MB</strong></li>
+                  <li><strong>渲染内核：</strong>Three.js r169 WebGL2 · ACES Filmic 色调映射 · 三档画质自适应调节</li>
+                  <li><strong>3D 精品商店：</strong>内嵌独立 360° 交互展台，囊括 7 套赛事/艺术台呢、8 款高定球杆、8 款飘屏弹幕与 3 座主题球馆</li>
+                  <li><strong>实体结构：</strong>真圆洞切孔石板台面、镂空透明亚克力桌底电动回球、可换装 3D 裁判（锦标赛/恐龙）与 135 人观众席</li>
+                  <li><strong>极致轻量：</strong>全部高精纹饰、反射贴图与音效/BGM 均由程序实时生成，整包体积仅约 <strong>4.3 MB</strong></li>
                 </ul>
               </div>
             </div>
 
             <div class="spec-row">
-              <div class="spec-cat">原生 Android 与联机</div>
+              <div class="spec-cat">原生 Android 与安全</div>
               <div class="spec-detail">
                 <ul>
-                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（桌面名称：<code>Pro Billiards</code>）</li>
-                  <li><strong>原生框架：</strong>Capacitor 6 + 自定义 Java 原生插件 <code>LanMultiplayerPlugin</code></li>
-                  <li><strong>网络协议：</strong>纯 Java RFC 6455 WebSocket 服务端（TCP 8765）+ UDP 局域网广播发现（UDP 41234）</li>
-                  <li><strong>移动端适配：</strong>自动横屏沉浸全屏、刘海屏安全区适配、屏幕常亮防息屏、Haptics 震动触觉反馈</li>
+                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（版本：<code>v1.2.0</code> · <code>versionCode 8</code>）</li>
+                  <li><strong>原生插件：</strong>Capacitor 6 + <code>LanMultiplayerPlugin</code>（局域网建房）+ <code>SecureWalletPlugin</code>（硬件加密金库）</li>
+                  <li><strong>加密防篡改：</strong>Android 端采用 Android Keystore AES-256-GCM 硬件加密，Web 端采用不可导出 WebCrypto HMAC + 哈希链</li>
+                  <li><strong>移动端适配：</strong>全新手机横屏双栏驾驶舱 UI、刘海屏安全区适配、屏幕常亮防息屏、Haptics 震动反馈</li>
                 </ul>
               </div>
             </div>
@@ -636,9 +661,16 @@
                 </p>
               </details>
               <details class="faq-item">
-                <summary>为什么完整 3D 游戏安装包只有 4 MB 左右？</summary>
+                <summary>3D 商店的限定皮肤怎么获取？奖励币会被修改吗？</summary>
                 <p>
-                  Pro Billiards 所有球体编号纹理、台呢微纤维、胡桃木纹、碳纤维、动态 LED 大屏、环境反射贴图与全部碰撞音效，
+                  通过 15 关残局闯关（非线性 1★20% / 2★50% / 3★100% 阶梯奖励）、离线每日一题、击败不同等级 AI、赢下真人对战以及观战竞猜均可赚取奖励币。
+                  打开主页顶栏「🛒 商店」即可在 3D 展台 360° 赏析并兑换 12 款限定球杆、艺术桌面与飘屏弹幕；奖励币在 Android 端由 Keystore AES-256-GCM 硬件密钥加密并附带哈希链账本，严防本地篡改。
+                </p>
+              </details>
+              <details class="faq-item">
+                <summary>为什么完整 3D 游戏安装包只有 4.3 MB 左右？</summary>
+                <p>
+                  Pro Billiards 所有球体编号纹理、台呢微纤维、12 款高定艺术贴图、胡桃木纹、动态 LED 大屏、环境反射贴图与全部碰撞音效和三套 BGM，
                   均通过算法在启动瞬间程序化实时生成，没有冗余的大体积视频与静态资源包，因此兼具高质感与极速下载体验。
                 </p>
               </details>
@@ -665,12 +697,12 @@
                 </div>
                 <h3>在线网页版试玩</h3>
                 <p>
-                  完整 3D 物理引擎、人机对战、双人同屏、自由练习与第一人称漫游，支持键鼠与触屏，打开即玩。
+                  完整 480Hz 物理引擎、8 球 / 9 球 / 斯诺克三规则、15 关残局、每日一题、3D 精品皮肤商店与 9 款擂台小游戏，打开即玩。
                 </p>
                 <ul class="dl-bullets">
-                  <li>无需下载，秒速加载</li>
-                  <li>支持输入手机房主 IP 跨端加入局域网对局</li>
-                  <li>完整体验 3 套球桌与 4 款球杆皮肤</li>
+                  <li>无需下载，秒速加载，内置 WebCrypto 加密金库</li>
+                  <li>支持输入手机房主 IP 跨端加入局域网对局或单机加 AI 擂台</li>
+                  <li>完整体验 7 套球桌、8 款球杆与 8 款飘屏弹幕皮肤</li>
                 </ul>
                 <a href="./play.html" class="cta-btn cta-primary full-width">
                   <span class="cta-shimmer" aria-hidden="true"></span>
@@ -681,23 +713,23 @@
               <div class="dl-card dl-card-apk spotlight-card">
                 <div class="dl-card-top">
                   <span class="dl-badge gold">ANDROID · NATIVE APK</span>
-                  <span class="dl-tag">v1.0.0</span>
+                  <span class="dl-tag">v1.2.0</span>
                 </div>
                 <h3>Android 原生客户端</h3>
                 <p>
-                  包含内置 Java 局域网建房服务端、UDP 自动搜房、原生震动反馈与沉浸式全屏横屏操控。
+                  包含内置 Java 局域网建房服务端、UDP 自动搜房、Keystore 硬件加密金库、原生震动反馈与全新手机横屏驾驶舱 UI。
                 </p>
                 <ul class="dl-bullets">
-                  <li>安装包名：<code>Billiards-v1.0.0.apk</code>（约 4.0 MB）</li>
+                  <li>安装包名：<code>Billiards-v1.2.0.apk</code>（约 4.3 MB）</li>
                   <li>应用 ID：<code>com.probilliards.pool</code></li>
                   <li>系统要求：Android 7.0+（API 24+）</li>
                 </ul>
                 <div class="dl-btn-group">
                   <a
-                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk"
+                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
                     class="cta-btn cta-gold full-width"
                   >
-                    <span>↓ 直接下载 Billiards-v1.0.0.apk</span>
+                    <span>↓ 直接下载 Billiards-v1.2.0.apk</span>
                   </a>
                   <a
                     href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases"
@@ -724,7 +756,7 @@
               <img src="./favicon.png" alt="Pro Billiards" class="footer-logo" />
               <div>
                 <div class="footer-brand-name">Pro Billiards</div>
-                <div class="footer-brand-sub">跨平台 3D 美式 8 球 · v1.0.0</div>
+                <div class="footer-brand-sub">跨平台 3D 锦标赛台球（8球 · 9球 · 斯诺克）· v1.2.0</div>
               </div>
             </div>
             <p class="footer-bio">
@@ -737,8 +769,8 @@
             <ul>
               <li><a href="./play.html">在线试玩</a></li>
               <li>
-                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.0.0/Billiards-v1.0.0.apk">
-                  下载 v1.0.0 APK
+                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk">
+                  下载 v1.2.0 APK
                 </a>
               </li>
               <li><a href="#lab">物理与皮肤实验室</a></li>

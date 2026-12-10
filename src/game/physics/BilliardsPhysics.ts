@@ -169,9 +169,10 @@ export class BilliardsPhysics {
     addSeg(-HL, -HW + cg, -HL, HW - cg, false); // Left
     addSeg(HL, -HW + cg, HL, HW - cg, false);   // Right
 
-    // Authentic 142° WPA corner pocket jaws + back bumpers (normals point into each pocket throat!)
-    const cjAlong = 0.062;
-    const cjOut = 0.048;
+    // Authentic WPA corner pocket jaws matched 1:1 to the 3D mitered cushions in PoolScene.ts
+    // (cjAlong=0.043, cjOut=0.046 -> ~47° clean facing; back safety bumper strictly BEHIND pocket cup!)
+    const cjAlong = 0.043;
+    const cjOut = 0.046;
     const cornerSigns: Array<[number, number, number]> = [
       [-1, -1, 0],
       [1, -1, 1],
@@ -194,18 +195,22 @@ export class BilliardsPhysics {
       const sz2 = sz * (HW - cg + cjAlong);
       addSeg(sx1, sz1, sx2, sz2, true, pk.x, pk.z);
 
-      // Back stop behind pocket cup
-      addSeg(lx2, lz2, sx2, sz2, true, 0, 0);
+      // Deep safety back stop strictly BEHIND the circular pocket cup (never blocks valid entry!)
+      const b1x = sx * (HL + 0.022);
+      const b1z = sz * (HW + 0.078);
+      const b2x = sx * (HL + 0.078);
+      const b2z = sz * (HW + 0.022);
+      addSeg(b1x, b1z, b2x, b2z, true, 0, 0);
     }
 
-    // Authentic 104° side pocket jaws + back bumpers
-    const sOut = 0.072;
-    const sIn = 0.015;
+    // Authentic side pocket jaws matched 1:1 to 3D side cushions (sIn=0.004, sOut=0.046) + deep cup back stop
+    const sOut = 0.046;
+    const sIn = 0.004;
     for (const [sz, pIdx] of [[-1, 4], [1, 5]] as const) {
       const pk = this.pockets[pIdx];
       addSeg(-sg, sz * HW, -sg + sIn, sz * (HW + sOut), true, pk.x, pk.z);
       addSeg(sg, sz * HW, sg - sIn, sz * (HW + sOut), true, pk.x, pk.z);
-      addSeg(-sg + sIn, sz * (HW + sOut), sg - sIn, sz * (HW + sOut), true, 0, 0);
+      addSeg(-sg, sz * (HW + 0.088), sg, sz * (HW + 0.088), true, 0, 0);
     }
   }
 
@@ -754,6 +759,32 @@ export class BilliardsPhysics {
     if (this.stepAccumulator < 0) this.stepAccumulator = 0;
   }
 
+  /**
+   * Smoothly winds down any residual vertical sidespin (wy) on already-stopped balls
+   * after turn handoff so balls never abruptly freeze while visibly spinning in place!
+   */
+  public stepIdleSpinDecay(frameDt: number): void {
+    const dt = Math.min(Math.max(0, frameDt), 0.05);
+    if (dt <= 0) return;
+    const R = TABLE.BALL_RADIUS;
+    const g = PHYSICS.GRAVITY;
+    for (const b of this.balls) {
+      if (b.pocketed || b.pocketing) continue;
+      if (Math.abs(b.wy) <= 0.015) {
+        b.wy = 0;
+        continue;
+      }
+      if (Math.abs(b.wy) > 2.2) {
+        const dryDwy = PHYSICS.MU_SPIN * (g / R) * dt * 0.65;
+        b.wy -= Math.sign(b.wy) * Math.min(Math.abs(b.wy), dryDwy);
+      } else {
+        b.wy *= Math.exp(-3.4 * dt);
+        if (Math.abs(b.wy) < 0.015) b.wy = 0;
+      }
+      this.integrateRotation(b, dt);
+    }
+  }
+
   private substep(dt: number): void {
     const R = TABLE.BALL_RADIUS;
     const g = PHYSICS.GRAVITY;
@@ -852,24 +883,27 @@ export class BilliardsPhysics {
         b.wz = -b.vx / R;
       }
 
-      // Vertical spin (english) decay on cloth
-      if (Math.abs(b.wy) > 1e-4) {
-        const dwy = PHYSICS.MU_SPIN * (g / R) * dt * 0.55;
-        if (Math.abs(b.wy) <= dwy) {
-          b.wy = 0;
+      // Vertical spin (english) decay on cloth with smooth natural low-speed tail (NEVER snaps abruptly!)
+      if (Math.abs(b.wy) > 0.015) {
+        const dryDwy = PHYSICS.MU_SPIN * (g / R) * dt * 0.55;
+        if (Math.abs(b.wy) > 2.2) {
+          b.wy -= Math.sign(b.wy) * Math.min(Math.abs(b.wy), dryDwy);
         } else {
-          b.wy -= Math.sign(b.wy) * dwy;
+          // Smooth exponential viscous easing near rest so spinning balls wind down organically
+          b.wy *= Math.exp(-3.4 * dt);
+          if (Math.abs(b.wy) < 0.015) b.wy = 0;
         }
       } else {
         b.wy = 0;
       }
 
-      // Snap near-zero values cleanly to rest (don't let pure vertical Y-spin keep a stopped ball alive!)
+      // Snap near-zero linear/rolling values cleanly to rest, while letting residual vertical spin (wy)
+      // continue smoothly winding down instead of freezing abruptly in mid-spin!
       const speedSq = b.vx * b.vx + b.vz * b.vz;
       const horizSpinSq = b.wx * b.wx + b.wz * b.wz;
       if (speedSq < PHYSICS.STOP_SPEED * PHYSICS.STOP_SPEED && horizSpinSq < PHYSICS.STOP_SPIN * PHYSICS.STOP_SPIN) {
         b.vx = b.vy = b.vz = 0;
-        b.wx = b.wy = b.wz = 0;
+        b.wx = b.wz = 0;
       }
 
       // Advance position and orientation
@@ -1086,7 +1120,8 @@ export class BilliardsPhysics {
         if (vn >= 0) continue;
 
         const impactSpeed = -vn;
-        const bounce = seg.isJaw ? e * 0.86 : e;
+        // Authentic leather-backed pocket facing absorption (realistic jaw rattle without pinball spring-outs)
+        const bounce = seg.isJaw ? e * 0.78 : e;
         const jn = -(1 + bounce) * vn;
 
         b.vx += jn * nx;

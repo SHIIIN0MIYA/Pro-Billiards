@@ -1,4 +1,5 @@
 import { BilliardsPhysics } from '../physics/BilliardsPhysics';
+import { SecureWallet } from '../wallet/SecureWallet';
 
 export type PuzzleCategory = 'basic' | 'bank' | 'masse' | 'jump' | 'runout';
 
@@ -384,12 +385,12 @@ export const PUZZLE_LEVELS: PuzzleLevel[] = [
       { id: 4, x: 0.22, z: 0.12 },
       { id: 8, x: -0.88, z: 0.40 },
     ],
-    demoShot: { aimAngle: -0.9309, power: 0.46, spinX: 0, spinY: 0, elevationDeg: 5, label: '稳收中上 1 号开启清台' },
+    demoShot: { aimAngle: -0.9309, power: 0.34, spinX: 0, spinY: 0, elevationDeg: 5, label: '稳收中上 1 号开启清台' },
     demoShots: [
-      { aimAngle: -0.9309, power: 0.46, spinX: 0, spinY: 0, elevationDeg: 5, label: '稳收中上 1 号开启清台' },
-      { aimAngle: 2.4412, power: 0.72, spinX: 0, spinY: 0.35, elevationDeg: 5, label: '高杆切进 2 号顺势走位' },
-      { aimAngle: 0.2973, power: 0.46, spinX: 0, spinY: 0, elevationDeg: 5, label: '轻推 3 号入右下角袋' },
-      { aimAngle: 3.031, power: 0.58, spinX: 0, spinY: -0.35, elevationDeg: 5, label: '低杆绝杀左下黑 8 完美通关' },
+      { aimAngle: -0.9309, power: 0.34, spinX: 0, spinY: 0, elevationDeg: 5, label: '稳收中上 1 号开启清台' },
+      { aimAngle: 2.912, power: 0.62, spinX: 0, spinY: 0, elevationDeg: 5, label: '精准切进 2 号顺势走位' },
+      { aimAngle: 0.739773, power: 0.48, spinX: 0, spinY: 0, elevationDeg: 5, label: '轻推 3 号入右下角袋' },
+      { aimAngle: -3.135403, power: 0.48, spinX: 0, spinY: -0.2, elevationDeg: 5, label: '精准低杆绝杀左下黑 8 完美通关' },
     ],
   },
 ];
@@ -509,9 +510,11 @@ export function savePuzzleResult(levelId: number, stars: 1 | 2 | 3, shots: numbe
   const prev = map[levelId];
   if (!prev || stars > prev.stars || (stars === prev.stars && shots < prev.bestShots)) {
     map[levelId] = { stars, bestShots: shots };
-    try {
-      localStorage.setItem(PUZZLE_STORAGE_KEY, JSON.stringify(map));
-    } catch {}
+    if (!SecureWallet.isTestMode()) {
+      try {
+        localStorage.setItem(PUZZLE_STORAGE_KEY, JSON.stringify(map));
+      } catch {}
+    }
   }
   return map;
 }

@@ -7,7 +7,14 @@ import {
   MatchFormat,
   RuleVariant,
 } from '../constants';
-import { PlayerGroup, SnookerTargetPhase } from '../rules/EightBallRules';
+import { AIDifficulty, PlayerGroup, SnookerTargetPhase } from '../rules/EightBallRules';
+import {
+  MiniGameParticipant,
+  MiniGameRankEntry,
+  MiniGameSubmission,
+  QueueMiniGameKind,
+  QueueMiniGamePoolMode,
+} from '../minigame/QueueMiniGames';
 
 export interface DiscoveredRoom {
   id: string;
@@ -34,6 +41,8 @@ export interface LanRoomMember {
   role: LanSeatRole;
   avatarEmoji?: AvatarEmoji;
   haloColor?: AvatarHaloColor;
+  isAI?: boolean;
+  difficulty?: AIDifficulty;
 }
 
 interface LanNativePlugin {
@@ -89,9 +98,16 @@ export type LanMessage =
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
       ruleVariant?: RuleVariant;
+      kothEnabled?: boolean;
+      miniGamePool?: QueueMiniGamePoolMode;
+      kothQueue?: string[];
+      kothDefenderId?: string | null;
+      kothDefenderStreak?: number;
+      judgeLimitPerMatch?: number;
     }
   | {
       type: 'start-match';
+      matchId?: string;
       p0ClientId: string;
       p1ClientId: string;
       hostName: string;
@@ -103,6 +119,9 @@ export type LanMessage =
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
       ruleVariant?: RuleVariant;
+      kothEnabled?: boolean;
+      kothDefenderStreak?: number;
+      judgeLimitPerMatch?: number;
     }
   | {
       type: 'midgame-sync';
@@ -211,7 +230,85 @@ export type LanMessage =
       pitch: number;
       active: boolean;
     }
-  | { type: 'emote'; playerIndex: number; text: string; senderName?: string }
+  | { type: 'emote'; playerIndex: number; text: string; senderName?: string; danmakuSkin?: string }
+  | {
+      type: 'minigame-start';
+      roundId: string;
+      roundSeed: number;
+      kind: QueueMiniGameKind;
+      participants: MiniGameParticipant[];
+      durationSec: number;
+    }
+  | {
+      type: 'minigame-submit';
+      roundId: string;
+      submission: MiniGameSubmission;
+    }
+  | {
+      type: 'minigame-resolve';
+      roundId: string;
+      roundSeed: number;
+      kind: QueueMiniGameKind;
+      submissions: MiniGameSubmission[];
+      rankings: MiniGameRankEntry[];
+      orderedClientIds: string[];
+    }
+  | {
+      type: 'bet-open';
+      matchId: string;
+      p0ClientId: string;
+      p1ClientId: string;
+      p0Name: string;
+      p1Name: string;
+      p0Avatar?: AvatarEmoji;
+      p1Avatar?: AvatarEmoji;
+      p0Streak?: number;
+      durationSec: number;
+    }
+  | {
+      type: 'bet-place';
+      matchId: string;
+      clientId: string;
+      name: string;
+      pick: 0 | 1;
+      amount: number;
+    }
+  | {
+      type: 'bet-pool-update';
+      matchId: string;
+      bets: Array<{ clientId: string; name: string; pick: 0 | 1; amount: number }>;
+      secondsLeft: number;
+    }
+  | {
+      type: 'bet-settle';
+      matchId: string;
+      winnerIndex: 0 | 1;
+      payouts: Array<{
+        clientId: string;
+        name: string;
+        pick: 0 | 1;
+        wager: number;
+        won: boolean;
+        payout: number;
+      }>;
+    }
+  | {
+      type: 'spectator-judge';
+      clientId: string;
+      name: string;
+      score: number;
+      tag: string;
+      requestCloseUp?: boolean;
+      pose?: { x: number; y: number; z: number; yaw: number; pitch: number };
+    }
+  | {
+      type: 'director-closeup';
+      targetKind: 'judge' | 'pocket' | 'shooter';
+      targetClientId?: string;
+      pocketIndex?: number;
+      label: string;
+      durationSec?: number;
+    }
   | { type: 'rematch' }
   | { type: 'peer-left'; clientId?: string };
 

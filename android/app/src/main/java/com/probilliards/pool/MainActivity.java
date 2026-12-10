@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(LanMultiplayerPlugin.class);
+        registerPlugin(SecureWalletPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -22,6 +23,27 @@ public class MainActivity extends BridgeActivity {
             getWindow().setAttributes(lp);
         }
         applyImmersiveFullscreen();
+    }
+
+    @Override
+    public void onPause() {
+        notifyWebAppState(false);
+        super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyImmersiveFullscreen();
+        notifyWebAppState(true);
+    }
+
+    private void notifyWebAppState(boolean active) {
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            final String js = "window.dispatchEvent(new CustomEvent('probilliards-app-state',{detail:{active:"
+                    + (active ? "true" : "false") + "}}));";
+            this.bridge.getWebView().evaluateJavascript(js, null);
+        }
     }
 
     @Override

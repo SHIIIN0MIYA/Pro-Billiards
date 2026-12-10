@@ -10,11 +10,11 @@ export const TABLE = {
   // Cushion mouth openings (meters from corner / center) - crisp WPA tournament spec
   CORNER_GAP: 0.075,
   SIDE_GAP: 0.058,
-  // Pocket drop geometry (recessed behind slate undercut so balls must pass jaws cleanly)
+  // Pocket drop geometry (crisp tournament feel: zero invisible wall, authentic jaw rejection on sloppy hits)
   CORNER_POCKET_OFFSET: 0.028,
-  CORNER_DROP_RADIUS: 0.044,
+  CORNER_DROP_RADIUS: 0.045,
   SIDE_POCKET_OFFSET: 0.049,
-  SIDE_DROP_RADIUS: 0.043,
+  SIDE_DROP_RADIUS: 0.044,
   // Lines & spots
   HEAD_STRING_X: -0.635,
   FOOT_SPOT_X: 0.635,
@@ -37,9 +37,9 @@ export const PHYSICS = {
   // Cushion restitution & grip
   CUSHION_RESTITUTION: 0.81,
   CUSHION_FRICTION: 0.18,
-  // Thresholds
-  STOP_SPEED: 0.008,
-  STOP_SPIN: 0.08,
+  // Thresholds (fine stop cutoffs so slow rolling balls glide smoothly to a natural rest)
+  STOP_SPEED: 0.0025,
+  STOP_SPIN: 0.04,
   SLIP_EPSILON: 0.012,
   // Max cue strike speed (m/s) - realistic pro break ~9.5 m/s
   MIN_SHOT_SPEED: 0.35,
@@ -145,8 +145,27 @@ export function getSnookerColorSpot(id: number): { x: number; z: number } | null
   }
 }
 
-export type FeltTheme = 'tournament-blue' | 'classic-emerald' | 'royal-burgundy';
-export type CueSkin = 'classic-maple' | 'carbon-pro' | 'royal-master' | 'obsidian-violet';
+export type FeltTheme =
+  | 'tournament-blue'
+  | 'classic-emerald'
+  | 'royal-burgundy'
+  | 'sakura-zen'
+  | 'ocean-wave'
+  | 'starlight-cosmos'
+  | 'obsidian-dragon';
+
+export type CueSkin =
+  | 'classic-maple'
+  | 'carbon-pro'
+  | 'royal-master'
+  | 'obsidian-violet'
+  | 'frost-dragon'
+  | 'magma-ember'
+  | 'nebula-aurora'
+  | 'imperial-jade';
+
+export type CuePatternKind = 'frost-dragon' | 'magma-ember' | 'nebula-aurora' | 'imperial-jade';
+export type FeltPatternKind = 'sakura-zen' | 'ocean-wave' | 'starlight-cosmos' | 'obsidian-dragon';
 
 export const CUE_SKINS: Record<
   CueSkin,
@@ -161,6 +180,9 @@ export const CUE_SKINS: Record<
     wrap: string;
     butt: string;
     carbonShaft?: boolean;
+    pattern?: CuePatternKind;
+    emissiveGlow?: number;
+    shopItemId?: string;
   }
 > = {
   'classic-maple': {
@@ -208,11 +230,78 @@ export const CUE_SKINS: Record<
     wrap: '#1d192b',
     butt: '#0e0c15',
   },
+  'frost-dragon': {
+    name: '❄️ 霜龙琉璃',
+    tip: '#38bdf8',
+    ferrule: '#e0f2fe',
+    shaft: '#cfe9fb',
+    collar: '#bae6fd',
+    forearm: '#0c4a6e',
+    accent: '#7dd3fc',
+    wrap: '#082f49',
+    butt: '#0e7490',
+    pattern: 'frost-dragon',
+    emissiveGlow: 0.55,
+    shopItemId: 'cue:frost-dragon',
+  },
+  'magma-ember': {
+    name: '🔥 熔岩赤焰',
+    tip: '#f97316',
+    ferrule: '#fed7aa',
+    shaft: '#291c1a',
+    collar: '#fb923c',
+    forearm: '#2a0f0a',
+    accent: '#ff5722',
+    wrap: '#1c0c09',
+    butt: '#3b120b',
+    carbonShaft: true,
+    pattern: 'magma-ember',
+    emissiveGlow: 0.72,
+    shopItemId: 'cue:magma-ember',
+  },
+  'nebula-aurora': {
+    name: '🌌 星云极光',
+    tip: '#a855f7',
+    ferrule: '#f5f3ff',
+    shaft: '#2a2244',
+    collar: '#38bdf8',
+    forearm: '#1e1042',
+    accent: '#e879f9',
+    wrap: '#140b2d',
+    butt: '#26144d',
+    carbonShaft: true,
+    pattern: 'nebula-aurora',
+    emissiveGlow: 0.65,
+    shopItemId: 'cue:nebula-aurora',
+  },
+  'imperial-jade': {
+    name: '👑 帝王翡翠金',
+    tip: '#10b981',
+    ferrule: '#fffbeb',
+    shaft: '#f5ebd6',
+    collar: '#facc15',
+    forearm: '#065f46',
+    accent: '#fde047',
+    wrap: '#064e3b',
+    butt: '#047857',
+    pattern: 'imperial-jade',
+    emissiveGlow: 0.45,
+    shopItemId: 'cue:imperial-jade',
+  },
 };
 
 export const FELT_THEMES: Record<
   FeltTheme,
-  { name: string; base: string; edge: string; railCloth: string; accent: string; underglow: string }
+  {
+    name: string;
+    base: string;
+    edge: string;
+    railCloth: string;
+    accent: string;
+    underglow: string;
+    pattern?: FeltPatternKind;
+    shopItemId?: string;
+  }
 > = {
   'tournament-blue': {
     name: '锦标赛蓝',
@@ -237,6 +326,46 @@ export const FELT_THEMES: Record<
     railCloth: '#591422',
     accent: '#fb7185',
     underglow: '#fb7185',
+  },
+  'sakura-zen': {
+    name: '🌸 绯樱和风',
+    base: '#5c2444',
+    edge: '#341126',
+    railCloth: '#4c1d38',
+    accent: '#f472b6',
+    underglow: '#f472b6',
+    pattern: 'sakura-zen',
+    shopItemId: 'felt:sakura-zen',
+  },
+  'ocean-wave': {
+    name: '🌊 浮世碧波',
+    base: '#0b5c6e',
+    edge: '#053542',
+    railCloth: '#084b5a',
+    accent: '#22d3ee',
+    underglow: '#22d3ee',
+    pattern: 'ocean-wave',
+    shopItemId: 'felt:ocean-wave',
+  },
+  'starlight-cosmos': {
+    name: '🌌 银河星图',
+    base: '#1f1d59',
+    edge: '#0f0e33',
+    railCloth: '#181647',
+    accent: '#a78bfa',
+    underglow: '#818cf8',
+    pattern: 'starlight-cosmos',
+    shopItemId: 'felt:starlight-cosmos',
+  },
+  'obsidian-dragon': {
+    name: '🐉 黑金龙纹',
+    base: '#1a1b22',
+    edge: '#0b0c10',
+    railCloth: '#15161c',
+    accent: '#facc15',
+    underglow: '#facc15',
+    pattern: 'obsidian-dragon',
+    shopItemId: 'felt:obsidian-dragon',
   },
 };
 

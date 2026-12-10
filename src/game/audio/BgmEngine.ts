@@ -133,6 +133,7 @@ export class BgmEngine {
   public track: BgmTrack = 'jazz-lounge';
   public volume = 0.3; // Default 30%
   private globalMuted = false;
+  private appSuspended = false;
 
   private timerId: number | null = null;
   private stepIndex = 0; // Eighth-note step counter
@@ -186,16 +187,36 @@ export class BgmEngine {
     this.syncGain();
   }
 
+  public setAppSuspended(suspended: boolean): void {
+    if (this.appSuspended === suspended) return;
+    this.appSuspended = suspended;
+    if (suspended) {
+      this.stopScheduler();
+      if (this.ctx && this.masterGain) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0.0001, now);
+      }
+    } else {
+      if (this.ctx) {
+        this.nextNoteTime = this.ctx.currentTime + 0.08;
+      }
+      this.syncGain();
+      this.ensureScheduler();
+    }
+  }
+
   private syncGain(): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
-    const effective = this.globalMuted || this.track === 'off' ? 0 : this.volume * 0.44;
+    const effective =
+      this.appSuspended || this.globalMuted || this.track === 'off' ? 0 : this.volume * 0.44;
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setTargetAtTime(Math.max(0.0001, effective), now, 0.08);
   }
 
   private ensureScheduler(): void {
-    if (!this.ctx || this.track === 'off') return;
+    if (!this.ctx || this.track === 'off' || this.appSuspended) return;
     if (this.timerId !== null) return;
     this.nextNoteTime = Math.max(this.ctx.currentTime + 0.06, this.nextNoteTime);
     this.timerId = window.setInterval(() => this.scheduleAhead(), 110);
@@ -219,7 +240,7 @@ export class BgmEngine {
   }
 
   private scheduleAhead(): void {
-    if (!this.ctx || !this.warmthFilter || this.track === 'off') return;
+    if (!this.ctx || !this.warmthFilter || this.track === 'off' || this.appSuspended) return;
     if (this.ctx.state !== 'running') return;
     if (this.globalMuted || this.volume <= 0.005) {
       // Keep playhead fresh without wasting oscillator nodes while muted

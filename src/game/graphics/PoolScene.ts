@@ -27,6 +27,7 @@ import {
   createCarpetTexture,
   createContactShadowTexture,
   createConveyorBeltTexture,
+  createCuePatternTexture,
   createDynamicArenaScoreboard,
   createFeltTextures,
   createSnookerBallTexture,
@@ -61,6 +62,9 @@ interface FloatingSmileyAvatar {
   bowTieMat: THREE.MeshStandardMaterial;
   radius: number;
   tagSprite: THREE.Sprite;
+  judgeSprite: THREE.Sprite | null;
+  judgeTimer: number;
+  judgePop: number;
   targetPos: THREE.Vector3;
   targetYaw: number;
   targetPitch: number;
@@ -192,6 +196,14 @@ export class PoolScene {
   private pocketCallRings: THREE.Mesh[] = [];
   private pocketCallCoords: Array<{ x: number; z: number }> = [];
 
+  // Practice Sandbox Position Coach 3D Green Zone & Drag-Edit Selection Halo
+  private positionCoachGroup!: THREE.Group;
+  private positionCoachFill!: THREE.Mesh;
+  private positionCoachRing!: THREE.Mesh;
+  private positionCoachPulse = 0;
+  private editBallRing!: THREE.Mesh;
+  public lastAimPrediction: AimPrediction | null = null;
+
   // Chalk dust particles
   private chalkParticles: ChalkParticle[] = [];
 
@@ -209,6 +221,13 @@ export class PoolScene {
 
   // Floating 3D dynamic-mood emoji avatars for participating players & remote LAN spectators
   private spectatorAvatars = new Map<string, FloatingSmileyAvatar>();
+  public directorCloseUp: {
+    basePos: THREE.Vector3;
+    lookAt: THREE.Vector3;
+    timer: number;
+    duration: number;
+    label: string;
+  } | null = null;
 
   private smoothCamPos = new THREE.Vector3(-2.1, 1.05, 0);
   private smoothCamLook = new THREE.Vector3(0, 0.04, 0);
@@ -265,6 +284,7 @@ export class PoolScene {
     this.buildAimingGuides();
     this.buildBallInHandHelpers();
     this.buildPocketCallMarkers();
+    this.buildPracticeSandboxHelpers();
 
     window.addEventListener('resize', this.handleResize);
   }
@@ -2399,29 +2419,159 @@ export class PoolScene {
     return bestIdx;
   }
 
+  private buildPracticeSandboxHelpers(): void {
+    this.positionCoachGroup = new THREE.Group();
+    this.positionCoachGroup.position.y = 0.0028;
+    this.positionCoachGroup.visible = false;
+
+    const discGeo = new THREE.CircleGeometry(1, 44);
+    discGeo.rotateX(-Math.PI / 2);
+    const discMat = new THREE.MeshBasicMaterial({
+      color: '#22c55e',
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.positionCoachFill = new THREE.Mesh(discGeo, discMat);
+    this.positionCoachGroup.add(this.positionCoachFill);
+
+    const ringGeo = new THREE.RingGeometry(0.88, 1.0, 44);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#4ade80',
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.positionCoachRing = new THREE.Mesh(ringGeo, ringMat);
+    this.positionCoachRing.position.y = 0.0005;
+    this.positionCoachGroup.add(this.positionCoachRing);
+
+    const crossGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-0.35, 0.0008, 0),
+      new THREE.Vector3(0.35, 0.0008, 0),
+      new THREE.Vector3(0, 0.0008, -0.35),
+      new THREE.Vector3(0, 0.0008, 0.35),
+    ]);
+    const crossMat = new THREE.LineBasicMaterial({
+      color: '#bbf7d0',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.positionCoachGroup.add(new THREE.LineSegments(crossGeo, crossMat));
+    this.scene.add(this.positionCoachGroup);
+
+    const editGeo = new THREE.RingGeometry(TABLE.BALL_RADIUS * 1.25, TABLE.BALL_RADIUS * 1.9, 36);
+    editGeo.rotateX(-Math.PI / 2);
+    const editMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.editBallRing = new THREE.Mesh(editGeo, editMat);
+    this.editBallRing.position.y = 0.0036;
+    this.editBallRing.visible = false;
+    this.scene.add(this.editBallRing);
+  }
+
+  public setPositionCoachZone(
+    zone: { x: number; z: number; radius: number } | null,
+    predictedInside = false
+  ): void {
+    if (!zone) {
+      this.positionCoachGroup.visible = false;
+      return;
+    }
+    this.positionCoachGroup.visible = true;
+    this.positionCoachGroup.position.set(zone.x, 0.0028, zone.z);
+    this.positionCoachGroup.scale.set(zone.radius, 1, zone.radius);
+    const fillMat = this.positionCoachFill.material as THREE.MeshBasicMaterial;
+    const ringMat = this.positionCoachRing.material as THREE.MeshBasicMaterial;
+    if (predictedInside) {
+      fillMat.color.set('#facc15');
+      fillMat.opacity = 0.30;
+      ringMat.color.set('#fef08a');
+      ringMat.opacity = 0.96;
+    } else {
+      fillMat.color.set('#22c55e');
+      fillMat.opacity = 0.20;
+      ringMat.color.set('#4ade80');
+      ringMat.opacity = 0.82;
+    }
+  }
+
+  public setSelectedEditBall(pos: { x: number; z: number } | null): void {
+    if (!pos) {
+      this.editBallRing.visible = false;
+      return;
+    }
+    this.editBallRing.visible = true;
+    this.editBallRing.position.set(pos.x, 0.0036, pos.z);
+  }
+
+  public pickBallAtScreen(clientX: number, clientY: number, balls: BallState[]): number | null {
+    const pt = this.screenToTablePoint(clientX, clientY);
+    if (!pt) return null;
+    let bestId: number | null = null;
+    let bestDist = TABLE.BALL_RADIUS * 3.1; // Friendly touch radius
+    for (const b of balls) {
+      if (b.pocketed || b.pocketing) continue;
+      const d = Math.hypot(pt.x - b.x, pt.z - b.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestId = b.id;
+      }
+    }
+    return bestId;
+  }
+
   public setCueSkin(skinId: CueSkin): void {
-    const skin = CUE_SKINS[skinId];
+    const skin = CUE_SKINS[skinId] ?? CUE_SKINS['classic-maple'];
     this.cueTipMat.color.set(skin.tip);
     this.cueFerruleMat.color.set(skin.ferrule);
     this.cueShaftMat.color.set(skin.shaft);
     if (skin.carbonShaft) {
       if (!this.carbonTex) this.carbonTex = createCarbonTexture();
       this.cueShaftMat.map = this.carbonTex;
-      this.cueShaftMat.roughness = 0.38;
-      this.cueShaftMat.metalness = 0.28;
+      this.cueShaftMat.roughness = 0.36;
+      this.cueShaftMat.metalness = 0.30;
     } else {
       this.cueShaftMat.map = null;
-      this.cueShaftMat.roughness = 0.26;
-      this.cueShaftMat.metalness = 0.05;
+      this.cueShaftMat.roughness = 0.24;
+      this.cueShaftMat.metalness = 0.06;
     }
     this.cueShaftMat.needsUpdate = true;
 
     this.cueCollarMat.color.set(skin.collar);
-    this.cueForearmMat.color.set(skin.forearm);
+    if (skin.pattern) {
+      const pTex = createCuePatternTexture(skin.pattern);
+      this.cueForearmMat.color.set('#ffffff');
+      this.cueForearmMat.map = pTex;
+      this.cueForearmMat.clearcoat = 1.0;
+      this.cueForearmMat.clearcoatRoughness = 0.06;
+      this.cueButtMat.color.set('#ffffff');
+      this.cueButtMat.map = pTex;
+      this.cueButtMat.clearcoat = 1.0;
+    } else {
+      this.cueForearmMat.map = null;
+      this.cueForearmMat.color.set(skin.forearm);
+      this.cueForearmMat.clearcoat = 0.88;
+      this.cueButtMat.map = null;
+      this.cueButtMat.color.set(skin.butt);
+      this.cueButtMat.clearcoat = 0.85;
+    }
+    this.cueForearmMat.needsUpdate = true;
+    this.cueButtMat.needsUpdate = true;
+
     this.cueAccentMat.color.set(skin.accent);
     this.cueAccentMat.emissive.set(skin.accent);
+    this.cueAccentMat.emissiveIntensity = skin.emissiveGlow ?? 0.16;
     this.cueWrapMat.color.set(skin.wrap);
-    this.cueButtMat.color.set(skin.butt);
   }
 
   /**
@@ -2836,6 +2986,9 @@ export class PoolScene {
         bowTieMat,
         radius,
         tagSprite,
+        judgeSprite: null,
+        judgeTimer: 0,
+        judgePop: 0,
         targetPos: new THREE.Vector3(opts.x, opts.y, opts.z),
         targetYaw: opts.yaw,
         targetPitch: opts.pitch,
@@ -3065,6 +3218,204 @@ export class PoolScene {
       this.scene.remove(av.group);
     }
     this.spectatorAvatars.clear();
+  }
+
+  private createJudgeCardTexture(score: number, tag: string, name: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 176;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const isHigh = score >= 9.5;
+    const isLow = score <= 6.0;
+    const borderColor = isHigh ? '#facc15' : isLow ? '#fb7185' : '#38bdf8';
+    const bgTop = isHigh ? '#422006' : isLow ? '#4c0519' : '#082f49';
+    const bgBot = '#090f1c';
+
+    const grad = ctx.createLinearGradient(0, 12, 0, 164);
+    grad.addColorStop(0, bgTop);
+    grad.addColorStop(1, bgBot);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(14, 12, 292, 152, 22);
+    ctx.fill();
+
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Score number
+    ctx.fillStyle = isHigh ? '#fef08a' : '#ffffff';
+    ctx.font = '900 72px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(score.toFixed(1), 160, 74);
+
+    // Tag + name
+    ctx.fillStyle = borderColor;
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(`${tag} · ${name.slice(0, 6)}`, 160, 134);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /**
+   * Raises a glowing 3D Judge Scoreboard Card directly above a spectator's floating 3D avatar!
+   * If that spectator isn't roaming yet, places them cleanly in the VIP spectator ringside!
+   */
+  public showAvatarJudgeCard(
+    clientId: string,
+    name: string,
+    score: number,
+    tag: string,
+    avatarEmoji: AvatarEmoji = 'smile',
+    haloColor: AvatarHaloColor = 'cyan',
+    livePose?: { x: number; y: number; z: number; yaw: number; pitch: number; isLocal?: boolean }
+  ): { x: number; y: number; z: number } {
+    let av = this.spectatorAvatars.get(clientId);
+    if (!av) {
+      let sx: number;
+      let sy: number;
+      let sz: number;
+      let yaw: number;
+      let pitch: number;
+      if (livePose) {
+        sx = livePose.x;
+        sy = livePose.y;
+        sz = livePose.z;
+        yaw = livePose.yaw;
+        pitch = livePose.pitch;
+      } else {
+        // Deterministically place along front VIP spectator railing facing the table
+        let hash = 0;
+        for (let i = 0; i < clientId.length; i++) hash = (hash * 31 + clientId.charCodeAt(i)) | 0;
+        const slot = ((Math.abs(hash) % 7) - 3) * 0.42;
+        sx = THREE.MathUtils.clamp(slot, -1.35, 1.35);
+        sz = 1.62;
+        sy = 0.56;
+        yaw = Math.atan2(-sz, -sx);
+        pitch = -0.22;
+      }
+      this.upsertSmileyAvatar({
+        clientId,
+        name,
+        role: 'spectator',
+        x: sx,
+        y: sy,
+        z: sz,
+        yaw,
+        pitch,
+        active: true,
+        baseEmoji: avatarEmoji,
+        haloColor,
+        mood: score >= 9.5 ? 'happy' : score <= 5 ? 'shock' : 'base',
+        bobAmp: 0.02,
+        isLocalPlayer: Boolean(livePose?.isLocal),
+        hideLocally: false,
+      });
+      av = this.spectatorAvatars.get(clientId)!;
+    } else if (livePose) {
+      // Preserve live moving free-roam pose — NEVER snap back to starting ringside!
+      av.targetPos.set(livePose.x, livePose.y, livePose.z);
+      av.group.position.set(livePose.x, livePose.y, livePose.z);
+      av.targetYaw = livePose.yaw;
+      av.targetPitch = livePose.pitch;
+      if (livePose.isLocal !== undefined) av.isLocalPlayer = livePose.isLocal;
+    }
+
+    const tex = this.createJudgeCardTexture(score, tag, name);
+    if (!av.judgeSprite) {
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+      });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(0.46, 0.25, 1);
+      sp.position.set(0, av.radius + 0.25, 0);
+      av.group.add(sp);
+      av.judgeSprite = sp;
+    } else {
+      const mat = av.judgeSprite.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.needsUpdate = true;
+      av.judgeSprite.visible = true;
+    }
+    av.judgeTimer = 5.5;
+    av.judgePop = 1.0;
+    av.moodPop = 1.0;
+    if (score >= 9.5) {
+      this.crowd.triggerCheer(2.2);
+    }
+    return { x: av.targetPos.x, y: av.targetPos.y, z: av.targetPos.z };
+  }
+
+  public triggerDirectorCloseUp(opts: {
+    kind: 'judge' | 'pocket' | 'shooter';
+    clientId?: string;
+    pocketIndex?: number;
+    shooterIndex?: 0 | 1;
+    label: string;
+    durationSec?: number;
+  }): boolean {
+    const duration = Math.max(1.4, Math.min(4.0, opts.durationSec ?? 2.5));
+    if (opts.kind === 'judge') {
+      const av =
+        (opts.clientId && this.spectatorAvatars.get(opts.clientId)) ||
+        Array.from(this.spectatorAvatars.values()).find((a) => a.judgeTimer > 0);
+      if (!av) return false;
+      const p = av.targetPos.clone();
+      // Comfortable mid-wide broadcast framing (~1.62m away, never awkwardly crammed into face!)
+      const toCenter = new THREE.Vector3(-p.x, 0, -p.z);
+      if (toCenter.lengthSq() < 0.04) {
+        toCenter.set(Math.cos(av.targetYaw), 0, Math.sin(av.targetYaw));
+      }
+      toCenter.normalize();
+      const camPos = p.clone().addScaledVector(toCenter, 1.62);
+      camPos.x = THREE.MathUtils.clamp(camPos.x, -3.25, 3.25);
+      camPos.z = THREE.MathUtils.clamp(camPos.z, -2.45, 2.45);
+      camPos.y = THREE.MathUtils.clamp(p.y + 0.34, 0.36, 2.25);
+      const lookAt = p.clone();
+      lookAt.y += 0.14;
+      this.directorCloseUp = { basePos: camPos, lookAt, timer: duration, duration, label: opts.label };
+      return true;
+    }
+
+    if (opts.kind === 'shooter') {
+      const id = opts.shooterIndex === 1 ? '__player_1__' : '__player_0__';
+      const av = this.spectatorAvatars.get(id);
+      if (!av) return false;
+      const p = av.targetPos.clone();
+      const fwd = new THREE.Vector3(Math.cos(av.targetYaw), 0, Math.sin(av.targetYaw));
+      const camPos = p.clone().addScaledVector(fwd, 0.56);
+      camPos.y = Math.max(0.26, p.y + 0.10);
+      this.directorCloseUp = { basePos: camPos, lookAt: p.clone(), timer: duration, duration, label: opts.label };
+      return true;
+    }
+
+    // Pocket close-up
+    const pkIdx = opts.pocketIndex ?? 1;
+    const pk = this.pocketCallCoords[pkIdx] ?? this.pocketCallCoords[1];
+    if (!pk) return false;
+    const towardX = -Math.sign(pk.x || 1);
+    const towardZ = -Math.sign(pk.z || 1);
+    const camPos = new THREE.Vector3(
+      pk.x + (Math.abs(pk.x) > 0.2 ? towardX * 0.58 : 0.44),
+      0.52,
+      pk.z + towardZ * 0.58
+    );
+    const lookAt = new THREE.Vector3(pk.x * 0.92, 0.02, pk.z * 0.92);
+    this.directorCloseUp = { basePos: camPos, lookAt, timer: duration, duration, label: opts.label };
+    return true;
+  }
+
+  public clearDirectorCloseUp(): void {
+    this.directorCloseUp = null;
   }
 
   public setAimGuideMode(mode: AimGuideMode): void {
@@ -3435,6 +3786,7 @@ export class PoolScene {
         options.elevationDeg,
         isFullAssist ? options.power : 0
       );
+      this.lastAimPrediction = pred;
       const yLine = TABLE.BALL_RADIUS;
 
       const setPolyline = (line: THREE.Line, pts: Array<{ x: number; y?: number; z: number }>) => {
@@ -3589,6 +3941,16 @@ export class PoolScene {
       }
     }
 
+    if (!shouldShowAim) {
+      this.lastAimPrediction = null;
+    }
+
+    if (this.positionCoachGroup.visible) {
+      this.positionCoachPulse += dt * 3.6;
+      const pulse = 1 + Math.sin(this.positionCoachPulse) * 0.05;
+      this.positionCoachRing.scale.set(pulse, 1, pulse);
+    }
+
     // 4. Update chalk particles
     for (let i = this.chalkParticles.length - 1; i >= 0; i--) {
       const p = this.chalkParticles[i];
@@ -3677,8 +4039,10 @@ export class PoolScene {
         avRotAlpha
       );
 
-      // Never show your own smiley in first-person views (behind-cue aiming OR first-person free-roam)!
+      // Never show your own smiley in first-person views (behind-cue aiming OR first-person free-roam),
+      // EXCEPT during an intentional Broadcast Director Close-Up!
       const isOwnFirstPersonView =
+        !this.directorCloseUp &&
         av.isLocalPlayer &&
         (this.cameraMode === 'freeroam' ||
           (this.cameraMode === 'orbit3d' && !options.ballsMoving && !options.ballInHand && !options.remoteSpectate));
@@ -3691,6 +4055,7 @@ export class PoolScene {
       const camDist = camPos.distanceTo(av.group.position);
       // Also hide if a spectator in 'follow' mode is positioned right behind the active shooter's head
       const isFollowingBehindCue =
+        !this.directorCloseUp &&
         this.cameraMode === 'orbit3d' && !options.ballsMoving && !options.ballInHand && !options.remoteSpectate && camDist < 0.85;
       if (camDist < 0.28 || isFollowingBehindCue) {
         av.group.visible = false;
@@ -3701,7 +4066,32 @@ export class PoolScene {
       av.headMat.opacity = 1.0;
       av.headMat.depthWrite = true;
       av.haloMat.opacity = 0.72;
-      av.tagSprite.visible = !av.isLocalPlayer || this.cameraMode === 'topdown';
+      av.tagSprite.visible = !av.isLocalPlayer || this.cameraMode === 'topdown' || Boolean(this.directorCloseUp);
+
+      // Animate floating 3D Judge Scoreboard Card above avatar head!
+      if (av.judgeSprite) {
+        if (av.judgeTimer > 0) {
+          av.judgeTimer = Math.max(0, av.judgeTimer - dt);
+          av.judgeSprite.visible = true;
+          if (av.judgePop > 0) {
+            av.judgePop = Math.max(0, av.judgePop - dt * 3.8);
+          }
+          const popScale = 1 + Math.sin(av.judgePop * Math.PI) * 0.32;
+          const fadeAlpha = av.judgeTimer < 0.7 ? av.judgeTimer / 0.7 : 1;
+          av.judgeSprite.scale.set(0.42 * popScale, 0.23 * popScale, 1);
+          av.judgeSprite.position.y = av.radius + 0.23 + Math.sin(av.bobPhase * 1.4) * 0.016;
+          (av.judgeSprite.material as THREE.SpriteMaterial).opacity = fadeAlpha;
+        } else {
+          av.judgeSprite.visible = false;
+        }
+      }
+    }
+
+    if (this.directorCloseUp) {
+      this.directorCloseUp.timer = Math.max(0, this.directorCloseUp.timer - dt);
+      if (this.directorCloseUp.timer <= 0) {
+        this.directorCloseUp = null;
+      }
     }
   }
 
@@ -3722,8 +4112,11 @@ export class PoolScene {
     const effectiveTopDown = !menuShowcase && (this.cameraMode === 'topdown' || ballInHand);
     this.canopyGroup.visible = !effectiveTopDown && !ballsMoving && !remoteSpectate;
 
-    // Smooth wide-angle FOV (64°) during first-person walking/roaming; crisp 42° during cue aiming & top-down!
-    const targetFov = !menuShowcase && this.cameraMode === 'freeroam' && !ballInHand ? 64 : 42;
+    // Smooth wide-angle FOV (64°) during first-person walking/roaming; crisp 44° during judge pan & aiming!
+    const targetFov =
+      !menuShowcase && !this.directorCloseUp && this.cameraMode === 'freeroam' && !ballInHand
+        ? 64
+        : 42;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
@@ -3741,6 +4134,16 @@ export class PoolScene {
       );
       targetLook.set(0.08, -0.02, 0);
       this.isShotCameraActive = false;
+    } else if (this.directorCloseUp) {
+      // Everyone's broadcast camera smoothly pans over to view who raised a judge card (then returns seamlessly!)
+      this.isShotCameraActive = true;
+      this.canopyGroup.visible = true;
+      const elapsed = this.directorCloseUp.duration - this.directorCloseUp.timer;
+      const panAngle = Math.sin(elapsed * 1.1) * 0.10;
+      const rel = this.directorCloseUp.basePos.clone().sub(this.directorCloseUp.lookAt);
+      rel.applyAxisAngle(new THREE.Vector3(0, 1, 0), panAngle);
+      targetPos.copy(this.directorCloseUp.lookAt).add(rel);
+      targetLook.copy(this.directorCloseUp.lookAt);
     } else if (this.cameraMode === 'freeroam' && !ballInHand) {
       // First-Person Free-Roam camera (player walking around table OR spectator freely flying/walking)
       this.isShotCameraActive = false;

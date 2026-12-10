@@ -5,7 +5,9 @@ import {
   AvatarHaloColor,
   AvatarMood,
   CallPocketMode,
+  CUE_SKINS,
   CueSkin,
+  FELT_THEMES,
   FeltTheme,
   GRAPHICS_QUALITIES,
   GraphicsQuality,
@@ -44,6 +46,15 @@ import {
   savePuzzleResult,
   solveLivePuzzleDemoShot,
 } from './puzzle/PuzzleLevels';
+import { getDailyChallenge } from './puzzle/DailyChallenge';
+import {
+  computePositionCoachZone,
+  PositionCoachZone,
+  PRACTICE_DRILLS,
+  PracticeDrillId,
+} from './practice/PracticeDrills';
+import { getLocalDateKey, SecureWallet, WalletSummary } from './wallet/SecureWallet';
+import { DanmakuSkinId, getActiveDanmakuSkinId, setActiveDanmakuSkin } from './ui/DanmakuEngine';
 import {
   applyBakedTimelineToBalls,
   BakedPotEvent,
@@ -174,13 +185,56 @@ export interface HudSnapshot {
   isPuzzleDemo: boolean;
   puzzleDemoStage: 'idle' | 'aim' | 'pull' | 'rolling' | 'between' | 'done';
   puzzleDemoSummary: string | null;
+  // Tamper-resistant Coin Wallet + Offline Daily Challenge + Practice Sandbox (v1.7.0)
+  walletBalance: number;
+  walletSummary: WalletSummary;
+  testModeActive: boolean;
+  isDailyChallenge: boolean;
+  dailyChallengeDateKey: string | null;
+  dailyChallengeTitle: string;
+  dailyChallengeTheme: string;
+  dailyClearedTodayStars: number;
+  practiceCanUndo: boolean;
+  practiceEditMode: boolean;
+  practiceSelectedBallId: number | null;
+  positionCoachEnabled: boolean;
+  positionCoachLabel: string | null;
+  positionCoachInZone: boolean;
+  practiceFromReplay: boolean;
+  // Spectator Judge Cards & Broadcast Director Close-Up (v1.7.0 Phase 2)
+  judgeAverageText: string | null;
+  directorCloseUpLabel: string | null;
+  spectatorJudgeHot: boolean;
+  judgeLimitPerMatch: number;
+  localJudgesRemaining: number;
+  canJudgeNow: boolean;
+  judgeBlockedReason: string | null;
+  judgeFreezeActive: boolean;
+  judgeFreezeRemainingSec: number;
+  judgeFreezeText: string | null;
+  judgeHeldPower: boolean;
+  // Offline King of the Hill Arena & AI-vs-AI VIP Spectate
+  arenaModeActive: boolean;
+  spectateFastForward: boolean;
+  isAiVsAiMatch: boolean;
+}
+
+export interface ArenaContestant {
+  id: string;
+  name: string;
+  isAI: boolean;
+  difficulty: AIDifficulty;
+  avatarEmoji: AvatarEmoji;
+  haloColor: AvatarHaloColor;
 }
 
 export interface GameCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string, variant?: 'info' | 'good' | 'foul' | 'win') => void;
-  onEmote: (playerIndex: number, text: string) => void;
+  onEmote: (playerIndex: number, text: string, senderName?: string, danmakuSkin?: string) => void;
   onReplayTick?: (timeSec: number, totalSec: number, shotIdx: number, shotCount: number, shooterName: string) => void;
+  onLanSeriesFinished?: (matchId: string, winnerIndex: 0 | 1) => void;
+  onArenaMatchFinished?: (matchId: string, winnerIndex: 0 | 1) => void;
 }
 
 export class PoolGame {
@@ -232,7 +286,38 @@ export class PoolGame {
   public ruleVariant: RuleVariant = '8ball';
   private lowestBallBeforeShot: number | null = null;
   public activePuzzle: PuzzleLevel | null = null;
+  public isDailyChallenge = false;
+  public dailyChallengeDateKey: string | null = null;
   public puzzleShotsTaken = 0;
+
+  // Tamper-resistant Secure Wallet & Match ID
+  private walletSummary: WalletSummary = SecureWallet.getCachedSummary();
+  private walletUnsub: (() => void) | null = null;
+  private preTestSnapshot: {
+    feltTheme: FeltTheme;
+    preSnookerFelt: FeltTheme | null;
+    cueSkin: CueSkin;
+    arenaTheme: ArenaTheme;
+    danmakuSkin: DanmakuSkinId;
+    careerStats: CareerStats;
+  } | null = null;
+  public currentMatchId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  // Practice Sandbox (Undo/Retry, Drag-Place Edit Mode, Drills, 3D Position Coaching)
+  private practiceUndoStack: Array<{
+    balls: ReplayBallSnapshot[];
+    aimAngle: number;
+    spinX: number;
+    spinY: number;
+    elevationDeg: number;
+    isBreakShot: boolean;
+  }> = [];
+  public practiceEditMode = false;
+  public practiceSelectedBallId: number | null = null;
+  public positionCoachEnabled = false;
+  private activeCoachZone: PositionCoachZone | null = null;
+  private coachZonePredictedInside = false;
+  public practiceFromReplay = false;
   private puzzleExpectedOrderIndex = 0;
   public puzzleResult: 'playing' | 'won' | 'failed' = 'playing';
   public puzzleStarsEarned = 0;
@@ -338,6 +423,42 @@ export class PoolGame {
   private slowMoFocus: { x: number; z: number } | null = null;
   private slowMoLabel: string | null = null;
   private slowMoTriggeredThisShot = false;
+  private lastPocketedIndex = 1;
+
+  // Spectator Judge Scoreboard & Broadcast Director Close-Up state
+  private recentJudgeScores: Array<{
+    clientId: string;
+    name: string;
+    score: number;
+    tag: string;
+    ts: number;
+  }> = [];
+  private spectatorJudgeHotTimer = 0;
+  private lastCloseUpVisible = false;
+  public judgeLimitPerMatch = 3;
+  private localJudgesUsed = 0;
+  private aiJudgesUsedByClient = new Map<string, number>();
+  private judgeWindowOpen = false;
+  private judgedThisShot = false;
+  private judgeShowcaseTimer = 0;
+  private judgeShowcaseText: string | null = null;
+  private judgeHeldPower = false;
+  private lastJudgeFreezeTenths = -1;
+
+  // Offline King of the Hill Arena & AI-vs-AI VIP Spectate state
+  private playerIsAI: [boolean, boolean] = [false, true];
+  private playerAiDifficulty: [AIDifficulty, AIDifficulty] = ['normal', 'normal'];
+  public arenaModeActive = false;
+  public spectateFastForward = false;
+  private arenaAiSpectators: Array<{
+    clientId: string;
+    name: string;
+    avatarEmoji: AvatarEmoji;
+    haloColor: AvatarHaloColor;
+    x: number;
+    y: number;
+    z: number;
+  }> = [];
 
   // AI animation & non-blocking Web Worker state
   private aiPendingDecision: AIShotDecision | null = null;
@@ -373,6 +494,7 @@ export class PoolGame {
         this.sound.playCushionHit(speed, isJaw);
       },
       onBallPocketed: (ballId, pocketId) => {
+        this.lastPocketedIndex = pocketId;
         this.sound.playPocketDrop(ballId === 0);
         hapticImpact('medium');
         if (ballId !== 0) {
@@ -425,6 +547,22 @@ export class PoolGame {
     initMobileNativeUI();
     this.loadSavedNickname();
     this.bindKeyboard();
+    this.walletUnsub = SecureWallet.subscribe((summary) => {
+      this.walletSummary = summary;
+      this.emitHud();
+    });
+    SecureWallet.init()
+      .then(async (summary) => {
+        this.walletSummary = summary;
+        if (summary.tamperDetected) {
+          this.callbacks.onToast('🛡️ 检测到本地奖励币数据异常篡改，已触发防篡改保护并重置！', 'foul');
+        }
+        // Automatically detect already-cleared 15-level puzzle progress & backfill earned non-linear coins!
+        await this.backfillClearedPuzzleRewards(summary);
+        this.restoreOwnedShopSkins();
+        this.emitHud();
+      })
+      .catch(() => {});
     this.rules.ruleVariant = this.ruleVariant;
     this.physics.setupRack(this.ruleVariant);
     this.scene.syncBalls(this.physics.balls, 0);
@@ -509,6 +647,29 @@ export class PoolGame {
     this.scene.setArenaTheme(this.arenaTheme);
     this.scene.setRefereeStyle(this.refereeStyle);
     this.scene.setGraphicsQuality(this.graphicsQuality);
+  }
+
+  private restoreOwnedShopSkins(): void {
+    const owned = this.walletSummary.ownedSkins ?? [];
+    try {
+      const savedFelt = localStorage.getItem('pro3dbilliards_felt_theme') as FeltTheme | null;
+      if (savedFelt && FELT_THEMES[savedFelt]) {
+        const reqId = FELT_THEMES[savedFelt].shopItemId;
+        if (!reqId || owned.includes(reqId)) {
+          if (this.feltTheme !== savedFelt && !(this.ruleVariant === 'snooker' && this.feltTheme === 'classic-emerald')) {
+            this.feltTheme = savedFelt;
+            this.scene.setFeltTheme(savedFelt);
+          }
+        }
+      }
+      const savedCue = localStorage.getItem('pro3dbilliards_cue_skin') as CueSkin | null;
+      if (savedCue && CUE_SKINS[savedCue] && isCueSkinUnlocked(savedCue, this.careerStats, owned)) {
+        if (this.cueSkin !== savedCue) {
+          this.cueSkin = savedCue;
+          this.scene.setCueSkin(savedCue);
+        }
+      }
+    } catch {}
   }
 
   private applyVisualModeForRule(variant: RuleVariant, autoGreen = false): void {
@@ -963,6 +1124,122 @@ export class PoolGame {
     this.emitHud();
   }
 
+  /**
+   * Seamless "Take Over This Shot" from Replay Studio!
+   * Drops the player directly into Practice Sandbox at the exact pre-shot table layout of the
+   * currently viewed replay shot, with infinite Undo/Retry & Position Coaching ready!
+   */
+  public takeOverFromReplay(): boolean {
+    if (!this.isReplaying || !this.replayTimeline) return false;
+    const record = this.replayTimeline.record;
+    const shotIdx = Math.max(
+      0,
+      Math.min(record.shots.length - 1, this.replaySample?.activeShot?.shotIndex ?? 0)
+    );
+    const shot = record.shots[shotIdx];
+    if (!shot) return false;
+
+    const variant: RuleVariant = record.ruleVariant ?? '8ball';
+
+    // Exit replay cleanly without restoring old live state
+    this.isReplaying = false;
+    this.replayPaused = false;
+    this.replayFinished = false;
+    this.replayBarCollapsed = false;
+    this.replayTimeline = null;
+    this.replaySample = null;
+    this.replayTime = 0;
+    this.replayNextAudioIdx = 0;
+    this.savedLiveState = null;
+
+    if (this.lanClient) {
+      this.lanClient.disconnect().catch(() => {});
+      this.lanClient = null;
+    }
+
+    this.inMenu = false;
+    this.lanSeat = 'player0';
+    this.localPlayerIndex = 0;
+    this.activePuzzle = null;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.ruleVariant = variant;
+    this.scene.setSnookerMode(variant === 'snooker');
+    this.scene.setFeltTheme(this.feltTheme);
+    this.scene.setCueSkin(this.cueSkin);
+    this.scene.resetBallReturnTray();
+    this.scene.clearAllSpectatorAvatars();
+    this.scene.cameraMode = 'orbit3d';
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
+
+    // Reset all balls off-table then restore exact recorded ballsBefore snapshot
+    for (const b of this.physics.balls) {
+      b.x = 0;
+      b.y = -2;
+      b.z = 0;
+      b.vx = b.vy = b.vz = 0;
+      b.wx = b.wy = b.wz = 0;
+      b.pocketed = true;
+      b.pocketing = false;
+      b.pocketIndex = -1;
+      b.pocketTime = 0;
+    }
+    for (const sb of shot.ballsBefore) {
+      const b = this.physics.balls[sb.id];
+      if (!b) continue;
+      b.x = sb.x;
+      b.y = sb.y;
+      b.z = sb.z;
+      b.vx = b.vy = b.vz = 0;
+      b.wx = b.wy = b.wz = 0;
+      b.quaternion.set(sb.qx, sb.qy, sb.qz, sb.qw).normalize();
+      b.pocketed = sb.pocketed;
+      b.pocketing = false;
+      b.pocketIndex = sb.pocketIndex;
+      b.pocketTime = 0;
+    }
+
+    this.rules.reset('practice', [this.playerNickname, null], variant);
+    this.rules.isBreakShot = false;
+    this.phase = 'aiming';
+    this.scene.aimAngle = shot.aimAngle;
+    this.spinX = shot.spinX;
+    this.spinY = shot.spinY;
+    this.elevationDeg = shot.elevationDeg;
+    this.power = 0;
+    this.lastShotPower = shot.power;
+    this.calledPocket = null;
+    this.winReason = null;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceFromReplay = true;
+    this.practiceUndoStack = [
+      {
+        balls: captureBallsSnapshot(this.physics.balls),
+        aimAngle: shot.aimAngle,
+        spinX: shot.spinX,
+        spinY: shot.spinY,
+        elevationDeg: shot.elevationDeg,
+        isBreakShot: false,
+      },
+    ];
+    this.resetRackRecording();
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    this.callbacks.onToast(
+      `🎯 已接管第 ${shotIdx + 1} 杆球型！出杆后可随时点「重打上杆」无限复盘`,
+      'good'
+    );
+    this.emitHud();
+    return true;
+  }
+
   public setExternalReconnectNotice(text: string | null): void {
     this.reconnectNotice = text;
     this.emitHud();
@@ -1008,6 +1285,19 @@ export class PoolGame {
     this.reconnectNotice = null;
     this.matchScores = [0, 0];
     this.rackNumber = 1;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceUndoStack = [];
+    this.practiceFromReplay = false;
+    this.arenaModeActive = false;
+    this.spectateFastForward = false;
+    this.arenaAiSpectators = [];
+    this.playerIsAI = [false, true];
+    this.activeCoachZone = null;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
     this.rackWinner = null;
     this.matchWinner = null;
     this.calledPocket = null;
@@ -1026,6 +1316,7 @@ export class PoolGame {
     this.puzzleDemoShot = null;
     this.puzzleDemoSnapshot = null;
     this.resetRackRecording();
+    this.resetMatchJudgeState();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
       { mood: 'base', timer: 0 },
@@ -1054,6 +1345,10 @@ export class PoolGame {
       this.aiWorker.terminate();
       this.aiWorker = null;
     }
+    if (this.walletUnsub) {
+      this.walletUnsub();
+      this.walletUnsub = null;
+    }
     this.sound.dispose();
     this.scene.dispose();
   }
@@ -1061,6 +1356,21 @@ export class PoolGame {
   public startNewMatch(mode: GameMode, difficulty?: AIDifficulty): void {
     if (this.isReplaying) this.exitInstantReplay();
     this.aiRequestId++;
+    this.currentMatchId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.practiceUndoStack = [];
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceFromReplay = false;
+    this.arenaModeActive = false;
+    this.spectateFastForward = false;
+    this.arenaAiSpectators = [];
+    this.playerIsAI = [false, mode === 'ai'];
+    this.playerAiDifficulty = [this.ai.difficulty, this.ai.difficulty];
+    this.activeCoachZone = null;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
     this.cueLocked = false;
     this.scene.viewYawOffset = 0;
     this.persistCurrentRackReplay();
@@ -1101,6 +1411,7 @@ export class PoolGame {
     this.puzzleDemoShot = null;
     this.puzzleDemoSnapshot = null;
     this.resetRackRecording();
+    this.resetMatchJudgeState();
     this.playerMoodTimers = [
       { mood: 'base', timer: 0 },
       { mood: 'base', timer: 0 },
@@ -1174,6 +1485,248 @@ export class PoolGame {
     this.emitHud();
   }
 
+  private async backfillClearedPuzzleRewards(initialSummary: WalletSummary): Promise<void> {
+    const prog = loadPuzzleProgress();
+    let totalBackfilled = 0;
+    let latest = initialSummary;
+    for (const lvl of PUZZLE_LEVELS) {
+      const entry = prog[lvl.id];
+      if (!entry || entry.stars < 1) continue;
+      const clampedStars = Math.max(1, Math.min(3, entry.stars)) as 1 | 2 | 3;
+      const alreadyClaimed = latest.claimedPuzzleStars[String(lvl.id)] ?? 0;
+      if (clampedStars > alreadyClaimed) {
+        try {
+          const res = await SecureWallet.claimPuzzleReward(lvl.id, clampedStars);
+          latest = res;
+          if (res.delta > 0) totalBackfilled += res.delta;
+        } catch {}
+      }
+    }
+    this.walletSummary = latest;
+    if (totalBackfilled > 0) {
+      this.callbacks.onToast(
+        `🪙 已检测历史通关残局，自动补发 +${totalBackfilled} 奖励币！（当前余额 ${latest.balance}）`,
+        'win'
+      );
+    }
+    this.emitHud();
+  }
+
+  public setJudgeLimitPerMatch(limit: number): void {
+    this.judgeLimitPerMatch = Math.max(1, Math.min(10, Math.round(limit)));
+    this.emitHud();
+  }
+
+  private resetMatchJudgeState(limit?: number): void {
+    if (limit !== undefined) {
+      this.judgeLimitPerMatch = Math.max(1, Math.min(10, Math.round(limit)));
+    }
+    this.localJudgesUsed = 0;
+    this.aiJudgesUsedByClient.clear();
+    this.judgeWindowOpen = false;
+    this.judgedThisShot = false;
+    this.judgeShowcaseTimer = 0;
+    this.judgeShowcaseText = null;
+    this.judgeHeldPower = false;
+    this.lastJudgeFreezeTenths = -1;
+    this.recentJudgeScores = [];
+    this.scene.clearDirectorCloseUp();
+  }
+
+  /**
+   * Starts an Offline King of the Hill Arena match:
+   * - Human vs AI (with waiting AI contestants floating in the 3D VIP spectator gallery & raising Judge Cards!)
+   * - OR AI vs AI Exhibition (local user enters 3D VIP Spectator mode with free-roam, Judge Cards, Director Close-Up & 2× speed!)
+   */
+  public startArenaMatch(opts: {
+    p0: ArenaContestant;
+    p1: ArenaContestant;
+    spectators: ArenaContestant[];
+    matchId: string;
+    ruleVariant?: RuleVariant;
+    matchFormat?: MatchFormat;
+    judgeLimitPerMatch?: number;
+  }): void {
+    if (this.isReplaying) this.exitInstantReplay();
+    this.aiRequestId++;
+    if (this.lanClient) {
+      this.lanClient.disconnect().catch(() => {});
+      this.lanClient = null;
+    }
+
+    this.inMenu = false;
+    this.arenaModeActive = true;
+    this.spectateFastForward = false;
+    this.currentMatchId = opts.matchId;
+    if (opts.ruleVariant) this.ruleVariant = opts.ruleVariant;
+    if (opts.matchFormat) this.matchFormat = opts.matchFormat;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.activePuzzle = null;
+    this.isPuzzleDemo = false;
+    this.puzzleDemoStage = 'idle';
+    this.practiceUndoStack = [];
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceFromReplay = false;
+    this.activeCoachZone = null;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
+
+    this.playerIsAI = [opts.p0.isAI, opts.p1.isAI];
+    this.playerAiDifficulty = [opts.p0.difficulty, opts.p1.difficulty];
+    this.localPlayerIndex = !opts.p0.isAI ? 0 : !opts.p1.isAI ? 1 : -1;
+    this.lanSeat = this.localPlayerIndex === 0 ? 'player0' : this.localPlayerIndex === 1 ? 'player1' : 'spectator';
+    this.spectatorViewMode = 'follow';
+    this.joyForward = this.joyRight = this.joyVertical = 0;
+    this.matchScores = [0, 0];
+    this.rackNumber = 1;
+    this.rackWinner = null;
+    this.matchWinner = null;
+    this.calledPocket = null;
+    this.resetRackRecording();
+    this.resetMatchJudgeState(opts.judgeLimitPerMatch);
+
+    this.playerAvatars = [opts.p0.avatarEmoji, opts.p1.avatarEmoji];
+    this.playerHalos = [opts.p0.haloColor, opts.p1.haloColor];
+    this.playerMoodTimers = [
+      { mood: 'base', timer: 0 },
+      { mood: 'base', timer: 0 },
+    ];
+
+    this.scene.cameraMode = 'orbit3d';
+    this.scene.clearAllSpectatorAvatars();
+
+    // Place waiting AI VIP spectators along the front ringside gallery watching the table!
+    this.arenaAiSpectators = opts.spectators
+      .filter((s) => s.isAI)
+      .map((s, idx, arr) => {
+        const spread = arr.length === 1 ? 0 : (idx - (arr.length - 1) * 0.5) * 0.92;
+        return {
+          clientId: `arena_spec_${s.id}`,
+          name: s.name,
+          avatarEmoji: s.avatarEmoji,
+          haloColor: s.haloColor,
+          x: spread,
+          y: 0.56,
+          z: 1.62,
+        };
+      });
+    for (const sp of this.arenaAiSpectators) {
+      this.scene.upsertSmileyAvatar({
+        clientId: sp.clientId,
+        name: sp.name,
+        role: 'spectator',
+        x: sp.x,
+        y: sp.y,
+        z: sp.z,
+        yaw: Math.atan2(-sp.z, -sp.x),
+        pitch: -0.22,
+        active: true,
+        baseEmoji: sp.avatarEmoji,
+        haloColor: sp.haloColor,
+        mood: 'base',
+        bobAmp: 0.02,
+        isLocalPlayer: false,
+        hideLocally: false,
+      });
+    }
+
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(this.ruleVariant === 'snooker');
+    this.physics.setupRack(this.ruleVariant);
+    this.rules.reset('ai', [opts.p0.name, opts.p1.name], this.ruleVariant);
+    this.spinX = 0;
+    this.spinY = 0;
+    this.elevationDeg = 5;
+    this.power = 0;
+    this.lastShotPower = null;
+    this.potCountThisShot = 0;
+    this.slowMoTimer = 0;
+    this.slowMoFocus = null;
+    this.slowMoLabel = null;
+    this.slowMoTriggeredThisShot = false;
+    this.behindHeadString = this.ruleVariant !== 'snooker';
+    this.placementValid = true;
+    this.winReason = null;
+    this.aiPendingDecision = null;
+    this.scene.resetBallReturnTray();
+    this.scene.aimAngle = 0;
+    this.scene.camElevation = 0.42;
+    this.scene.camDistance = 1.38;
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    if (this.playerIsAI[0]) {
+      this.callbacks.onToast(
+        this.lanSeat === 'spectator'
+          ? `👀 VIP 观战席就位！${opts.p0.name} vs ${opts.p1.name} 开球（每杆结束后可举牌打分 · 2×加速）`
+          : `👑 擂台赛开战！擂主 ${opts.p0.name} 先手开球`,
+        'info'
+      );
+      this.beginAITurn(false, false);
+    } else {
+      this.phase = 'aiming';
+      this.callbacks.onToast(`👑 擂台赛开战！${opts.p0.name} 对阵 ${opts.p1.name} · 请你开球！`, 'good');
+    }
+    this.emitHud();
+  }
+
+  public toggleSpectateFastForward(): void {
+    if (this.inMenu || !this.arenaModeActive || this.lanSeat !== 'spectator') return;
+    this.spectateFastForward = !this.spectateFastForward;
+    this.callbacks.onToast(
+      this.spectateFastForward ? '⏩ 已开启 2.2× 观战快进加速' : '▶️ 已恢复 1.0× 标准观战速率',
+      'info'
+    );
+    this.emitHud();
+  }
+
+  private isCurrentPlayerAI(): boolean {
+    if (this.rules.mode !== 'ai') return false;
+    return this.playerIsAI[this.rules.currentPlayer === 1 ? 1 : 0];
+  }
+
+  private triggerArenaAiSpectatorJudges(outcome: ShotOutcome, pottedCount: number): void {
+    if (!this.arenaModeActive || this.arenaAiSpectators.length === 0) return;
+    if (!outcome.foul && pottedCount === 0 && outcome.winner === null) return;
+
+    // Pick 1 AI VIP spectator on regular highlight shots (or all on match-winning shot) so gameplay stays crisp!
+    const pickCount = outcome.winner !== null ? this.arenaAiSpectators.length : 1;
+    for (let i = 0; i < pickCount; i++) {
+      const sp = this.arenaAiSpectators[(this.rules.turnCount + i) % this.arenaAiSpectators.length];
+      const used = this.aiJudgesUsedByClient.get(sp.clientId) ?? 0;
+      if (used >= this.judgeLimitPerMatch) continue;
+      this.aiJudgesUsedByClient.set(sp.clientId, used + 1);
+      let score = 8.0;
+      let tag = '👍稳健';
+      // Shot has completely settled -> open Judge Scoreboard window until the next strike begins!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
+
+    if (outcome.winner !== null) {
+        score = 10.0;
+        tag = '🔥绝杀';
+      } else if (outcome.foul) {
+        score = Math.random() < 0.5 ? 0.0 : 6.0;
+        tag = score === 0 ? '😂抽象' : '🤔失误';
+      } else if (pottedCount >= 2 || (this.rules.streaks[this.rules.currentPlayer] || 0) >= 3) {
+        score = 10.0;
+        tag = '🔥神仙球';
+      } else {
+        score = Math.random() < 0.55 ? 9.5 : 8.0;
+        tag = score >= 9.5 ? '👏漂亮' : '👍稳健';
+      }
+      window.setTimeout(() => {
+        if (this.inMenu || !this.arenaModeActive || !this.judgeWindowOpen) return;
+        // Everyone smoothly pans over to watch the AI judge holding up their score card!
+        this.applyIncomingSpectatorJudge(sp.clientId, sp.name, score, tag, true, false);
+      }, 380 + i * 540);
+    }
+  }
+
   // ==================== PUZZLE MODE (15-LEVEL CHALLENGE) ====================
 
   public getPuzzleProgress(): PuzzleProgressMap {
@@ -1183,6 +1736,19 @@ export class PoolGame {
   public startPuzzleLevel(levelId: number): void {
     const level = PUZZLE_LEVELS.find((l) => l.id === levelId) ?? PUZZLE_LEVELS[0];
     if (!level) return;
+    this.startPuzzleWithDef(level, false, null);
+  }
+
+  public startDailyChallenge(): void {
+    const daily = getDailyChallenge(getLocalDateKey());
+    this.startPuzzleWithDef(daily.level, true, daily.dateKey);
+  }
+
+  private startPuzzleWithDef(
+    level: PuzzleLevel,
+    isDaily: boolean,
+    dailyDateKey: string | null
+  ): void {
     if (this.isReplaying) this.exitInstantReplay();
     if (this.lanClient) {
       this.lanClient.disconnect().catch(() => {});
@@ -1210,9 +1776,23 @@ export class PoolGame {
     this.replayTimeline = null;
     this.replaySample = null;
     this.savedLiveState = null;
+    this.practiceUndoStack = [];
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceFromReplay = false;
+    this.arenaModeActive = false;
+    this.spectateFastForward = false;
+    this.arenaAiSpectators = [];
+    this.playerIsAI = [false, false];
+    this.playerAiDifficulty = [this.ai.difficulty, this.ai.difficulty];
+    this.activeCoachZone = null;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
     this.resetRackRecording();
 
     this.activePuzzle = level;
+    this.isDailyChallenge = isDaily;
+    this.dailyChallengeDateKey = dailyDateKey;
     this.puzzleShotsTaken = 0;
     this.puzzleExpectedOrderIndex = 0;
     this.puzzleResult = 'playing';
@@ -1266,13 +1846,259 @@ export class PoolGame {
       this.scene.aimAngle = 0;
     }
 
-    this.callbacks.onToast(`🧩 第 ${level.id} 关 · ${level.title}（限 ${level.maxShots} 杆）`, 'info');
+    this.callbacks.onToast(
+      isDaily
+        ? `📅 ${level.chapter} · ${level.title}（限 ${level.maxShots} 杆）`
+        : `🧩 第 ${level.id} 关 · ${level.title}（限 ${level.maxShots} 杆）`,
+      'info'
+    );
     this.emitHud();
   }
 
   public retryPuzzleLevel(): void {
     if (!this.activePuzzle) return;
-    this.startPuzzleLevel(this.activePuzzle.id);
+    if (this.isDailyChallenge) {
+      this.startDailyChallenge();
+    } else {
+      this.startPuzzleLevel(this.activePuzzle.id);
+    }
+  }
+
+  // ==================== PRACTICE SANDBOX & POSITION COACHING ====================
+
+  public undoPracticeShot(): boolean {
+    if (
+      this.inMenu ||
+      this.isReplaying ||
+      this.rules.mode !== 'practice' ||
+      this.phase === 'shooting' ||
+      this.practiceUndoStack.length === 0
+    ) {
+      return false;
+    }
+    // Keep the initial takeover/baseline snapshot available if only 1 item remains
+    const snap =
+      this.practiceUndoStack.length > 1
+        ? this.practiceUndoStack.pop()!
+        : this.practiceUndoStack[0];
+
+    for (const sb of snap.balls) {
+      const b = this.physics.balls[sb.id];
+      if (!b) continue;
+      b.x = sb.x;
+      b.y = sb.y;
+      b.z = sb.z;
+      b.vx = b.vy = b.vz = 0;
+      b.wx = b.wy = b.wz = 0;
+      b.quaternion.set(sb.qx, sb.qy, sb.qz, sb.qw).normalize();
+      b.pocketed = sb.pocketed;
+      b.pocketing = false;
+      b.pocketIndex = sb.pocketIndex;
+      b.pocketTime = 0;
+    }
+    this.rules.isBreakShot = snap.isBreakShot;
+    this.phase = 'aiming';
+    this.scene.aimAngle = snap.aimAngle;
+    this.spinX = snap.spinX;
+    this.spinY = snap.spinY;
+    this.elevationDeg = snap.elevationDeg;
+    this.power = 0;
+    this.scene.resetBallReturnTray();
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+    this.callbacks.onToast('↺ 已还原上一杆球型，继续练习！', 'info');
+    this.emitHud();
+    return true;
+  }
+
+  public togglePracticeEditMode(): void {
+    if (this.inMenu || this.isReplaying || this.rules.mode !== 'practice' || this.phase === 'shooting') {
+      return;
+    }
+    this.practiceEditMode = !this.practiceEditMode;
+    this.practiceSelectedBallId = null;
+    this.scene.setSelectedEditBall(null);
+    if (this.practiceEditMode) {
+      this.cueLocked = false;
+      this.scene.viewYawOffset = 0;
+      this.scene.cameraMode = 'topdown';
+      this.callbacks.onToast('✋ 自由摆球模式：拖拽台面任意球调整位置，点底部球号可放回/移除', 'info');
+    } else {
+      this.scene.cameraMode = 'orbit3d';
+      this.pointAimAtNearestLegalBall();
+      this.callbacks.onToast('🎯 已完成摆球，回到出杆视角！', 'good');
+    }
+    this.emitHud();
+  }
+
+  public selectPracticeEditBallAtScreen(clientX: number, clientY: number): number | null {
+    if (!this.practiceEditMode || this.rules.mode !== 'practice') return null;
+    const id = this.scene.pickBallAtScreen(clientX, clientY, this.physics.balls);
+    this.practiceSelectedBallId = id;
+    if (id !== null) {
+      const b = this.physics.balls[id];
+      this.scene.setSelectedEditBall(b ? { x: b.x, z: b.z } : null);
+    } else {
+      this.scene.setSelectedEditBall(null);
+    }
+    this.emitHud();
+    return id;
+  }
+
+  public dragPracticeEditBallTo(worldX: number, worldZ: number): void {
+    if (!this.practiceEditMode || this.practiceSelectedBallId === null) return;
+    const b = this.physics.balls[this.practiceSelectedBallId];
+    if (!b) return;
+    const R = TABLE.BALL_RADIUS;
+    const maxX = TABLE.HALF_LENGTH - R - 0.008;
+    const maxZ = TABLE.HALF_WIDTH - R - 0.008;
+    const cx = Math.max(-maxX, Math.min(maxX, worldX));
+    const cz = Math.max(-maxZ, Math.min(maxZ, worldZ));
+
+    // Reject overlap with any other active ball
+    const minDistSq = (R * 2.04) * (R * 2.04);
+    for (const other of this.physics.balls) {
+      if (other.id === b.id || other.pocketed || other.pocketing) continue;
+      const dx = other.x - cx;
+      const dz = other.z - cz;
+      if (dx * dx + dz * dz < minDistSq) return;
+    }
+
+    b.x = cx;
+    b.y = R;
+    b.z = cz;
+    b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
+    b.pocketed = false;
+    b.pocketing = false;
+    b.pocketIndex = -1;
+    this.scene.setSelectedEditBall({ x: b.x, z: b.z });
+    this.scene.syncBalls(this.physics.balls, 0);
+  }
+
+  public releasePracticeEditBall(): void {
+    if (this.practiceSelectedBallId !== null) {
+      this.practiceSelectedBallId = null;
+      this.scene.setSelectedEditBall(null);
+      this.emitHud();
+    }
+  }
+
+  public togglePracticeBallOnTable(ballId: number): void {
+    if (!this.practiceEditMode || this.rules.mode !== 'practice' || ballId === 0) return;
+    const b = this.physics.balls[ballId];
+    if (!b) return;
+    if (!b.pocketed) {
+      b.pocketed = true;
+      b.pocketing = false;
+      b.y = -2;
+      b.vx = b.vy = b.vz = 0;
+      if (this.practiceSelectedBallId === ballId) {
+        this.practiceSelectedBallId = null;
+        this.scene.setSelectedEditBall(null);
+      }
+    } else {
+      // Find a clean free spot near center/foot spot
+      const R = TABLE.BALL_RADIUS;
+      let sx = 0;
+      let sz = 0;
+      let found = false;
+      for (let r = 0; r <= 0.75 && !found; r += 0.065) {
+        const steps = r === 0 ? 1 : 12;
+        for (let k = 0; k < steps; k++) {
+          const ang = (k / steps) * Math.PI * 2;
+          const tx = Math.cos(ang) * r;
+          const tz = Math.sin(ang) * r;
+          if (Math.abs(tx) > TABLE.HALF_LENGTH - R - 0.04 || Math.abs(tz) > TABLE.HALF_WIDTH - R - 0.04) {
+            continue;
+          }
+          const overlaps = this.physics.balls.some(
+            (o) => !o.pocketed && o.id !== ballId && Math.hypot(o.x - tx, o.z - tz) < R * 2.15
+          );
+          if (!overlaps) {
+            sx = tx;
+            sz = tz;
+            found = true;
+            break;
+          }
+        }
+      }
+      b.x = sx;
+      b.y = R;
+      b.z = sz;
+      b.vx = b.vy = b.vz = 0;
+      b.wx = b.wy = b.wz = 0;
+      b.pocketed = false;
+      b.pocketing = false;
+      b.pocketIndex = -1;
+    }
+    this.scene.syncBalls(this.physics.balls, 0);
+    this.emitHud();
+  }
+
+  public togglePositionCoach(): void {
+    if (this.inMenu || this.rules.mode !== 'practice') return;
+    this.positionCoachEnabled = !this.positionCoachEnabled;
+    if (!this.positionCoachEnabled) {
+      this.activeCoachZone = null;
+      this.coachZonePredictedInside = false;
+      this.scene.setPositionCoachZone(null);
+      this.callbacks.onToast('已关闭走位绿区教练', 'info');
+    } else {
+      this.callbacks.onToast('🎯 走位教练已开启：台面绿圈标示下一杆理想叫位区，停入变金！', 'good');
+    }
+    this.emitHud();
+  }
+
+  public loadPracticeDrill(drillId: PracticeDrillId): void {
+    const drill = PRACTICE_DRILLS.find((d) => d.id === drillId);
+    if (!drill) return;
+    if (this.isReplaying) this.exitInstantReplay();
+    this.inMenu = false;
+    this.activePuzzle = null;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceFromReplay = false;
+    this.scene.setSelectedEditBall(null);
+    this.ruleVariant = drill.ruleVariant;
+    this.scene.setSnookerMode(drill.ruleVariant === 'snooker');
+    this.physics.setupCustomLayout(drill.balls);
+    this.rules.reset('practice', [this.playerNickname, null], drill.ruleVariant);
+    this.rules.isBreakShot = false;
+    this.phase = 'aiming';
+    this.spinX = 0;
+    this.spinY = 0;
+    this.elevationDeg = 5;
+    this.power = 0;
+    this.scene.cameraMode = 'orbit3d';
+    this.scene.resetBallReturnTray();
+    this.scene.setCuePullBack(0);
+    this.scene.syncBalls(this.physics.balls, 0);
+
+    const cue = this.physics.getCueBall();
+    const target = this.physics.balls[drill.defaultAimTargetId];
+    if (target && !target.pocketed) {
+      this.scene.aimAngle = Math.atan2(target.z - cue.z, target.x - cue.x);
+    } else {
+      this.pointAimAtNearestLegalBall();
+    }
+
+    // Automatically turn on Position Coach for multi-ball drills!
+    this.positionCoachEnabled = drill.balls.length >= 3;
+    this.practiceUndoStack = [
+      {
+        balls: captureBallsSnapshot(this.physics.balls),
+        aimAngle: this.scene.aimAngle,
+        spinX: 0,
+        spinY: 0,
+        elevationDeg: 5,
+        isBreakShot: false,
+      },
+    ];
+    this.callbacks.onToast(`${drill.icon} 已摆好「${drill.name}」：${drill.desc}`, 'good');
+    this.emitHud();
   }
 
   public nextPuzzleLevel(): void {
@@ -1363,6 +2189,9 @@ export class PoolGame {
     this.phase = 'ai-thinking';
     this.power = 0;
     this.scene.setCuePullBack(0);
+    // Remote shot settled -> open post-shot Judge Scoreboard window until the next strike!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
     const stepPrefix =
       this.puzzleDemoQueue.length > 1
         ? `第 ${this.puzzleDemoIndex + 1}/${this.puzzleDemoQueue.length} 杆：`
@@ -1389,6 +2218,9 @@ export class PoolGame {
     this.slowMoTriggeredThisShot = false;
     this.power = 0;
     this.scene.setCuePullBack(0);
+    // Remote shot settled -> open post-shot Judge Scoreboard window until the next strike!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
     if (this.puzzleDemoSnapshot) {
       for (const sb of this.puzzleDemoSnapshot.balls) {
         const b = this.physics.balls[sb.id];
@@ -1547,6 +2379,7 @@ export class PoolGame {
     this.replaySample = null;
     this.savedLiveState = null;
     this.resetRackRecording();
+    this.resetMatchJudgeState();
     this.inSnookerD = false;
     this.scene.setSnookerMode(this.ruleVariant === 'snooker');
     this.physics.setupRack(this.ruleVariant);
@@ -1581,8 +2414,8 @@ export class PoolGame {
     this.scene.syncBalls(this.physics.balls, 0);
 
     const breakerName = this.rules.getPlayerName(breaker);
-    if (this.rules.mode === 'ai' && breaker === 1) {
-      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· AI 开球！`, 'info');
+    if (this.isCurrentPlayerAI()) {
+      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'info');
       this.beginAITurn(false, false);
     } else if (this.rules.mode === 'lan' && breaker !== this.localPlayerIndex) {
       this.phase = 'remote-turn';
@@ -1613,10 +2446,27 @@ export class PoolGame {
       matchFormat?: MatchFormat;
       callPocketMode?: CallPocketMode;
       ruleVariant?: RuleVariant;
+      matchId?: string;
+      judgeLimitPerMatch?: number;
     }
   ): void {
     this.lanClient = client;
     this.inMenu = false;
+    this.resetMatchJudgeState(opts?.judgeLimitPerMatch);
+    this.currentMatchId = opts?.matchId ?? `lan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.practiceUndoStack = [];
+    this.practiceFromReplay = false;
+    this.arenaModeActive = false;
+    this.spectateFastForward = false;
+    this.arenaAiSpectators = [];
+    this.playerIsAI = [false, false];
+    this.activeCoachZone = null;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
     this.lanSeat = seat;
     this.localPlayerIndex = seat === 'player0' ? 0 : seat === 'player1' ? 1 : -1;
     this.lanP0ClientId = p0ClientId;
@@ -1866,13 +2716,185 @@ export class PoolGame {
     this.matchScores[winner]++;
     const winsNeeded = Math.ceil(this.matchFormat / 2);
     this.matchWinner = this.matchScores[winner] >= winsNeeded ? winner : null;
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
     this.phase = 'game-over';
     this.winReason = `${this.rules.getPlayerName(conceder)} 主动认输（比分 ${this.rules.snookerScores[0]} : ${this.rules.snookerScores[1]}），${this.rules.getPlayerName(winner)} 拿下本局！`;
     this.persistCurrentRackReplay(true);
     this.scene.triggerArenaReaction('win');
     this.triggerPlayerMood(winner, 'win', 4.5);
     this.callbacks.onToast(`🏳️ ${this.rules.getPlayerName(conceder)} 认输，${this.rules.getPlayerName(winner)} 赢得本局！`, 'win');
+    if (this.matchWinner !== null && this.rules.mode === 'lan') {
+      const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
+      if (wIdx === this.localPlayerIndex) {
+        SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
+          .then((res) => {
+            if (res.delta > 0) {
+              this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+            }
+          })
+          .catch(() => {});
+      }
+      this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
+    }
     this.emitHud();
+  }
+
+  /**
+   * Returns whether the local spectator can currently raise a Judge Scoreboard Card:
+   * - Requires remaining per-match quota (configured by Room Host)
+   * - Strictly open ONLY after a player finishes a shot and before the next strike begins
+   */
+  public getJudgeAvailability(): { canJudge: boolean; remaining: number; reason: string | null } {
+    const remaining = Math.max(0, this.judgeLimitPerMatch - this.localJudgesUsed);
+    if (this.inMenu || this.isReplaying) {
+      return { canJudge: false, remaining, reason: '当前不可举牌' };
+    }
+    if (remaining <= 0) {
+      return { canJudge: false, remaining: 0, reason: `本局 ${this.judgeLimitPerMatch} 次举牌机会已用完` };
+    }
+    if (this.phase === 'shooting') {
+      return { canJudge: false, remaining, reason: '球未停稳，等待本杆结束后举牌' };
+    }
+    if (!this.judgeWindowOpen) {
+      return { canJudge: false, remaining, reason: '等待选手完成击球后即可举牌' };
+    }
+    if (this.judgedThisShot) {
+      return { canJudge: false, remaining, reason: '本杆已举过牌，等待下一杆' };
+    }
+    return { canJudge: true, remaining, reason: null };
+  }
+
+  /**
+   * Spectator Judge Scoreboard Card (10.0 / 9.5 / 8.0 / 6.0 / 0.0):
+   * - Only allowed AFTER a shot settles and BEFORE the next strike begins!
+   * - Consumes 1 of the Host-configured per-match quota!
+   * - Preserves exact Free-Roam avatar pose (never snaps back to origin or exits free-roam)!
+   * - Smoothly pans EVERYONE'S camera over at a comfortable mid-wide distance to see the score!
+   */
+  public submitSpectatorJudge(score: number, tag: string): boolean {
+    const avail = this.getJudgeAvailability();
+    if (!avail.canJudge) {
+      if (avail.reason) this.callbacks.onToast(`🪧 ${avail.reason}`, 'info');
+      return false;
+    }
+
+    this.localJudgesUsed++;
+    this.judgedThisShot = true;
+    const clamped = Math.max(0, Math.min(10, Math.round(score * 10) / 10));
+    const cid = this.lanClient?.clientId || '__local_judge__';
+    const name = this.playerNickname || '观战者';
+    const livePose =
+      this.scene.cameraMode === 'freeroam'
+        ? {
+            x: this.scene.freePos.x,
+            y: this.scene.freePos.y,
+            z: this.scene.freePos.z,
+            yaw: this.scene.freeYaw,
+            pitch: this.scene.freePitch,
+            isLocal: true,
+          }
+        : undefined;
+
+    this.applyIncomingSpectatorJudge(cid, name, clamped, tag, true, true, livePose);
+
+    if (this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({
+        type: 'spectator-judge',
+        clientId: cid,
+        name,
+        score: clamped,
+        tag,
+        requestCloseUp: true,
+        pose: livePose
+          ? {
+              x: livePose.x,
+              y: livePose.y,
+              z: livePose.z,
+              yaw: livePose.yaw,
+              pitch: livePose.pitch,
+            }
+          : undefined,
+      });
+    }
+    return true;
+  }
+
+  private applyIncomingSpectatorJudge(
+    clientId: string,
+    name: string,
+    score: number,
+    tag: string,
+    panCamera: boolean,
+    isLocal: boolean,
+    livePose?: { x: number; y: number; z: number; yaw: number; pitch: number; isLocal?: boolean }
+  ): void {
+    const now = Date.now();
+    this.recentJudgeScores = this.recentJudgeScores.filter(
+      (j) => now - j.ts < 8500 && j.clientId !== clientId
+    );
+    this.recentJudgeScores.push({ clientId, name, score, tag, ts: now });
+
+    this.scene.showAvatarJudgeCard(
+      clientId,
+      name,
+      score,
+      tag,
+      this.avatarEmoji,
+      this.avatarHalo,
+      livePose
+    );
+    if (score >= 9.5) {
+      this.sound.playPotChime(6);
+    } else if (score <= 3.0) {
+      this.sound.playFoulTone();
+    }
+
+    const avg =
+      this.recentJudgeScores.reduce((acc, j) => acc + j.score, 0) / this.recentJudgeScores.length;
+    const showcaseSec = 2.4;
+    const localShooter = this.isLocalActiveShooter();
+
+    // Freeze table strikes (human + AI) while judge camera pan plays so shots never rush past the showcase,
+    // while NEVER interrupting the active shooter's aim direction, spin, or power adjustment!
+    if (this.phase !== 'game-over') {
+      this.judgeShowcaseTimer = Math.max(this.judgeShowcaseTimer, showcaseSec);
+      this.judgeShowcaseText = `${name} 举牌 ${score.toFixed(1)} ${tag}`;
+      this.lastJudgeFreezeTenths = Math.ceil(this.judgeShowcaseTimer * 10);
+    }
+
+    if (localShooter) {
+      // Active shooter keeps their exact cue camera untouched — only receives a gentle non-disruptive notice!
+      this.callbacks.onToast(
+        `🪧 ${name} 正在举牌 ${score.toFixed(1)} ${tag} · 暂不能出杆，等待举牌完毕（可继续调方向与力度）`,
+        'info'
+      );
+    } else {
+      this.callbacks.onToast(
+        `🪧 ${name} 举牌打分 ${score.toFixed(1)} ${tag}（均分 ${avg.toFixed(1)}）`,
+        score >= 9.0 ? 'good' : 'info'
+      );
+      // Everyone except the active shooter smoothly pans over at comfortable mid-wide distance!
+      if (panCamera && !this.isReplaying) {
+        const label = `🪧 裁判席打分 · ${name} 举牌 ${score.toFixed(1)} ${tag}`;
+        this.scene.triggerDirectorCloseUp({
+          kind: 'judge',
+          clientId,
+          label,
+          durationSec: showcaseSec,
+        });
+      }
+    }
+    void isLocal;
+    this.emitHud();
+  }
+
+  private isLocalActiveShooter(): boolean {
+    if (this.inMenu || this.isReplaying || this.lanSeat === 'spectator') return false;
+    if (this.phase === 'game-over' || this.phase === 'shooting') return false;
+    if (this.rules.mode === 'ai' && this.isCurrentPlayerAI()) return false;
+    if (this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex) return false;
+    return true;
   }
 
   public requestLanRematch(): void {
@@ -1896,24 +2918,26 @@ export class PoolGame {
         matchFormat: this.matchFormat,
         callPocketMode: this.callPocketMode,
         ruleVariant: this.ruleVariant,
+        judgeLimitPerMatch: this.judgeLimitPerMatch,
       }
     );
   }
 
-  public sendEmote(text: string): void {
+  public sendEmote(text: string, danmakuSkin?: string): void {
     const senderIdx =
-      this.rules.mode === 'lan' ? this.localPlayerIndex : this.rules.currentPlayer;
-    if (senderIdx === -1) {
-      this.callbacks.onToast(`😃 观战 · ${this.playerNickname}：${text}`, 'info');
-    } else {
-      this.callbacks.onEmote(senderIdx, text);
-    }
+      this.rules.mode === 'lan' || this.arenaModeActive
+        ? this.localPlayerIndex
+        : this.rules.currentPlayer;
+    const senderName =
+      senderIdx === -1 ? this.playerNickname : this.rules.getPlayerName(senderIdx);
+    this.callbacks.onEmote(senderIdx, text, senderName, danmakuSkin);
     if (this.rules.mode === 'lan' && this.lanClient) {
       this.lanClient.send({
         type: 'emote',
         playerIndex: senderIdx,
         text,
-        senderName: this.playerNickname,
+        senderName,
+        danmakuSkin,
       });
     }
   }
@@ -2166,10 +3190,38 @@ export class PoolGame {
         break;
       }
       case 'emote': {
-        if (msg.playerIndex === -1) {
-          this.callbacks.onToast(`😃 观战 · ${msg.senderName || '观众'}：${msg.text}`, 'info');
+        const sender =
+          msg.senderName ||
+          (msg.playerIndex === -1 ? '观战者' : this.rules.getPlayerName(msg.playerIndex));
+        this.callbacks.onEmote(msg.playerIndex, msg.text, sender, msg.danmakuSkin);
+        break;
+      }
+      case 'spectator-judge': {
+        this.applyIncomingSpectatorJudge(
+          msg.clientId,
+          msg.name,
+          msg.score,
+          msg.tag,
+          true,
+          false,
+          msg.pose ? { ...msg.pose, isLocal: false } : undefined
+        );
+        break;
+      }
+      case 'director-closeup': {
+        const localMidAim = this.isHumanTurn() && this.phase === 'aiming';
+        if (!localMidAim && !this.isReplaying) {
+          this.scene.triggerDirectorCloseUp({
+            kind: msg.targetKind,
+            clientId: msg.targetClientId,
+            pocketIndex: msg.pocketIndex ?? this.lastPocketedIndex,
+            shooterIndex: this.rules.currentPlayer === 1 ? 1 : 0,
+            label: msg.label,
+            durationSec: msg.durationSec ?? 2.3,
+          });
+          this.emitHud();
         } else {
-          this.callbacks.onEmote(msg.playerIndex, msg.text);
+          this.callbacks.onToast(msg.label, 'info');
         }
         break;
       }
@@ -2190,6 +3242,7 @@ export class PoolGame {
               matchFormat: this.matchFormat,
               callPocketMode: this.callPocketMode,
               ruleVariant: this.ruleVariant,
+              judgeLimitPerMatch: this.judgeLimitPerMatch,
             }
           );
           this.callbacks.onToast('新一轮联机对战已开始！', 'info');
@@ -2270,6 +3323,9 @@ export class PoolGame {
     this.spinY = 0;
     this.power = 0;
     this.scene.setCuePullBack(0);
+    // Remote shot settled -> open post-shot Judge Scoreboard window until the next strike!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
 
     if (msg.foul) {
       this.sound.playFoulTone();
@@ -2288,8 +3344,26 @@ export class PoolGame {
       this.phase = 'game-over';
       this.persistCurrentRackReplay(true);
       this.callbacks.onToast(msg.message, 'win');
+      // Claim LAN match win coin reward if local player won the full series!
+      if (this.matchWinner !== null) {
+        const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
+        if (wIdx === this.localPlayerIndex) {
+          SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
+            .then((res) => {
+              if (res.delta > 0) {
+                this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+              }
+            })
+            .catch(() => {});
+        }
+        this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
+      }
       this.emitHud();
       return;
+    }
+
+    if (msg.foul || msg.pottedOwnCount > 0) {
+      this.spectatorJudgeHotTimer = 6.5;
     }
 
     const isMyTurn = this.rules.currentPlayer === this.localPlayerIndex;
@@ -2344,25 +3418,106 @@ export class PoolGame {
     this.emitHud();
   }
 
-  public setFeltTheme(theme: FeltTheme): void {
+  public isTestMode(): boolean {
+    return SecureWallet.isTestMode();
+  }
+
+  /**
+   * Enter pure RAM-only Creator / QA Sandbox Test Mode:
+   * - Infinite reward coins (never touches real encrypted vault)
+   * - Every cue, table felt, arena, and danmaku skin freely testable
+   * - Snapshots current cosmetics & career state so exiting restores 100% original state
+   */
+  public enterTestMode(): boolean {
+    if (SecureWallet.isTestMode()) return false;
+    this.preTestSnapshot = {
+      feltTheme: this.feltTheme,
+      preSnookerFelt: this.preSnookerFelt,
+      cueSkin: this.cueSkin,
+      arenaTheme: this.arenaTheme,
+      danmakuSkin: getActiveDanmakuSkinId(),
+      careerStats: {
+        ...this.careerStats,
+        unlockedAchievements: [...this.careerStats.unlockedAchievements],
+      },
+    };
+    this.walletSummary = SecureWallet.enterTestMode();
+    this.sound.playPotChime(5);
+    this.callbacks.onToast('🧪 已进入测试体验模式：无限奖励币 + 全皮肤畅玩，退出后将完整还原原状态！', 'win');
+    this.emitHud();
+    return true;
+  }
+
+  /**
+   * Exit Sandbox Test Mode and restore exact pre-test wallet, owned skins, cosmetics & career stats.
+   */
+  public async exitTestMode(): Promise<boolean> {
+    if (!SecureWallet.isTestMode()) return false;
+    const snap = this.preTestSnapshot;
+    this.preTestSnapshot = null;
+    this.walletSummary = await SecureWallet.exitTestMode();
+    if (snap) {
+      this.feltTheme = snap.feltTheme;
+      this.preSnookerFelt = snap.preSnookerFelt;
+      this.cueSkin = snap.cueSkin;
+      this.arenaTheme = snap.arenaTheme;
+      this.careerStats = {
+        ...snap.careerStats,
+        unlockedAchievements: [...snap.careerStats.unlockedAchievements],
+      };
+      setActiveDanmakuSkin(snap.danmakuSkin, false);
+      this.scene.setFeltTheme(this.feltTheme);
+      this.scene.setCueSkin(this.cueSkin);
+      this.scene.setArenaTheme(this.arenaTheme);
+    } else {
+      this.restoreOwnedShopSkins();
+    }
+    this.callbacks.onToast(
+      `✅ 已退出测试模式，余额（${this.walletSummary.balance} 🪙）与原皮肤装扮已完整还原！`,
+      'good'
+    );
+    this.emitHud();
+    return true;
+  }
+
+  public isFeltThemeOwned(theme: FeltTheme): boolean {
+    if (SecureWallet.isTestMode()) return true;
+    const reqId = FELT_THEMES[theme]?.shopItemId;
+    if (!reqId) return true;
+    return (this.walletSummary.ownedSkins ?? []).includes(reqId);
+  }
+
+  public setFeltTheme(theme: FeltTheme): boolean {
+    if (!this.isFeltThemeOwned(theme)) {
+      this.callbacks.onToast(`🔒 「${FELT_THEMES[theme].name}」为精品商店限定球桌，请前往商店使用奖励币兑换`, 'info');
+      return false;
+    }
     this.feltTheme = theme;
-    try {
-      localStorage.setItem('pro3dbilliards_felt_theme', theme);
-    } catch {}
+    if (!SecureWallet.isTestMode()) {
+      try {
+        localStorage.setItem('pro3dbilliards_felt_theme', theme);
+      } catch {}
+    }
     this.scene.setFeltTheme(theme);
     this.emitHud();
+    return true;
   }
 
   public setCueSkin(skin: CueSkin): boolean {
-    if (!isCueSkinUnlocked(skin, this.careerStats)) {
+    if (!isCueSkinUnlocked(skin, this.careerStats, this.walletSummary.ownedSkins ?? [])) {
       const req = CUE_UNLOCK_REQUIREMENT[skin];
-      this.callbacks.onToast(`🔒 需达成 ${req.label} 解锁（可在「生涯成就」开启自由切换）`, 'info');
+      const msg = req?.shopItemId
+        ? `🔒 「${CUE_SKINS[skin].name}」为精品商店限定球杆，请前往商店使用奖励币兑换`
+        : `🔒 需达成 ${req.label} 解锁（可在「生涯成就」开启自由切换）`;
+      this.callbacks.onToast(msg, 'info');
       return false;
     }
     this.cueSkin = skin;
-    try {
-      localStorage.setItem('pro3dbilliards_cue_skin', skin);
-    } catch {}
+    if (!SecureWallet.isTestMode()) {
+      try {
+        localStorage.setItem('pro3dbilliards_cue_skin', skin);
+      } catch {}
+    }
     this.scene.setCueSkin(skin);
     this.emitHud();
     return true;
@@ -2375,9 +3530,11 @@ export class PoolGame {
       return false;
     }
     this.arenaTheme = theme;
-    try {
-      localStorage.setItem('pro3dbilliards_arena_theme', theme);
-    } catch {}
+    if (!SecureWallet.isTestMode()) {
+      try {
+        localStorage.setItem('pro3dbilliards_arena_theme', theme);
+      } catch {}
+    }
     this.scene.setArenaTheme(theme);
     this.callbacks.onToast(`🏛 已切换球馆：${ARENA_THEMES[theme].name}`, 'info');
     this.emitHud();
@@ -2569,6 +3726,7 @@ export class PoolGame {
   public cancelLockedPower(): void {
     if (!this.isHumanTurn() || this.phase !== 'aiming') return;
     this.power = 0;
+    this.judgeHeldPower = false;
     this.scene.setCuePullBack(0);
     this.emitHud();
   }
@@ -2576,10 +3734,20 @@ export class PoolGame {
   public fireLockedShot(): void {
     if (!this.isHumanTurn() || this.phase !== 'aiming') return;
     if (this.power < 0.04) return;
+    if (this.judgeShowcaseTimer > 0) {
+      const sec = Math.max(0.1, this.judgeShowcaseTimer).toFixed(1);
+      this.callbacks.onToast(
+        `🪧 暂不能出杆，等待举牌完毕（${sec}s）· 可继续调整方向与力度`,
+        'info'
+      );
+      this.emitHud();
+      return;
+    }
     if (this.needsCallPocket() && this.calledPocket === null) {
       this.callbacks.onToast('🎯 请先点击球桌袋口或下方按钮指定目标袋！', 'foul');
       return;
     }
+    this.judgeHeldPower = false;
     const p = this.power;
     this.lastShotPower = p;
     this.executeStrike(
@@ -2597,6 +3765,7 @@ export class PoolGame {
       this.inMenu ||
       this.isReplaying ||
       this.isPuzzleDemo ||
+      this.practiceEditMode ||
       this.lanSeat === 'spectator' ||
       this.phase === 'game-over' ||
       this.phase === 'shooting' ||
@@ -2605,7 +3774,7 @@ export class PoolGame {
     ) {
       return false;
     }
-    if (this.rules.mode === 'ai' && this.rules.currentPlayer === 1) {
+    if (this.rules.mode === 'ai' && this.isCurrentPlayerAI()) {
       return false;
     }
     if (this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex) {
@@ -2653,6 +3822,7 @@ export class PoolGame {
     if (this.power < 0.04) {
       // Cancelled in safe top zone
       this.power = 0;
+      this.judgeHeldPower = false;
       this.scene.setCuePullBack(0);
       this.emitHud();
       return;
@@ -2662,13 +3832,27 @@ export class PoolGame {
       this.emitHud();
       return;
     }
+    // Table is briefly frozen while a judge card showcase is panning for the audience:
+    // Preserve the shooter's dialed aim & power cleanly instead of discarding their effort!
+    if (this.judgeShowcaseTimer > 0) {
+      this.judgeHeldPower = true;
+      const sec = Math.max(0.1, this.judgeShowcaseTimer).toFixed(1);
+      this.callbacks.onToast(
+        `🪧 暂不能出杆，等待举牌完毕（${sec}s）· 已保留当前方向与力度`,
+        'info'
+      );
+      this.emitHud();
+      return;
+    }
     if (this.needsCallPocket() && this.calledPocket === null) {
       this.power = 0;
+      this.judgeHeldPower = false;
       this.scene.setCuePullBack(0);
       this.callbacks.onToast('🎯 请先点击球桌袋口或下方按钮指定目标袋！', 'foul');
       this.emitHud();
       return;
     }
+    this.judgeHeldPower = false;
     const p = this.power;
     this.lastShotPower = p;
     this.executeStrike(
@@ -2761,6 +3945,14 @@ export class PoolGame {
     fromRemote = false
   ): void {
     this.sound.unlock();
+    // Next shot has started -> immediately close the post-shot judge window & finish any pan!
+    this.judgeWindowOpen = false;
+    this.judgedThisShot = false;
+    this.judgeShowcaseTimer = 0;
+    this.judgeShowcaseText = null;
+    this.judgeHeldPower = false;
+    this.lastJudgeFreezeTenths = -1;
+    this.scene.clearDirectorCloseUp();
     this.potCountThisShot = 0;
     this.slowMoTimer = 0;
     this.slowMoFocus = null;
@@ -2804,6 +3996,21 @@ export class PoolGame {
 
     this.shotStartCueX = cue.x;
     this.shotStartCueZ = cue.z;
+
+    // Capture undo snapshot for Practice Sandbox infinite retry!
+    if (this.rules.mode === 'practice') {
+      this.practiceUndoStack.push({
+        balls: captureBallsSnapshot(this.physics.balls),
+        aimAngle: Math.atan2(dirZ, dirX),
+        spinX,
+        spinY,
+        elevationDeg,
+        isBreakShot: this.rules.isBreakShot,
+      });
+      if (this.practiceUndoStack.length > 30) {
+        this.practiceUndoStack.shift();
+      }
+    }
 
     // Capture lightweight deterministic snapshot BEFORE strike into full-rack replay history!
     const shooterIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
@@ -2888,6 +4095,10 @@ export class PoolGame {
       }
       this.scene.syncBalls(this.physics.balls, 0);
     }
+
+    // Shot has completely settled -> open Judge Scoreboard window until the next strike begins!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
 
     if (outcome.winner !== null) {
       this.rackWinner = outcome.winner;
@@ -3029,18 +4240,83 @@ export class PoolGame {
       });
     }
 
+    // Shot has completely settled -> open Judge Scoreboard window until the next strike begins!
+    this.judgeWindowOpen = true;
+    this.judgedThisShot = false;
+
     if (outcome.winner !== null) {
       this.phase = 'game-over';
       this.winReason = outcome.winReason;
       this.persistCurrentRackReplay(true);
       this.callbacks.onToast(outcome.message, 'win');
+      // Tamper-resistant coin rewards on match victory (AI tier / LAN / Local PvP)
+      if (this.matchWinner !== null && this.rules.mode !== 'practice') {
+        const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
+        if (this.rules.mode === 'ai') {
+          if (wIdx === this.localPlayerIndex && !this.playerIsAI[wIdx]) {
+            const defeatedDiff = this.playerAiDifficulty[1 - wIdx] ?? this.ai.difficulty;
+            SecureWallet.claimAiWinReward(defeatedDiff, this.matchFormat, this.currentMatchId)
+              .then((res) => {
+                if (res.delta > 0) {
+                  this.callbacks.onToast(`🪙 击败 AI 奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+                }
+              })
+              .catch(() => {});
+          }
+          if (this.arenaModeActive) {
+            this.triggerArenaAiSpectatorJudges(outcome, pottedObjIds.length);
+            this.callbacks.onArenaMatchFinished?.(this.currentMatchId, wIdx);
+          }
+        } else if (this.rules.mode === 'lan') {
+          const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
+          if (wIdx === this.localPlayerIndex) {
+            SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
+              .then((res) => {
+                if (res.delta > 0) {
+                  this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+                }
+              })
+              .catch(() => {});
+          }
+          this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
+        } else if (this.rules.mode === 'pvp') {
+          SecureWallet.claimPvpWinReward('pvp', this.matchFormat, this.currentMatchId)
+            .then((res) => {
+              if (res.delta > 0) {
+                this.callbacks.onToast(`🪙 同屏对战奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+              } else if (res.message) {
+                this.callbacks.onToast(`🪙 ${res.message}`, 'info');
+              }
+            })
+            .catch(() => {});
+        }
+      }
       this.emitHud();
       return;
     }
 
+    // Practice Sandbox Position Coach landing evaluation!
+    if (
+      this.rules.mode === 'practice' &&
+      this.positionCoachEnabled &&
+      this.activeCoachZone &&
+      !outcome.foul &&
+      pottedObjIds.length > 0 &&
+      !cue.pocketed
+    ) {
+      const distToZone = Math.hypot(cue.x - this.activeCoachZone.x, cue.z - this.activeCoachZone.z);
+      if (distToZone <= this.activeCoachZone.radius + TABLE.BALL_RADIUS * 0.6) {
+        this.sound.playPotChime(5);
+        this.callbacks.onToast(
+          `🎯 完美走位！母球精准落入叫位绿区（${this.activeCoachZone.label}）`,
+          'win'
+        );
+      }
+    }
+
     // Nine-Ball Push Out decision phase!
     if (outcome.awaitPushOutDecision) {
-      const isAITurn = this.rules.mode === 'ai' && this.rules.currentPlayer === 1;
+      const isAITurn = this.isCurrentPlayerAI();
       const isRemoteTurn =
         this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex;
       this.callbacks.onToast(outcome.message, 'info');
@@ -3063,9 +4339,13 @@ export class PoolGame {
     }
 
     if (needsBallInHand) {
-      const isAITurn = this.rules.mode === 'ai' && this.rules.currentPlayer === 1;
+      const isAITurn = this.isCurrentPlayerAI();
       const isRemoteTurn =
         this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex;
+      if (outcome.foul) {
+        this.spectatorJudgeHotTimer = 6.5;
+        this.triggerArenaAiSpectatorJudges(outcome, 0);
+      }
       if (isAITurn) {
         this.callbacks.onToast(outcome.message, outcome.foul ? 'foul' : 'info');
         this.beginAITurn(true, this.behindHeadString);
@@ -3081,9 +4361,13 @@ export class PoolGame {
     }
 
     const variant = outcome.foul ? 'foul' : outcome.pottedOwnCount > 0 ? 'good' : 'info';
+    if (outcome.foul || outcome.pottedOwnCount > 0) {
+      this.spectatorJudgeHotTimer = 6.5;
+      this.triggerArenaAiSpectatorJudges(outcome, outcome.pottedOwnCount);
+    }
     this.callbacks.onToast(outcome.message, variant);
 
-    if (this.rules.mode === 'ai' && this.rules.currentPlayer === 1) {
+    if (this.isCurrentPlayerAI()) {
       this.beginAITurn(false, false);
     } else if (this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex) {
       this.phase = 'remote-turn';
@@ -3262,7 +4546,9 @@ export class PoolGame {
               : 1;
       this.puzzleResult = 'won';
       this.puzzleStarsEarned = stars;
-      savePuzzleResult(level.id, stars, this.puzzleShotsTaken);
+      if (!this.isDailyChallenge) {
+        savePuzzleResult(level.id, stars, this.puzzleShotsTaken);
+      }
       if (stars === 3) {
         this.careerStats.runOutCount++;
       }
@@ -3274,6 +4560,28 @@ export class PoolGame {
       this.scene.triggerArenaReaction('win');
       this.triggerPlayerMood(0, 'win', 4.5);
       this.callbacks.onToast(`🏆 过关成功！获得 ${stars} 星评价！`, 'win');
+      if (this.isDailyChallenge && this.dailyChallengeDateKey) {
+        SecureWallet.claimDailyReward(this.dailyChallengeDateKey, stars)
+          .then((res) => {
+            if (res.delta > 0) {
+              this.callbacks.onToast(
+                `🪙 每日一题奖励 +${res.delta} 奖励币！（连续打卡 ${res.dailyStreak} 天 · 余额 ${res.balance}）`,
+                'win'
+              );
+            } else if (res.message) {
+              this.callbacks.onToast(`📅 ${res.message}`, 'info');
+            }
+          })
+          .catch(() => {});
+      } else {
+        SecureWallet.claimPuzzleReward(level.id, stars)
+          .then((res) => {
+            if (res.delta > 0) {
+              this.callbacks.onToast(`🪙 第 ${level.id} 关通关奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+            }
+          })
+          .catch(() => {});
+      }
       this.checkAndToastAchievements();
       this.emitHud();
       return;
@@ -3375,6 +4683,10 @@ export class PoolGame {
   }
 
   private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
+    const activeIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
+    if (this.arenaModeActive) {
+      this.ai.difficulty = this.playerAiDifficulty[activeIdx];
+    }
     this.phase = 'ai-thinking';
     this.aiPendingDecision = null;
     this.aiStage = 'thinking';
@@ -3455,6 +4767,11 @@ export class PoolGame {
       this.aiPullPower = pullPower;
       this.scene.setCuePullBack(pullPower);
       if (this.aiTimer <= 0) {
+        // Hold AI strike until any active judge camera pan completes so the broadcast never feels rushed!
+        if (this.judgeShowcaseTimer > 0) {
+          this.aiTimer = 0.04;
+          return;
+        }
         const d = this.aiPendingDecision;
         this.aiPendingDecision = null;
         this.aiPullPower = 0;
@@ -3502,8 +4819,9 @@ export class PoolGame {
     const dt = Math.min(0.05, Math.max(0.001, (timestamp - this.lastTimestamp) / 1000));
     this.lastTimestamp = timestamp;
 
+    const aiDt = this.spectateFastForward && this.arenaModeActive ? dt * 2.2 : dt;
     this.updateKeyboard(dt);
-    this.updateAI(dt);
+    this.updateAI(aiDt);
     this.updatePuzzleDemo(dt);
 
     // Tick timed avatar mood reactions (🤩 / 😱 / 🥳)
@@ -3577,7 +4895,7 @@ export class PoolGame {
         this.replaySample.activeShot?.shooterName ?? ''
       );
     } else if (this.phase === 'shooting') {
-      let simDt = dt;
+      let simDt = this.spectateFastForward && this.arenaModeActive ? dt * 2.2 : dt;
       if (this.slowMoTimer > 0) {
         this.slowMoTimer -= dt;
         simDt = dt * 0.30;
@@ -3595,6 +4913,9 @@ export class PoolGame {
         this.slowMoLabel = null;
         this.handleShotFinished();
       }
+    } else if (!this.inMenu) {
+      // Smoothly wind down any residual vertical sidespin (wy) on stationary balls so they never freeze abruptly!
+      this.physics.stepIdleSpinDecay(dt);
     }
 
     // Smoothly interpolate opponent's live cue aim angle during their LAN turn
@@ -3643,6 +4964,7 @@ export class PoolGame {
       this.isPuzzleDemo && (this.puzzleDemoStage === 'aim' || this.puzzleDemoStage === 'pull');
     const showCue =
       !this.inMenu &&
+      !this.practiceEditMode &&
       (replayCueActive ||
         demoCueActive ||
         (!this.isReplaying &&
@@ -3652,6 +4974,7 @@ export class PoolGame {
     const showAim =
       !this.inMenu &&
       !this.isReplaying &&
+      !this.practiceEditMode &&
       (demoCueActive || (this.phase === 'aiming' && this.isHumanTurn()));
     const isIllegal = showAim ? this.checkAimTargetIllegal() : false;
     // Spectator in 'follow' mode sees the active shooter's behind-cue angle cleanly (not forced sideways)
@@ -3696,6 +5019,71 @@ export class PoolGame {
             : this.calledPocket,
       replayBottomClearance: this.isReplaying && !this.replayBarCollapsed,
     });
+
+    // Live 3D Practice Position Coach green zone calculation!
+    if (
+      !this.inMenu &&
+      !this.isReplaying &&
+      this.rules.mode === 'practice' &&
+      this.positionCoachEnabled &&
+      !this.practiceEditMode &&
+      this.phase === 'aiming'
+    ) {
+      const pred = this.scene.lastAimPrediction;
+      const aimedId = pred?.hitType === 'ball' ? pred.targetBallId : null;
+      const zone = computePositionCoachZone(
+        this.physics.balls,
+        this.physics.pockets,
+        aimedId,
+        this.rules.ruleVariant
+      );
+      const prevLabel = this.activeCoachZone?.label ?? null;
+      const prevIn = this.coachZonePredictedInside;
+      this.activeCoachZone = zone;
+      let predictedInside = false;
+      if (zone && pred?.estimatedCueStopPoint) {
+        predictedInside =
+          Math.hypot(pred.estimatedCueStopPoint.x - zone.x, pred.estimatedCueStopPoint.z - zone.z) <=
+          zone.radius;
+      }
+      this.coachZonePredictedInside = predictedInside;
+      this.scene.setPositionCoachZone(zone, predictedInside);
+      if ((zone?.label ?? null) !== prevLabel || predictedInside !== prevIn) {
+        this.emitHud();
+      }
+    } else if (this.phase !== 'shooting') {
+      if (this.activeCoachZone !== null) {
+        this.activeCoachZone = null;
+        this.coachZonePredictedInside = false;
+      }
+      this.scene.setPositionCoachZone(null);
+    }
+
+    // Tick spectator judge highlight, active judge-pan freeze countdown & director close-up badge visibility
+    if (this.judgeShowcaseTimer > 0 && !this.inMenu) {
+      this.judgeShowcaseTimer = Math.max(0, this.judgeShowcaseTimer - dt);
+      const tenths = Math.ceil(this.judgeShowcaseTimer * 10);
+      if (this.judgeShowcaseTimer === 0) {
+        this.judgeShowcaseText = null;
+        this.lastJudgeFreezeTenths = -1;
+        if (this.isLocalActiveShooter()) {
+          this.callbacks.onToast('✅ 举牌完毕，现在可以出杆！', 'good');
+        }
+        this.emitHud();
+      } else if (tenths !== this.lastJudgeFreezeTenths && tenths % 2 === 0) {
+        this.lastJudgeFreezeTenths = tenths;
+        this.emitHud();
+      }
+    }
+    if (this.spectatorJudgeHotTimer > 0) {
+      this.spectatorJudgeHotTimer = Math.max(0, this.spectatorJudgeHotTimer - dt);
+      if (this.spectatorJudgeHotTimer === 0) this.emitHud();
+    }
+    const closeUpNow = Boolean(this.scene.directorCloseUp);
+    if (closeUpNow !== this.lastCloseUpVisible) {
+      this.lastCloseUpVisible = closeUpNow;
+      this.emitHud();
+    }
 
     this.scene.render();
   };
@@ -3868,6 +5256,29 @@ export class PoolGame {
         });
       }
     }
+
+    // Keep local spectator's 3D avatar continuously synced to their live free-roam pose
+    // so raising a judge card while roaming NEVER snaps them back to ringside and keeps following them!
+    if (this.lanSeat === 'spectator' && this.scene.cameraMode === 'freeroam') {
+      const localSpecId = this.lanClient?.clientId || '__local_judge__';
+      this.scene.upsertSmileyAvatar({
+        clientId: localSpecId,
+        name: this.playerNickname || '观战者',
+        role: 'spectator',
+        x: this.scene.freePos.x,
+        y: this.scene.freePos.y,
+        z: this.scene.freePos.z,
+        yaw: this.scene.freeYaw,
+        pitch: this.scene.freePitch,
+        active: true,
+        baseEmoji: this.avatarEmoji,
+        haloColor: this.avatarHalo,
+        mood: 'base',
+        bobAmp: 0.02,
+        isLocalPlayer: true,
+        hideLocally: false,
+      });
+    }
   }
 
   private bindKeyboard(): void {
@@ -3907,6 +5318,9 @@ export class PoolGame {
     if (e.code === 'KeyC' || e.code === 'Tab') {
       e.preventDefault();
       this.toggleCameraMode();
+    } else if (e.code === 'KeyU' && this.rules.mode === 'practice') {
+      e.preventDefault();
+      this.undoPracticeShot();
     } else if (e.code === 'KeyF') {
       this.toggleFreeRoam();
     } else if (e.code === 'KeyR') {
@@ -3924,15 +5338,19 @@ export class PoolGame {
     } else if (e.code === 'Enter') {
       if (this.phase === 'ball-in-hand') {
         this.confirmBallInHand();
-      } else if (this.phase === 'aiming' && this.powerLockMode && this.power >= 0.04) {
+      } else if (this.phase === 'aiming' && (this.powerLockMode || this.judgeHeldPower) && this.power >= 0.04) {
         this.fireLockedShot();
       }
-    } else if (e.code === 'Escape' && (this.spaceCharging || (this.powerLockMode && this.power > 0))) {
+    } else if (
+      e.code === 'Escape' &&
+      (this.spaceCharging || ((this.powerLockMode || this.judgeHeldPower) && this.power > 0))
+    ) {
       this.spaceCharging = false;
+      this.judgeHeldPower = false;
       this.setChargingPower(0);
     } else if (e.code === 'Space' && this.isHumanTurn() && this.phase === 'aiming') {
       e.preventDefault();
-      if (this.powerLockMode && this.power >= 0.04) {
+      if ((this.powerLockMode || this.judgeHeldPower) && this.power >= 0.04) {
         this.fireLockedShot();
         return;
       }
@@ -4118,6 +5536,41 @@ export class PoolGame {
       puzzleDemoSummary: this.puzzleDemoShot
         ? `${this.puzzleDemoQueue.length > 1 ? `第 ${this.puzzleDemoIndex + 1}/${this.puzzleDemoQueue.length} 杆 · ` : ''}${this.puzzleDemoShot.label || '标准解球'} · ${this.formatDemoParamsText(this.puzzleDemoShot)}`
         : null,
+      walletBalance: this.walletSummary.balance,
+      walletSummary: this.walletSummary,
+      testModeActive: SecureWallet.isTestMode(),
+      isDailyChallenge: this.isDailyChallenge,
+      dailyChallengeDateKey: this.dailyChallengeDateKey,
+      dailyChallengeTitle: getDailyChallenge(getLocalDateKey()).level.title,
+      dailyChallengeTheme: getDailyChallenge(getLocalDateKey()).themeLabel,
+      dailyClearedTodayStars: this.walletSummary.claimedDailyStars[getLocalDateKey()] ?? 0,
+      practiceCanUndo: this.rules.mode === 'practice' && this.practiceUndoStack.length > 0,
+      practiceEditMode: this.practiceEditMode,
+      practiceSelectedBallId: this.practiceSelectedBallId,
+      positionCoachEnabled: this.positionCoachEnabled,
+      positionCoachLabel: this.activeCoachZone?.label ?? null,
+      positionCoachInZone: this.coachZonePredictedInside,
+      practiceFromReplay: this.practiceFromReplay,
+      judgeAverageText: (() => {
+        const now = Date.now();
+        const active = this.recentJudgeScores.filter((j) => now - j.ts < 8500);
+        if (active.length === 0) return null;
+        const avg = active.reduce((s, j) => s + j.score, 0) / active.length;
+        return `🧑‍⚖️ 观众席均分 ${avg.toFixed(1)} 分（${active.length} 人举牌）`;
+      })(),
+      directorCloseUpLabel: this.scene.directorCloseUp?.label ?? null,
+      spectatorJudgeHot: this.spectatorJudgeHotTimer > 0,
+      judgeLimitPerMatch: this.judgeLimitPerMatch,
+      localJudgesRemaining: this.getJudgeAvailability().remaining,
+      canJudgeNow: this.getJudgeAvailability().canJudge,
+      judgeBlockedReason: this.getJudgeAvailability().reason,
+      judgeFreezeActive: this.judgeShowcaseTimer > 0,
+      judgeFreezeRemainingSec: Math.ceil(this.judgeShowcaseTimer * 10) / 10,
+      judgeFreezeText: this.judgeShowcaseText,
+      judgeHeldPower: this.judgeHeldPower,
+      arenaModeActive: this.arenaModeActive,
+      spectateFastForward: this.spectateFastForward,
+      isAiVsAiMatch: this.arenaModeActive && this.playerIsAI[0] && this.playerIsAI[1],
     };
   }
 

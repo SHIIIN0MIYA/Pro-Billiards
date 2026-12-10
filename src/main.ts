@@ -6,7 +6,9 @@ import {
   AvatarHaloColor,
   BALL_SPECS,
   CallPocketMode,
+  CUE_SKINS,
   CueSkin,
+  FELT_THEMES,
   FeltTheme,
   GraphicsQuality,
   MatchFormat,
@@ -23,9 +25,39 @@ import {
 import { AimGuideMode } from './game/graphics/PoolScene';
 import { isRefereeStyle, REFEREE_STYLES } from './game/graphics/RefereeStyles';
 import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
-import { HudSnapshot, PoolGame } from './game/PoolGame';
+import { ArenaContestant, HudSnapshot, PoolGame } from './game/PoolGame';
 import { BgmTrack } from './game/audio/BgmEngine';
 import { PUZZLE_CATEGORY_LABELS, PUZZLE_LEVELS, PuzzleCategory } from './game/puzzle/PuzzleLevels';
+import { PRACTICE_DRILLS, PracticeDrillId } from './game/practice/PracticeDrills';
+import { getPuzzleMaxCoinReward, SecureWallet } from './game/wallet/SecureWallet';
+import {
+  ALL_MINIGAME_KINDS,
+  MINIGAME_META,
+  MiniGameParticipant,
+  MiniGameRankEntry,
+  MiniGameSubmission,
+  pickMiniGameFromPool,
+  QueueMiniGameController,
+  QueueMiniGameKind,
+  QueueMiniGamePoolMode,
+  resolveMiniGameRankings,
+} from './game/minigame/QueueMiniGames';
+import {
+  DanmakuEngine,
+  DanmakuSkinId,
+  getActiveDanmakuSkinId,
+  getDanmakuSkin,
+  listDanmakuSkins,
+  setActiveDanmakuSkin,
+} from './game/ui/DanmakuEngine';
+import {
+  getShopItemBySkin,
+  getShopItemsByCategory,
+  SHOP_CATALOG,
+  ShopCategory,
+  ShopItemDef,
+} from './game/shop/ShopCatalog';
+import { ShopPreview3D } from './game/ui/ShopPreview3D';
 import { AIDifficulty, GameMode } from './game/rules/EightBallRules';
 
 const container = document.getElementById('canvas-container')!;
@@ -55,6 +87,54 @@ const btnPlayPvp = document.getElementById('btn-play-pvp')!;
 const btnPlayPractice = document.getElementById('btn-play-practice')!;
 const btnPlayPuzzle = document.getElementById('btn-play-puzzle')!;
 const homePuzzleStars = document.getElementById('home-puzzle-stars')!;
+const btnPlayDaily = document.getElementById('btn-play-daily')!;
+const homeDailyDesc = document.getElementById('home-daily-desc')!;
+const homeDailyTag = document.getElementById('home-daily-tag')!;
+const btnHomeWallet = document.getElementById('btn-home-wallet')!;
+const homeWalletBalance = document.getElementById('home-wallet-balance')!;
+const btnHomeExitTest = document.getElementById('btn-home-exit-test')!;
+const btnHudExitTest = document.getElementById('btn-hud-exit-test')!;
+const btnHomeShop = document.getElementById('btn-home-shop')!;
+const shopModal = document.getElementById('shop-modal')!;
+const btnCloseShop = document.getElementById('btn-close-shop')!;
+const btnShopUnlockAll = document.getElementById('btn-shop-unlock-all')!;
+const btnShopExitTest = document.getElementById('btn-shop-exit-test')!;
+const shopWalletBalance = document.getElementById('shop-wallet-balance')!;
+const shop3dCanvas = document.getElementById('shop-3d-canvas') as HTMLCanvasElement;
+const shopDanmakuOverlay = document.getElementById('shop-danmaku-overlay')!;
+const shopPreviewRarity = document.getElementById('shop-preview-rarity')!;
+const shopDetailName = document.getElementById('shop-detail-name')!;
+const shopDetailTagline = document.getElementById('shop-detail-tagline')!;
+const shopDetailDesc = document.getElementById('shop-detail-desc')!;
+const btnShopAction = document.getElementById('btn-shop-action') as HTMLButtonElement;
+const shopTabs = document.getElementById('shop-tabs')!;
+const shopItemGrid = document.getElementById('shop-item-grid')!;
+const feltSelector = document.getElementById('felt-selector')!;
+const cueSelector = document.getElementById('cue-selector')!;
+const walletModal = document.getElementById('wallet-modal')!;
+const btnCloseWallet = document.getElementById('btn-close-wallet')!;
+const walletModalBalance = document.getElementById('wallet-modal-balance')!;
+const walletShieldPill = document.getElementById('wallet-shield-pill')!;
+const walletSubStats = document.getElementById('wallet-sub-stats')!;
+const walletTestBanner = document.getElementById('wallet-test-banner')!;
+const btnWalletExitTest = document.getElementById('btn-wallet-exit-test')!;
+const walletLedgerList = document.getElementById('wallet-ledger-list')!;
+
+// Practice Sandbox & Position Coach refs
+const practiceSandboxBar = document.getElementById('practice-sandbox-bar')!;
+const btnPracticeUndo = document.getElementById('btn-practice-undo') as HTMLButtonElement;
+const btnPracticeEdit = document.getElementById('btn-practice-edit')!;
+const btnPracticeCoach = document.getElementById('btn-practice-coach')!;
+const btnPracticeDrills = document.getElementById('btn-practice-drills')!;
+const practiceDrillsPopover = document.getElementById('practice-drills-popover')!;
+const btnClosePracticeDrills = document.getElementById('btn-close-practice-drills')!;
+const practiceDrillsList = document.getElementById('practice-drills-list')!;
+const positionCoachPill = document.getElementById('position-coach-pill')!;
+const practiceEditTray = document.getElementById('practice-edit-tray')!;
+const btnPracticeEditDone = document.getElementById('btn-practice-edit-done')!;
+const practiceEditBalls = document.getElementById('practice-edit-balls')!;
+const btnReplayTakeover = document.getElementById('btn-replay-takeover')!;
+const btnReplayMiniTakeover = document.getElementById('btn-replay-mini-takeover')!;
 
 // HUD refs
 const p0Card = document.getElementById('p0-card')!;
@@ -67,8 +147,9 @@ const p0Streak = document.getElementById('p0-streak')!;
 const p1Streak = document.getElementById('p1-streak')!;
 const p0Balls = document.getElementById('p0-balls')!;
 const p1Balls = document.getElementById('p1-balls')!;
-const p0Emote = document.getElementById('p0-emote')!;
-const p1Emote = document.getElementById('p1-emote')!;
+const danmakuLayer = document.getElementById('danmaku-layer')!;
+const danmaku = new DanmakuEngine(danmakuLayer);
+const danmakuSkinSelector = document.getElementById('danmaku-skin-selector')!;
 const modeLabel = document.getElementById('mode-label')!;
 const seriesScoreBadge = document.getElementById('series-score-badge')!;
 const nineballStrip = document.getElementById('nineball-strip')!;
@@ -177,6 +258,64 @@ const btnExitFreeroam = document.getElementById('btn-exit-freeroam')!;
 const spectatorBar = document.getElementById('spectator-bar')!;
 const btnSpecFollow = document.getElementById('btn-spec-follow')!;
 const btnSpecFree = document.getElementById('btn-spec-free')!;
+const btnSpecJudge = document.getElementById('btn-spec-judge') as HTMLButtonElement;
+const btnSpecFast = document.getElementById('btn-spec-fast')!;
+const judgeScorePopover = document.getElementById('judge-score-popover')!;
+const judgeScoreBtns = document.getElementById('judge-score-btns')!;
+const judgeQuotaHint = document.getElementById('judge-quota-hint')!;
+const judgeAvgBanner = document.getElementById('judge-avg-banner')!;
+const judgeFreezeBanner = document.getElementById('judge-freeze-banner')!;
+
+// LAN KOTH, AI Room Controls, Judge Quota, Mini-Game Pool & Pre-Match Betting refs
+const lanKothQueue = document.getElementById('lan-koth-queue')!;
+const lanAiControls = document.getElementById('lan-ai-controls')!;
+const btnLanAddAi = document.getElementById('btn-lan-add-ai') as HTMLButtonElement;
+const btnLanRemoveAi = document.getElementById('btn-lan-remove-ai') as HTMLButtonElement;
+const lanJudgeLimitSelector = document.getElementById('lan-judge-limit-selector')!;
+const lanKothSelector = document.getElementById('lan-koth-selector')!;
+const lanMinigamePoolRow = document.getElementById('lan-minigame-pool-row')!;
+const lanMinigamePoolSelector = document.getElementById('lan-minigame-pool-selector')!;
+const btnLanRunMinigame = document.getElementById('btn-lan-run-minigame') as HTMLButtonElement;
+const btnLanDemoMinigame = document.getElementById('btn-lan-demo-minigame')!;
+
+const minigameModal = document.getElementById('minigame-modal')!;
+const minigameTitle = document.getElementById('minigame-title')!;
+const minigameSub = document.getElementById('minigame-sub')!;
+const minigameTimer = document.getElementById('minigame-timer')!;
+const btnCloseMinigame = document.getElementById('btn-close-minigame')!;
+const minigameCanvas = document.getElementById('minigame-canvas') as HTMLCanvasElement;
+const minigameControls = document.getElementById('minigame-controls')!;
+const mgAngleRow = document.getElementById('mg-angle-row')!;
+const mgAngleLabel = document.getElementById('mg-angle-label')!;
+const mgAngleSlider = document.getElementById('mg-angle-slider') as HTMLInputElement;
+const mgAngleVal = document.getElementById('mg-angle-val')!;
+const mgPowerRow = document.getElementById('mg-power-row')!;
+const mgPowerLabel = document.getElementById('mg-power-label')!;
+const mgPowerSlider = document.getElementById('mg-power-slider') as HTMLInputElement;
+const mgPowerVal = document.getElementById('mg-power-val')!;
+const btnMgSubmit = document.getElementById('btn-mg-submit') as HTMLButtonElement;
+const mgDemoSwitcher = document.getElementById('mg-demo-switcher')!;
+const minigameResults = document.getElementById('minigame-results')!;
+
+const betModal = document.getElementById('bet-modal')!;
+const betTimerPill = document.getElementById('bet-timer-pill')!;
+const betCardP0 = document.getElementById('bet-card-p0')!;
+const betCardP1 = document.getElementById('bet-card-p1')!;
+const betP0Avatar = document.getElementById('bet-p0-avatar')!;
+const betP1Avatar = document.getElementById('bet-p1-avatar')!;
+const betP0Name = document.getElementById('bet-p0-name')!;
+const betP1Name = document.getElementById('bet-p1-name')!;
+const betP0Pool = document.getElementById('bet-p0-pool')!;
+const betP1Pool = document.getElementById('bet-p1-pool')!;
+const betSpectatorBox = document.getElementById('bet-spectator-box')!;
+const betPlayerNotice = document.getElementById('bet-player-notice')!;
+const betMyBalance = document.getElementById('bet-my-balance')!;
+const btnBetPick0 = document.getElementById('btn-bet-pick-0')!;
+const btnBetPick1 = document.getElementById('btn-bet-pick-1')!;
+const betChipsRow = document.getElementById('bet-chips-row')!;
+const btnBetLock = document.getElementById('btn-bet-lock') as HTMLButtonElement;
+const betLiveList = document.getElementById('bet-live-list')!;
+const btnBetHostStart = document.getElementById('btn-bet-host-start')!;
 
 const fineAimWidget = document.getElementById('fine-aim-wheel')!;
 const fineAimTrack = document.getElementById('fine-aim-track')!;
@@ -272,8 +411,6 @@ const winnerReason = document.getElementById('winner-reason')!;
 const btnPlayAgain = document.getElementById('btn-play-again')!;
 const btnGameoverHome = document.getElementById('btn-gameover-home')!;
 
-const emoteTimers: [number, number] = [0, 0];
-
 function showToast(message: string, variant: 'info' | 'good' | 'foul' | 'win' = 'info'): void {
   const el = document.createElement('div');
   el.className = `toast ${variant}`;
@@ -286,15 +423,19 @@ function showToast(message: string, variant: 'info' | 'good' | 'foul' | 'win' = 
   }, 2600);
 }
 
-function showEmoteBubble(playerIndex: number, text: string): void {
-  const el = playerIndex === 1 ? p1Emote : p0Emote;
-  const idx = playerIndex === 1 ? 1 : 0;
-  if (emoteTimers[idx]) window.clearTimeout(emoteTimers[idx]);
-  el.textContent = text;
-  el.classList.remove('hidden');
-  emoteTimers[idx] = window.setTimeout(() => {
-    el.classList.add('hidden');
-  }, 2600);
+function showEmoteDanmaku(
+  playerIndex: number,
+  text: string,
+  senderName?: string,
+  danmakuSkin?: string
+): void {
+  const senderRole = playerIndex === 0 ? 'p0' : playerIndex === 1 ? 'p1' : 'spectator';
+  danmaku.fire({
+    text,
+    senderName: senderName || (playerIndex === -1 ? '观战席' : `选手 ${playerIndex + 1}`),
+    senderRole,
+    skinId: (danmakuSkin as DanmakuSkinId | undefined) || getActiveDanmakuSkinId(),
+  });
 }
 
 function renderMiniBalls(
@@ -374,6 +515,16 @@ function updateHud(snap: HudSnapshot): void {
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
   homeCareerBadge.textContent = `${snap.unlockedAchievementCount}/${snap.totalAchievementCount}`;
   homePuzzleStars.textContent = `⭐ ${snap.puzzleTotalStars}/${snap.puzzleMaxStars}`;
+  homeWalletBalance.textContent = snap.testModeActive ? '∞' : String(snap.walletBalance);
+  btnHomeWallet.classList.toggle('is-test-mode', snap.testModeActive);
+  btnHomeExitTest.classList.toggle('hidden', !snap.testModeActive);
+  btnHudExitTest.classList.toggle('hidden', !snap.testModeActive);
+  homeDailyDesc.textContent = `${snap.dailyChallengeTheme} · ${snap.dailyChallengeTitle.split(' · ')[0]}`;
+  if (snap.dailyClearedTodayStars > 0) {
+    homeDailyTag.textContent = `${'★'.repeat(snap.dailyClearedTodayStars)} 连胜${snap.walletSummary.dailyStreak}天`;
+  } else {
+    homeDailyTag.textContent = `🪙 +100`;
+  }
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
   btnMute.textContent = snap.muted ? '🔇 音效：关' : '🔊 音效：开';
 
@@ -395,6 +546,8 @@ function updateHud(snap: HudSnapshot): void {
   syncSegmented('lan-format-selector', 'format', String(snap.matchFormat));
   syncSegmented('call-pocket-selector', 'cp', snap.callPocketMode);
   syncSegmented('lan-call-pocket-selector', 'cp', snap.callPocketMode);
+  syncSegmented('lan-judge-limit-selector', 'limit', String(snap.judgeLimitPerMatch));
+  syncSegmented('danmaku-skin-selector', 'dskin', getActiveDanmakuSkinId());
   syncSegmented('avatar-emoji-selector', 'emoji', snap.avatarEmoji);
   syncSegmented('avatar-halo-selector', 'halo', snap.avatarHalo);
   syncSegmented('lan-emoji-selector', 'emoji', snap.avatarEmoji);
@@ -412,17 +565,43 @@ function updateHud(snap: HudSnapshot): void {
   }
   bgmVolumeVal.textContent = `${bgmPct}%`;
 
-  // Sync lock indicators on Cue Skins & Limited Arenas when Achievement-Unlock Mode is active
+  // Verify active Danmaku skin ownership against encrypted wallet (prevents localStorage tampering)
+  const ownedSet = new Set(snap.walletSummary.ownedSkins ?? []);
+  const curDanmaku = getDanmakuSkin(getActiveDanmakuSkinId());
+  if (!snap.testModeActive && curDanmaku.shopItemId && !ownedSet.has(curDanmaku.shopItemId)) {
+    setActiveDanmakuSkin('classic-glass');
+  }
+
+  // Sync lock indicators on Felt Themes, Cue Skins, Danmaku Skins & Limited Arenas
+  document.querySelectorAll<HTMLButtonElement>('#felt-selector button[data-felt]').forEach((btn) => {
+    const felt = btn.dataset.felt as FeltTheme;
+    const reqId = FELT_THEMES[felt]?.shopItemId;
+    const unlocked = snap.testModeActive || !reqId || ownedSet.has(reqId);
+    btn.classList.toggle('locked-opt', !unlocked);
+  });
   document.querySelectorAll<HTMLButtonElement>('#cue-selector button[data-cue]').forEach((btn) => {
     const skin = btn.dataset.cue as CueSkin;
-    const unlocked = isCueSkinUnlocked(skin, snap.careerStats);
+    const unlocked = snap.testModeActive || isCueSkinUnlocked(skin, snap.careerStats, snap.walletSummary.ownedSkins ?? []);
+    btn.classList.toggle('locked-opt', !unlocked);
+  });
+  document.querySelectorAll<HTMLButtonElement>('#danmaku-skin-selector button[data-dskin]').forEach((btn) => {
+    const s = getDanmakuSkin(btn.dataset.dskin);
+    const unlocked = snap.testModeActive || !s.shopItemId || ownedSet.has(s.shopItemId);
     btn.classList.toggle('locked-opt', !unlocked);
   });
   document.querySelectorAll<HTMLButtonElement>('#arena-selector button[data-arena]').forEach((btn) => {
     const arena = btn.dataset.arena as ArenaTheme;
-    const unlocked = isArenaThemeUnlocked(arena, snap.careerStats);
+    const unlocked = snap.testModeActive || isArenaThemeUnlocked(arena, snap.careerStats);
     btn.classList.toggle('locked-opt', !unlocked);
   });
+
+  if (!shopModal.classList.contains('hidden')) {
+    renderShopModal();
+  }
+
+  if (!walletModal.classList.contains('hidden')) {
+    renderWalletModal();
+  }
 
   if (!careerModal.classList.contains('hidden')) {
     renderCareerModal(snap);
@@ -438,6 +617,7 @@ function updateHud(snap: HudSnapshot): void {
 
   if (snap.inMenu) {
     gameoverModal.classList.add('hidden');
+    danmaku.clear();
     return;
   }
 
@@ -729,8 +909,12 @@ function updateHud(snap: HudSnapshot): void {
     isFreeRoam ||
     snap.isReplaying ||
     snap.isPuzzleDemo ||
+    snap.practiceEditMode ||
     snap.phase === 'push-out-decision';
   hudRight.classList.toggle('hidden', hideShootUi);
+  if (hideShootUi) {
+    spinPopover.classList.add('hidden');
+  }
   hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
   fineAimWidget.classList.toggle('hidden', hideShootUi);
   btnCueLock.classList.toggle('hidden', hideShootUi);
@@ -738,7 +922,37 @@ function updateHud(snap: HudSnapshot): void {
   cueLockIcon.textContent = snap.cueLocked ? '🔒' : '🔓';
   cueLockLabel.textContent = snap.cueLocked ? '观景中' : '锁杆';
 
-  // Replay button, saved count badge, & Full-Match Cinema Replay Studio Bar
+  // Practice Sandbox Toolbar, Position Coach Pill, & Ball Drag-Edit Tray
+  const showPracticeSandbox =
+    !snap.inMenu && !snap.isReplaying && snap.mode === 'practice' && !isFreeRoam;
+  practiceSandboxBar.classList.toggle('hidden', !showPracticeSandbox);
+  if (showPracticeSandbox) {
+    btnPracticeUndo.disabled = !snap.practiceCanUndo || snap.phase === 'shooting';
+    btnPracticeUndo.style.opacity = btnPracticeUndo.disabled ? '0.45' : '1';
+    btnPracticeEdit.classList.toggle('active', snap.practiceEditMode);
+    btnPracticeCoach.classList.toggle('active', snap.positionCoachEnabled);
+  } else {
+    practiceDrillsPopover.classList.add('hidden');
+  }
+
+  const showCoachPill =
+    showPracticeSandbox &&
+    snap.positionCoachEnabled &&
+    !snap.practiceEditMode &&
+    Boolean(snap.positionCoachLabel);
+  positionCoachPill.classList.toggle('hidden', !showCoachPill);
+  if (showCoachPill) {
+    positionCoachPill.classList.toggle('in-zone', snap.positionCoachInZone);
+    positionCoachPill.textContent = snap.positionCoachInZone
+      ? `✨ 停点已落入绿区！(${snap.positionCoachLabel})`
+      : `🎯 ${snap.positionCoachLabel}`;
+  }
+
+  practiceEditTray.classList.toggle('hidden', !(showPracticeSandbox && snap.practiceEditMode));
+  if (showPracticeSandbox && snap.practiceEditMode) {
+    renderPracticeEditBallsTray(snap);
+  }
+
   homeReplayCount.textContent = String(snap.savedReplayCount);
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
   btnReplayShot.classList.toggle('hidden', !snap.canReplay);
@@ -795,6 +1009,34 @@ function updateHud(snap: HudSnapshot): void {
   if (snap.isSpectator) {
     btnSpecFollow.classList.toggle('active', snap.spectatorViewMode === 'follow');
     btnSpecFree.classList.toggle('active', snap.spectatorViewMode === 'freeroam');
+    btnSpecJudge.classList.toggle('hot', snap.canJudgeNow && snap.spectatorJudgeHot);
+    btnSpecJudge.classList.toggle('disabled-soft', !snap.canJudgeNow);
+    btnSpecJudge.textContent = `🪧 举牌 (${snap.localJudgesRemaining}/${snap.judgeLimitPerMatch})`;
+    btnSpecJudge.title = snap.canJudgeNow
+      ? `本杆已停稳，点击举牌打分（剩余 ${snap.localJudgesRemaining} 次）`
+      : snap.judgeBlockedReason || '等待本杆击球结束后举牌';
+    judgeQuotaHint.textContent = snap.canJudgeNow
+      ? `剩余 ${snap.localJudgesRemaining}/${snap.judgeLimitPerMatch} 次`
+      : `⏳ ${snap.judgeBlockedReason || '等待出杆结束'}`;
+    judgeScoreBtns.querySelectorAll<HTMLButtonElement>('button[data-score]').forEach((b) => {
+      b.disabled = !snap.canJudgeNow;
+    });
+    if (!snap.canJudgeNow) {
+      judgeScorePopover.classList.add('hidden');
+    }
+    btnSpecFast.classList.toggle('hidden', !snap.isAiVsAiMatch);
+    btnSpecFast.classList.toggle('active', snap.spectateFastForward);
+    btnSpecFast.textContent = snap.spectateFastForward ? '⏩ 2.2×' : '⏩ 加速';
+  } else {
+    judgeScorePopover.classList.add('hidden');
+  }
+
+  // Broadcast Audience Judge Average Banner
+  if (!snap.inMenu && snap.judgeAverageText) {
+    judgeAvgBanner.textContent = snap.judgeAverageText;
+    judgeAvgBanner.classList.remove('hidden');
+  } else {
+    judgeAvgBanner.classList.add('hidden');
   }
 
   // Spin dots & Elevation readout
@@ -824,7 +1066,9 @@ function updateHud(snap: HudSnapshot): void {
     b.classList.toggle('active', Number(b.dataset.elev) === snap.elevationDeg);
   });
 
-  // Power bar visual sync + last-shot memory tick + power-lock controls
+  // Power bar visual sync + last-shot memory tick + power-lock controls + aiming focus fade
+  const isChargingShot = snap.phase === 'aiming' && snap.power >= 0.04 && !snap.isSpectator && !snap.isReplaying;
+  gameHud.classList.toggle('power-focus', isChargingShot);
   const pPct = Math.round(snap.power * 100);
   const trackH = powerTrack.clientHeight || 236;
   const maxTravel = Math.max(60, trackH - 104);
@@ -845,10 +1089,22 @@ function updateHud(snap: HudSnapshot): void {
   powerLockIcon.textContent = snap.powerLockMode ? '🔒' : '🔓';
   powerLockLabel.textContent = snap.powerLockMode ? '锁力' : '直发';
 
-  const showLockBar = snap.powerLockMode && snap.phase === 'aiming' && snap.power >= 0.04;
+  const showLockBar =
+    (snap.powerLockMode || snap.judgeHeldPower) && snap.phase === 'aiming' && snap.power >= 0.04;
   powerLockBar.classList.toggle('hidden', !showLockBar);
   if (showLockBar) {
-    lockedPowerReadout.textContent = `锁定 ${pPct}%`;
+    lockedPowerReadout.textContent =
+      snap.judgeHeldPower && !snap.powerLockMode ? `已暂存 ${pPct}%` : `锁定 ${pPct}%`;
+    const fireBtn = btnFireLocked as HTMLButtonElement;
+    if (snap.judgeFreezeActive) {
+      fireBtn.disabled = true;
+      fireBtn.classList.add('freeze-wait');
+      fireBtn.textContent = `⏳ 等待举牌 (${snap.judgeFreezeRemainingSec.toFixed(1)}s)`;
+    } else {
+      fireBtn.disabled = false;
+      fireBtn.classList.remove('freeze-wait');
+      fireBtn.textContent = '击球 (Space)';
+    }
   }
 
   // Ball-in-hand banner
@@ -899,9 +1155,26 @@ function updateHud(snap: HudSnapshot): void {
     pushoutDecisionText.textContent = `${pusherName} 已推杆 · 请 ${deciderName} 选择：`;
   }
 
-  // Slow-motion highlight badge
-  if (snap.slowMoLabel) {
-    slowmoBadge.textContent = snap.slowMoLabel;
+  // Gentle non-disruptive freeze notice for active shooter while audience judge pan is playing
+  const showJudgeFreezeForShooter =
+    !snap.inMenu &&
+    !snap.isReplaying &&
+    !snap.isSpectator &&
+    snap.judgeFreezeActive &&
+    (snap.phase === 'aiming' || snap.phase === 'ball-in-hand' || snap.phase === 'push-out-decision') &&
+    (snap.mode === 'pvp' ||
+      (snap.mode === 'ai' && snap.currentPlayer === snap.localPlayerIndex) ||
+      (snap.mode === 'lan' && snap.currentPlayer === snap.localPlayerIndex));
+  judgeFreezeBanner.classList.toggle('hidden', !showJudgeFreezeForShooter);
+  if (showJudgeFreezeForShooter) {
+    const who = snap.judgeFreezeText ? `${snap.judgeFreezeText} · ` : '';
+    judgeFreezeBanner.textContent = `🪧 ${who}暂不能出杆，等待举牌完毕 (${snap.judgeFreezeRemainingSec.toFixed(1)}s) · 可继续瞄准调力`;
+  }
+
+  // Slow-motion highlight OR Broadcast Director Close-Up badge
+  const activeBannerLabel = snap.directorCloseUpLabel || snap.slowMoLabel;
+  if (activeBannerLabel) {
+    slowmoBadge.textContent = activeBannerLabel;
     slowmoBadge.classList.remove('hidden');
   } else {
     slowmoBadge.classList.add('hidden');
@@ -910,15 +1183,19 @@ function updateHud(snap: HudSnapshot): void {
   // Victory / Rack-Finished / Puzzle-Finished modal (hidden temporarily while watching Instant Replay!)
   if (snap.phase === 'game-over' && isPuzzle && snap.activePuzzle && !snap.isReplaying) {
     gameoverModal.classList.remove('hidden');
-    btnGameoverPuzzleSelect.classList.remove('hidden');
+    btnGameoverPuzzleSelect.classList.toggle('hidden', snap.isDailyChallenge);
     if (snap.puzzleResult === 'won') {
       const starsStr = '⭐'.repeat(snap.puzzleStarsEarned);
-      winnerTitle.textContent = `🎉 第 ${snap.activePuzzle.id} 关通关！${starsStr}`;
+      winnerTitle.textContent = snap.isDailyChallenge
+        ? `📅 每日一题通关！${starsStr}`
+        : `🎉 第 ${snap.activePuzzle.id} 关通关！${starsStr}`;
       winnerReason.textContent = snap.winReason || '精彩绝伦的清台！';
-      const hasNext = snap.activePuzzle.id < PUZZLE_LEVELS.length;
-      btnPlayAgain.textContent = hasNext ? `下一关（第 ${snap.activePuzzle.id + 1} 关）➔` : '↺ 再玩本关';
+      const hasNext = !snap.isDailyChallenge && snap.activePuzzle.id < PUZZLE_LEVELS.length;
+      btnPlayAgain.textContent = hasNext ? `下一关（第 ${snap.activePuzzle.id + 1} 关）➔` : '↺ 再试一次';
     } else {
-      winnerTitle.textContent = `💥 第 ${snap.activePuzzle.id} 关挑战失败`;
+      winnerTitle.textContent = snap.isDailyChallenge
+        ? `📅 每日一题挑战失败`
+        : `💥 第 ${snap.activePuzzle.id} 关挑战失败`;
       winnerReason.textContent = snap.winReason || '差一点就成了，换个杆法再试一次！';
       btnPlayAgain.textContent = '↺ 重试本关';
     }
@@ -937,7 +1214,16 @@ function updateHud(snap: HudSnapshot): void {
           : '';
       winnerTitle.textContent = `🏆 ${snap.playerNames[snap.winner]} 夺得胜利${scoreSuffix}`;
       winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
-      btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
+      if ((snap.mode === 'lan' || snap.arenaModeActive) && kothEnabled && kothQueue.length > 0 && isRoomHost()) {
+        const nextChal = roomMembers.find((m) => m.clientId === kothQueue[0]);
+        btnPlayAgain.textContent = `👑 擂台轮换：${nextChal?.name || '下位挑战者'}上桌！`;
+      } else if (snap.arenaModeActive) {
+        const p0 = roomMembers.find((m) => m.role === 'player0');
+        const p1 = roomMembers.find((m) => m.role === 'player1');
+        btnPlayAgain.textContent = `👑 擂台下轮：${p1?.name || '挑战者'} 挑战 ${p0?.name || '擂主'}！`;
+      } else {
+        btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
+      }
     }
   } else {
     gameoverModal.classList.add('hidden');
@@ -1019,8 +1305,10 @@ function syncReplayTimelineMarkers(snap: HudSnapshot): void {
 const game = new PoolGame(container, {
   onHudUpdate: updateHud,
   onToast: showToast,
-  onEmote: showEmoteBubble,
+  onEmote: showEmoteDanmaku,
   onReplayTick: updateReplayProgressVisual,
+  onLanSeriesFinished: (matchId, winnerIndex) => handleLanSeriesFinished(matchId, winnerIndex),
+  onArenaMatchFinished: (matchId, winnerIndex) => handleUnifiedArenaMatchFinished(matchId, winnerIndex),
 });
 
 nicknameInput.value = game.playerNickname;
@@ -1033,20 +1321,81 @@ nicknameInput.addEventListener('blur', () => {
   nicknameInput.value = game.playerNickname;
 });
 
-// ==================== LAN MULTIPLAYER LOBBY & ROLE ROSTER LOGIC ====================
+// ==================== LAN MULTIPLAYER / AI ARENA UNIFIED ROOM LOBBY ====================
 let roomMembers: LanRoomMember[] = [];
 let lanMatchStarted = false;
+let localHostRoomMode = false;
+let kothEnabled = false;
+let miniGamePool: QueueMiniGamePoolMode = 'random';
+let kothQueue: string[] = []; // Ordered spectator clientIds waiting to step up to the table
+let kothDefenderId: string | null = null;
+let kothDefenderStreak = 0;
+
+function isRoomHost(): boolean {
+  return localHostRoomMode || lanClient.role === 'host';
+}
+
+const AI_ROSTER_POOL: Array<{
+  clientId: string;
+  name: string;
+  difficulty: AIDifficulty;
+  avatarEmoji: AvatarEmoji;
+  haloColor: AvatarHaloColor;
+}> = [
+  { clientId: 'ai_cool', name: '墨镜球王', difficulty: 'pro', avatarEmoji: 'cool', haloColor: 'emerald' },
+  { clientId: 'ai_robot', name: '机械大师', difficulty: 'normal', avatarEmoji: 'robot', haloColor: 'cyan' },
+  { clientId: 'ai_cowboy', name: '西部枪手', difficulty: 'easy', avatarEmoji: 'cowboy', haloColor: 'violet' },
+  { clientId: 'ai_devil', name: '暗夜魔王', difficulty: 'grandmaster', avatarEmoji: 'devil', haloColor: 'crimson' },
+];
+
+// Entrance Queue-Grabbing Mini-Game state
+let activeMiniGameRoundId = '';
+let activeMiniGameSeed = 1337;
+let activeMiniGameKind: QueueMiniGameKind = 'lag';
+let activeMiniGameDemoMode = false;
+let offlineBetMode = false;
+let hostMiniGameSubmissions = new Map<string, MiniGameSubmission>();
+let hostMiniGameParticipants: MiniGameParticipant[] = [];
+let hostMiniGameTimer: number | null = null;
+
+// Pre-Match Spectator Betting state
+interface BetRecord {
+  clientId: string;
+  name: string;
+  pick: 0 | 1;
+  amount: number;
+}
+let activeBetMatchId = '';
+let activeBetP0Id = '';
+let activeBetP1Id = '';
+let activeBetP0Name = '选手 1';
+let activeBetP1Name = '选手 2';
+let activeBetList: BetRecord[] = [];
+let selectedBetPick: 0 | 1 = 0;
+let selectedBetAmount = 20;
+let localBetLocked = false;
+let hostBetCountdownTimer: number | null = null;
+let hostBetSecondsLeft = 0;
+let pendingBetSettledMatchId = '';
 
 function broadcastRosterFromHost(): void {
-  if (lanClient.role !== 'host') return;
-  lanClient.send({
-    type: 'room-roster',
-    members: roomMembers,
-    matchStarted: lanMatchStarted,
-    matchFormat: game.matchFormat,
-    callPocketMode: game.callPocketMode,
-    ruleVariant: game.ruleVariant,
-  });
+  if (!isRoomHost()) return;
+  if (lanClient.role === 'host' && !localHostRoomMode) {
+    lanClient.send({
+      type: 'room-roster',
+      members: roomMembers,
+      matchStarted: lanMatchStarted,
+      matchFormat: game.matchFormat,
+      callPocketMode: game.callPocketMode,
+      ruleVariant: game.ruleVariant,
+      judgeLimitPerMatch: game.judgeLimitPerMatch,
+      kothEnabled,
+      miniGamePool,
+      kothQueue,
+      kothDefenderId,
+      kothDefenderStreak,
+    });
+  }
   renderRoomRoster();
 }
 
@@ -1054,14 +1403,45 @@ function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): v
   const member = roomMembers.find((m) => m.clientId === clientId);
   if (!member) return;
   if (desired === 'spectator') {
+    const vacated = member.role;
     member.role = 'spectator';
+    // Smart auto-fill: if local user stepped down from player0/player1 and an AI sits on the bench,
+    // promote that AI onto the table so user can jump straight into VIP Spectate + Betting!
+    if ((vacated === 'player0' || vacated === 'player1') && isRoomHost()) {
+      const benchAi = roomMembers.find((m) => m.role === 'spectator' && m.isAI);
+      if (benchAi) {
+        benchAi.role = vacated;
+        kothQueue = kothQueue.filter((id) => id !== benchAi.clientId);
+      }
+    }
+    if (kothEnabled && !kothQueue.includes(clientId)) {
+      kothQueue.push(clientId);
+    }
   } else {
     const p0Taken = roomMembers.some((m) => m.role === 'player0' && m.clientId !== clientId);
     const p1Taken = roomMembers.some((m) => m.role === 'player1' && m.clientId !== clientId);
     if (!p0Taken) {
       member.role = 'player0';
+      kothQueue = kothQueue.filter((id) => id !== clientId);
     } else if (!p1Taken) {
       member.role = 'player1';
+      kothQueue = kothQueue.filter((id) => id !== clientId);
+    } else if (isRoomHost()) {
+      // Allow host to smoothly reclaim a seat occupied by an AI bot
+      const seatedAi =
+        roomMembers.find((m) => m.role === 'player1' && m.isAI) ||
+        roomMembers.find((m) => m.role === 'player0' && m.isAI);
+      if (seatedAi) {
+        const targetSeat = seatedAi.role;
+        seatedAi.role = 'spectator';
+        member.role = targetSeat;
+        kothQueue = kothQueue.filter((id) => id !== clientId);
+        if (kothEnabled && !kothQueue.includes(seatedAi.clientId)) {
+          kothQueue.push(seatedAi.clientId);
+        }
+      } else {
+        member.role = 'spectator';
+      }
     } else {
       member.role = 'spectator';
     }
@@ -1072,32 +1452,83 @@ function renderRoomRoster(): void {
   const p0 = roomMembers.find((m) => m.role === 'player0');
   const p1 = roomMembers.find((m) => m.role === 'player1');
   const specs = roomMembers.filter((m) => m.role === 'spectator');
+  const aiCount = roomMembers.filter((m) => m.isAI).length;
 
   const iconOf = (m?: LanRoomMember) =>
     (m?.avatarEmoji && AVATAR_EMOJIS[m.avatarEmoji]?.icon) || '😃';
+  const diffLabelMap: Record<AIDifficulty, string> = {
+    easy: '新手AI',
+    normal: '进阶AI',
+    pro: '大师AI',
+    grandmaster: '超级大师',
+  };
+  const labelOf = (m: LanRoomMember) => {
+    const suffix =
+      m.clientId === lanClient.clientId
+        ? ' (我)'
+        : m.isAI
+          ? ` [${diffLabelMap[m.difficulty || 'normal']}]`
+          : '';
+    return `${iconOf(m)} ${m.name}${suffix}`;
+  };
 
   rosterP0.classList.toggle('filled', Boolean(p0));
   rosterP1.classList.toggle('filled', Boolean(p1));
-  rosterP0Name.textContent = p0
-    ? `${iconOf(p0)} ${p0.name}${p0.clientId === lanClient.clientId ? ' (我)' : ''}`
-    : '等待选手入座…';
-  rosterP1Name.textContent = p1
-    ? `${iconOf(p1)} ${p1.name}${p1.clientId === lanClient.clientId ? ' (我)' : ''}`
-    : '等待选手入座…';
+  rosterP0Name.textContent = p0 ? labelOf(p0) : '等待选手入座…';
+  rosterP1Name.textContent = p1 ? labelOf(p1) : '等待选手入座…';
 
   if (specs.length === 0) {
     rosterSpecList.textContent = '暂无观战者';
   } else {
     rosterSpecList.innerHTML = specs
-      .map(
-        (s) =>
-          `<span class="spec-pill">${iconOf(s)} ${escapeHtml(s.name)}${s.clientId === lanClient.clientId ? ' (我)' : ''}</span>`
-      )
+      .map((s) => `<span class="spec-pill">${escapeHtml(labelOf(s))}</span>`)
       .join('');
   }
 
-  const isHost = lanClient.role === 'host';
-  for (const selId of ['lan-rule-selector', 'lan-format-selector', 'lan-call-pocket-selector']) {
+  // KOTH Mode, Judge Quota & Queue strip sync
+  lanKothSelector.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('active', (b.dataset.koth === '1') === kothEnabled);
+  });
+  lanMinigamePoolRow.classList.toggle('hidden', !kothEnabled);
+  lanMinigamePoolSelector.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mg === miniGamePool);
+  });
+  syncSegmented('lan-judge-limit-selector', 'limit', String(game.judgeLimitPerMatch));
+  lanKothQueue.classList.toggle('hidden', !kothEnabled);
+  if (kothEnabled) {
+    const streakTxt = kothDefenderStreak > 0 ? ` 🔥连守${kothDefenderStreak}场` : '';
+    const queueNames = kothQueue
+      .map((cid, idx) => {
+        const mem = roomMembers.find((m) => m.clientId === cid);
+        return mem ? `#${idx + 3} ${escapeHtml(mem.name)}` : '';
+      })
+      .filter(Boolean);
+    lanKothQueue.innerHTML = `<span>👑 擂主：${p0 ? escapeHtml(p0.name) : '待定'}${streakTxt}</span> · <span>⚔️ 挑战：${p1 ? escapeHtml(p1.name) : '待定'}</span>${
+      queueNames.length > 0 ? ` · <span>候补队列：${queueNames.join(' ➔ ')}</span>` : ''
+    }`;
+  }
+
+  const isHost = isRoomHost();
+  lanAiControls.classList.toggle('hidden', !isHost);
+  if (isHost) {
+    btnLanAddAi.disabled = aiCount >= AI_ROSTER_POOL.length;
+    btnLanAddAi.style.opacity = btnLanAddAi.disabled ? '0.45' : '1';
+    btnLanAddAi.textContent =
+      aiCount >= AI_ROSTER_POOL.length
+        ? `🤖 AI 已满 (${aiCount}/${AI_ROSTER_POOL.length})`
+        : `➕ 增加 AI 球手 (${aiCount}/${AI_ROSTER_POOL.length})`;
+    btnLanRemoveAi.disabled = aiCount === 0;
+    btnLanRemoveAi.style.opacity = aiCount === 0 ? '0.45' : '1';
+  }
+
+  for (const selId of [
+    'lan-rule-selector',
+    'lan-format-selector',
+    'lan-call-pocket-selector',
+    'lan-judge-limit-selector',
+    'lan-koth-selector',
+    'lan-minigame-pool-selector',
+  ]) {
     const wrap = document.getElementById(selId);
     if (wrap) {
       wrap.querySelectorAll('button').forEach((b) => {
@@ -1106,12 +1537,21 @@ function renderRoomRoster(): void {
       });
     }
   }
+  btnLanRunMinigame.classList.toggle('hidden', !(isHost && kothEnabled));
+  if (isHost && kothEnabled) {
+    btnLanRunMinigame.disabled = roomMembers.length < 2;
+    btnLanRunMinigame.style.opacity = roomMembers.length >= 2 ? '1' : '0.45';
+  }
   btnLanStartMatch.classList.toggle('hidden', !isHost);
   if (isHost) {
     const ready = Boolean(p0 && p1);
     btnLanStartMatch.disabled = !ready;
     btnLanStartMatch.style.opacity = ready ? '1' : '0.45';
-    btnLanStartMatch.textContent = ready ? '开始对战' : '需 2 名选手入座';
+    btnLanStartMatch.textContent = ready
+      ? specs.length > 0
+        ? '🪙 开启竞猜并开战'
+        : '开始对战'
+      : '需 2 名选手（可点上方「➕ 增加 AI」）';
   }
 }
 
@@ -1131,6 +1571,9 @@ const lanClient = new LanClient({
               avatarEmoji: msg.avatarEmoji || 'smile',
               haloColor: msg.haloColor || 'cyan',
             });
+            if (kothEnabled && !kothQueue.includes(msg.clientId)) {
+              kothQueue.push(msg.clientId);
+            }
             broadcastRosterFromHost();
             lanClient.send(game.createMidgameSyncPacket(msg.clientId));
             showToast(`${AVATAR_EMOJIS[msg.avatarEmoji || 'smile']?.icon || '😃'} ${msg.name || '好友'} 进入房间观战！`, 'info');
@@ -1146,6 +1589,9 @@ const lanClient = new LanClient({
             avatarEmoji: msg.avatarEmoji || 'smile',
             haloColor: msg.haloColor || (autoRole === 'player1' ? 'emerald' : 'cyan'),
           });
+          if (kothEnabled && autoRole === 'spectator' && !kothQueue.includes(msg.clientId)) {
+            kothQueue.push(msg.clientId);
+          }
           broadcastRosterFromHost();
         }
       }
@@ -1176,6 +1622,11 @@ const lanClient = new LanClient({
     if (msg.type === 'room-roster') {
       roomMembers = msg.members;
       lanMatchStarted = msg.matchStarted;
+      if (msg.kothEnabled !== undefined) kothEnabled = msg.kothEnabled;
+      if (msg.miniGamePool) miniGamePool = msg.miniGamePool;
+      if (Array.isArray(msg.kothQueue)) kothQueue = [...msg.kothQueue];
+      if (msg.kothDefenderId !== undefined) kothDefenderId = msg.kothDefenderId;
+      if (msg.kothDefenderStreak !== undefined) kothDefenderStreak = msg.kothDefenderStreak;
       if (msg.matchFormat) {
         game.setMatchFormat(msg.matchFormat);
       }
@@ -1185,12 +1636,91 @@ const lanClient = new LanClient({
       if (msg.ruleVariant) {
         game.setRuleVariant(msg.ruleVariant, false);
       }
+      if (msg.judgeLimitPerMatch !== undefined) {
+        game.setJudgeLimitPerMatch(msg.judgeLimitPerMatch);
+      }
       lanRoomLobby.classList.remove('hidden');
       renderRoomRoster();
       return;
     }
 
+    if (msg.type === 'minigame-start') {
+      openMiniGameSession(
+        msg.roundId,
+        msg.kind,
+        msg.participants,
+        msg.durationSec,
+        false,
+        msg.roundSeed
+      );
+      return;
+    }
+
+    if (msg.type === 'minigame-submit') {
+      if (msg.roundId === activeMiniGameRoundId) {
+        miniGameCtrl.recordSubmission(msg.submission);
+        if (lanClient.role === 'host') {
+          hostMiniGameSubmissions.set(msg.submission.clientId, msg.submission);
+          if (hostMiniGameSubmissions.size >= hostMiniGameParticipants.length) {
+            finalizeMiniGameOnHost();
+          }
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'minigame-resolve') {
+      if (msg.roundId === activeMiniGameRoundId) {
+        miniGameCtrl.forceBeginSimulationWith(msg.submissions);
+        renderMiniGameResults(msg.kind, msg.rankings);
+      }
+      return;
+    }
+
+    if (msg.type === 'bet-open') {
+      offlineBetMode = false;
+      openBettingModalFromPacket(msg);
+      return;
+    }
+
+    if (msg.type === 'bet-place') {
+      if (lanClient.role === 'host' && msg.matchId === activeBetMatchId) {
+        if (
+          msg.clientId !== activeBetP0Id &&
+          msg.clientId !== activeBetP1Id &&
+          !activeBetList.some((b) => b.clientId === msg.clientId) &&
+          msg.amount >= 10 &&
+          msg.amount <= 500
+        ) {
+          activeBetList.push({
+            clientId: msg.clientId,
+            name: msg.name,
+            pick: msg.pick,
+            amount: Math.round(msg.amount),
+          });
+          broadcastBetPoolFromHost();
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'bet-pool-update') {
+      if (msg.matchId === activeBetMatchId) {
+        activeBetList = msg.bets;
+        renderBettingModalState(msg.secondsLeft);
+      }
+      return;
+    }
+
+    if (msg.type === 'bet-settle') {
+      applyBetSettlementPacket(msg);
+      return;
+    }
+
     if (msg.type === 'start-match') {
+      betModal.classList.add('hidden');
+      minigameModal.classList.add('hidden');
+      miniGameCtrl.stop();
       lanMatchStarted = true;
       const mySeat =
         msg.p0ClientId === lanClient.clientId
@@ -1200,6 +1730,7 @@ const lanClient = new LanClient({
             : 'spectator';
       closeLanLobby(false);
       game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId, {
+        matchId: msg.matchId,
         p0Avatar: msg.p0Avatar,
         p1Avatar: msg.p1Avatar,
         p0Halo: msg.p0Halo,
@@ -1207,6 +1738,7 @@ const lanClient = new LanClient({
         matchFormat: msg.matchFormat,
         callPocketMode: msg.callPocketMode,
         ruleVariant: msg.ruleVariant,
+        judgeLimitPerMatch: msg.judgeLimitPerMatch,
       });
       return;
     }
@@ -1221,6 +1753,7 @@ const lanClient = new LanClient({
     }
 
     if (msg.type === 'peer-left' && lanClient.role === 'host' && msg.clientId) {
+      kothQueue = kothQueue.filter((id) => id !== msg.clientId);
       if (!lanMatchStarted) {
         roomMembers = roomMembers.filter((m) => m.clientId !== msg.clientId);
         broadcastRosterFromHost();
@@ -1301,6 +1834,7 @@ function closeLanLobby(disconnectIfWaiting: boolean): void {
   lanClient.stopDiscovery().catch(() => {});
   if (disconnectIfWaiting && game.inMenu) {
     lanMatchStarted = false;
+    localHostRoomMode = false;
     roomMembers = [];
     lanClient.disconnect().catch(() => {});
     lanHostIdle.classList.remove('hidden');
@@ -1367,8 +1901,25 @@ btnLanCreate.addEventListener('click', async () => {
   showLanError(null);
   (btnLanCreate as HTMLButtonElement).disabled = true;
   try {
-    const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo);
     lanMatchStarted = false;
+    kothQueue = [];
+    kothDefenderId = null;
+    kothDefenderStreak = 0;
+
+    if (lanClient.isNative) {
+      const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo);
+      localHostRoomMode = false;
+      lanHostRoomName.textContent = `${info.roomName} · 等待好友加入或添加 AI`;
+      lanHostIp.textContent = `${info.ip}:${info.port}`;
+      lanHostCode.textContent = `#${info.roomCode}`;
+    } else {
+      // Browser Host Room mode: full KOTH, 10-game scramble, AI players, VIP spectate, judge cards & betting!
+      localHostRoomMode = true;
+      lanHostRoomName.textContent = `${game.playerNickname} 的本地擂台房 · 可添加 AI 球手`;
+      lanHostIp.textContent = '本地单机/AI 房';
+      lanHostCode.textContent = 'LOCAL';
+    }
+
     roomMembers = [
       {
         clientId: lanClient.clientId,
@@ -1376,11 +1927,9 @@ btnLanCreate.addEventListener('click', async () => {
         role: 'player0',
         avatarEmoji: game.avatarEmoji,
         haloColor: game.avatarHalo,
+        isAI: false,
       },
     ];
-    lanHostRoomName.textContent = `${info.roomName} · 等待好友加入…`;
-    lanHostIp.textContent = `${info.ip}:${info.port}`;
-    lanHostCode.textContent = `#${info.roomCode}`;
     lanHostIdle.classList.add('hidden');
     lanHostActive.classList.remove('hidden');
     lanRoomLobby.classList.remove('hidden');
@@ -1392,8 +1941,58 @@ btnLanCreate.addEventListener('click', async () => {
   }
 });
 
+btnLanAddAi.addEventListener('click', () => {
+  if (!isRoomHost()) return;
+  const nextAi = AI_ROSTER_POOL.find((a) => !roomMembers.some((m) => m.clientId === a.clientId));
+  if (!nextAi) {
+    showToast('房间内 AI 球手已达上限（4 名）', 'info');
+    return;
+  }
+  const p0Taken = roomMembers.some((m) => m.role === 'player0');
+  const p1Taken = roomMembers.some((m) => m.role === 'player1');
+  const role: LanRoomMember['role'] = !p0Taken ? 'player0' : !p1Taken ? 'player1' : 'spectator';
+  roomMembers.push({
+    clientId: nextAi.clientId,
+    name: nextAi.name,
+    role,
+    avatarEmoji: nextAi.avatarEmoji,
+    haloColor: nextAi.haloColor,
+    isAI: true,
+    difficulty: nextAi.difficulty,
+  });
+  if (role === 'spectator') {
+    kothEnabled = true;
+    if (!kothQueue.includes(nextAi.clientId)) kothQueue.push(nextAi.clientId);
+  }
+  showToast(`🤖 已添加 AI 球手「${nextAi.name}」进入${role === 'spectator' ? '观战候补席' : '参赛席'}`, 'good');
+  broadcastRosterFromHost();
+});
+
+btnLanRemoveAi.addEventListener('click', () => {
+  if (!isRoomHost()) return;
+  for (let i = roomMembers.length - 1; i >= 0; i--) {
+    if (roomMembers[i].isAI) {
+      const removed = roomMembers.splice(i, 1)[0];
+      kothQueue = kothQueue.filter((id) => id !== removed.clientId);
+      showToast(`已移除 AI 球手「${removed.name}」`, 'info');
+      broadcastRosterFromHost();
+      return;
+    }
+  }
+});
+
+lanJudgeLimitSelector.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-limit]') as HTMLButtonElement | null;
+  if (!btn?.dataset.limit || btn.disabled || !isRoomHost()) return;
+  const limit = Number(btn.dataset.limit);
+  if (!Number.isFinite(limit)) return;
+  game.setJudgeLimitPerMatch(limit);
+  broadcastRosterFromHost();
+  showToast(`🪧 已设定本房每人每局最多举牌 ${limit} 次`, 'info');
+});
+
 btnChoosePlayer.addEventListener('click', () => {
-  if (lanClient.role === 'host') {
+  if (isRoomHost()) {
     assignDesiredRole(lanClient.clientId, 'player');
     broadcastRosterFromHost();
   } else {
@@ -1402,7 +2001,7 @@ btnChoosePlayer.addEventListener('click', () => {
 });
 
 btnChooseSpectator.addEventListener('click', () => {
-  if (lanClient.role === 'host') {
+  if (isRoomHost()) {
     assignDesiredRole(lanClient.clientId, 'spectator');
     broadcastRosterFromHost();
   } else {
@@ -1410,18 +2009,127 @@ btnChooseSpectator.addEventListener('click', () => {
   }
 });
 
-btnLanStartMatch.addEventListener('click', () => {
-  if (lanClient.role !== 'host') return;
+function memberToArenaContestant(m: LanRoomMember): ArenaContestant {
+  const isMe = m.clientId === lanClient.clientId;
+  return {
+    id: m.clientId,
+    name: isMe ? game.playerNickname || m.name : m.name,
+    isAI: Boolean(m.isAI),
+    difficulty: m.difficulty || 'normal',
+    avatarEmoji: isMe ? game.avatarEmoji : m.avatarEmoji || 'smile',
+    haloColor: isMe ? game.avatarHalo : m.haloColor || 'gold',
+  };
+}
+
+function roomHasAiOrLocalHost(): boolean {
+  return localHostRoomMode || roomMembers.some((m) => m.isAI);
+}
+
+function launchLanMatchFromHost(allowPreMatchBet = true): void {
+  if (!isRoomHost()) return;
   const p0 = roomMembers.find((m) => m.role === 'player0');
   const p1 = roomMembers.find((m) => m.role === 'player1');
   if (!p0 || !p1) {
-    showLanError('需要选手 1 和选手 2 均已入座才能开始比赛！');
+    showLanError('需要选手 1 和选手 2 均已入座才能开始比赛（可点「➕ 增加 AI 球手」）！');
     return;
   }
+
+  const useLocalAiEngine = roomHasAiOrLocalHost();
+  offlineBetMode = useLocalAiEngine;
+  const matchId = `${useLocalAiEngine ? 'arena' : 'lan'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const specs = roomMembers.filter((m) => m.role === 'spectator');
+
+  if (allowPreMatchBet && specs.length > 0) {
+    // Open 12-second Pre-Match Spectator Coin Betting window before break!
+    activeBetMatchId = matchId;
+    activeBetP0Id = p0.clientId;
+    activeBetP1Id = p1.clientId;
+    activeBetP0Name = p0.name;
+    activeBetP1Name = p1.name;
+    activeBetList = [];
+    pendingBetSettledMatchId = '';
+    hostBetSecondsLeft = 12;
+
+    const openPkt: Extract<LanMessage, { type: 'bet-open' }> = {
+      type: 'bet-open',
+      matchId,
+      p0ClientId: p0.clientId,
+      p1ClientId: p1.clientId,
+      p0Name: p0.name,
+      p1Name: p1.name,
+      p0Avatar: p0.avatarEmoji || 'smile',
+      p1Avatar: p1.avatarEmoji || 'cool',
+      p0Streak: kothEnabled && kothDefenderId === p0.clientId ? kothDefenderStreak : 0,
+      durationSec: 12,
+    };
+    if (!useLocalAiEngine) {
+      lanClient.send(openPkt);
+    }
+    openBettingModalFromPacket(openPkt);
+
+    // Waiting AI VIP spectators place lively dynamic odds bets!
+    const aiSpecs = specs.filter((s) => s.isAI);
+    aiSpecs.forEach((sp, idx) => {
+      window.setTimeout(() => {
+        if (activeBetMatchId !== matchId || betModal.classList.contains('hidden')) return;
+        const pick: 0 | 1 = idx === 0 ? (Math.random() < 0.55 ? 0 : 1) : (Math.random() < 0.5 ? 1 : 0);
+        const amount = [50, 80, 100][Math.floor(Math.random() * 3)];
+        activeBetList.push({ clientId: sp.clientId, name: sp.name, pick, amount });
+        if (useLocalAiEngine) renderBettingModalState(hostBetSecondsLeft);
+        else broadcastBetPoolFromHost();
+      }, 900 + idx * 1000);
+    });
+
+    if (hostBetCountdownTimer) window.clearInterval(hostBetCountdownTimer);
+    hostBetCountdownTimer = window.setInterval(() => {
+      hostBetSecondsLeft--;
+      if (useLocalAiEngine) renderBettingModalState(hostBetSecondsLeft);
+      else broadcastBetPoolFromHost();
+      if (hostBetSecondsLeft <= 0) {
+        if (hostBetCountdownTimer) {
+          window.clearInterval(hostBetCountdownTimer);
+          hostBetCountdownTimer = null;
+        }
+        startLanMatchImmediatelyFromHost(matchId);
+      }
+    }, 1000);
+    return;
+  }
+
+  startLanMatchImmediatelyFromHost(matchId);
+}
+
+function startLanMatchImmediatelyFromHost(matchId: string): void {
+  if (hostBetCountdownTimer) {
+    window.clearInterval(hostBetCountdownTimer);
+    hostBetCountdownTimer = null;
+  }
+  const p0 = roomMembers.find((m) => m.role === 'player0');
+  const p1 = roomMembers.find((m) => m.role === 'player1');
+  if (!p0 || !p1) return;
+
+  betModal.classList.add('hidden');
   lanMatchStarted = true;
+
+  if (roomHasAiOrLocalHost()) {
+    const specs = roomMembers.filter((m) => m.role === 'spectator').map(memberToArenaContestant);
+    closeLanLobby(false);
+    game.startArenaMatch({
+      p0: memberToArenaContestant(p0),
+      p1: memberToArenaContestant(p1),
+      spectators: specs,
+      matchId,
+      ruleVariant: game.ruleVariant,
+      matchFormat: game.matchFormat,
+      judgeLimitPerMatch: game.judgeLimitPerMatch,
+    });
+    return;
+  }
+
   broadcastRosterFromHost();
   lanClient.send({
     type: 'start-match',
+    matchId,
     p0ClientId: p0.clientId,
     p1ClientId: p1.clientId,
     hostName: p0.name,
@@ -1433,6 +2141,9 @@ btnLanStartMatch.addEventListener('click', () => {
     matchFormat: game.matchFormat,
     callPocketMode: game.callPocketMode,
     ruleVariant: game.ruleVariant,
+    judgeLimitPerMatch: game.judgeLimitPerMatch,
+    kothEnabled,
+    kothDefenderStreak,
   });
   const mySeat =
     p0.clientId === lanClient.clientId
@@ -1442,6 +2153,7 @@ btnLanStartMatch.addEventListener('click', () => {
         : 'spectator';
   closeLanLobby(false);
   game.startLanMatch(mySeat, p0.name, p1.name, lanClient, p0.clientId, p1.clientId, {
+    matchId,
     p0Avatar: p0.avatarEmoji || 'smile',
     p1Avatar: p1.avatarEmoji || 'cool',
     p0Halo: p0.haloColor || 'gold',
@@ -1449,11 +2161,753 @@ btnLanStartMatch.addEventListener('click', () => {
     matchFormat: game.matchFormat,
     callPocketMode: game.callPocketMode,
     ruleVariant: game.ruleVariant,
+    judgeLimitPerMatch: game.judgeLimitPerMatch,
   });
+}
+
+btnLanStartMatch.addEventListener('click', () => {
+  launchLanMatchFromHost(true);
 });
+
+btnBetHostStart.addEventListener('click', () => {
+  if (!isRoomHost() || !activeBetMatchId) return;
+  startLanMatchImmediatelyFromHost(activeBetMatchId);
+});
+
+// ==================== KOTH SELECTORS, MINI-GAME POOL & BETTING HANDLERS ====================
+
+lanKothSelector.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn || btn.disabled || !isRoomHost()) return;
+  kothEnabled = btn.dataset.koth === '1';
+  if (kothEnabled) {
+    kothQueue = roomMembers.filter((m) => m.role === 'spectator').map((m) => m.clientId);
+  }
+  broadcastRosterFromHost();
+});
+
+// Populate 10-game pool buttons dynamically in LAN Lobby & Solo Demo switcher!
+lanMinigamePoolSelector.innerHTML =
+  '<button type="button" data-mg="random" class="active">🎲 10合1随机</button>' +
+  ALL_MINIGAME_KINDS.map((k) => {
+    const m = MINIGAME_META[k];
+    return `<button type="button" data-mg="${k}">${m.icon} ${m.shortName}</button>`;
+  }).join('');
+
+mgDemoSwitcher.innerHTML = ALL_MINIGAME_KINDS.map((k, idx) => {
+  const m = MINIGAME_META[k];
+  return `<button type="button" data-demo-mg="${k}">${idx + 1}.${m.icon}${m.shortName}</button>`;
+}).join('');
+
+lanMinigamePoolSelector.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!btn?.dataset.mg || btn.disabled || !isRoomHost()) return;
+  miniGamePool = btn.dataset.mg as QueueMiniGamePoolMode;
+  broadcastRosterFromHost();
+});
+
+const miniGameCtrl = new QueueMiniGameController(minigameCanvas, {
+  onSubmitLocal: (sub) => {
+    btnMgSubmit.disabled = true;
+    btnMgSubmit.classList.remove('reflex-go', 'reflex-wait');
+    btnMgSubmit.textContent = '✅ 已锁定，等待其他玩家…';
+    if (!activeMiniGameDemoMode) {
+      if (lanClient.connected && !localHostRoomMode) {
+        lanClient.send({ type: 'minigame-submit', roundId: activeMiniGameRoundId, submission: sub });
+      }
+      if (isRoomHost()) {
+        hostMiniGameSubmissions.set(sub.clientId, sub);
+        if (hostMiniGameSubmissions.size >= hostMiniGameParticipants.length) {
+          finalizeMiniGameOnHost();
+        }
+      }
+    }
+  },
+  onCountdownTick: (secLeft, subCount, total) => {
+    minigameTimer.textContent = `⏳ ${secLeft}s · ${subCount}/${total} 已出手`;
+  },
+  onSimulationFinished: (payload) => {
+    btnMgSubmit.disabled = true;
+    btnMgSubmit.classList.remove('reflex-go', 'reflex-wait');
+    renderMiniGameResults(payload.kind, payload.rankings);
+  },
+  onReflexSignal: (isGreen) => {
+    if (activeMiniGameKind !== 'reflex_pot' || btnMgSubmit.disabled) return;
+    btnMgSubmit.classList.toggle('reflex-go', isGreen);
+    btnMgSubmit.classList.toggle('reflex-wait', !isGreen);
+    btnMgSubmit.textContent = isGreen
+      ? '🟢 绿灯亮！立刻闪电出杆！(Space)'
+      : '🔴 红灯稳住… (提前按判抢跑！)';
+    if (isGreen) {
+      game.sound.playPotChime(6);
+    }
+  },
+});
+
+function formatSliderVal(val: number, unit: string, showPlus = false): string {
+  const sign = showPlus && val > 0 ? '+' : '';
+  return `${sign}${val}${unit}`;
+}
+
+function generateAiMiniGameSubmission(
+  kind: QueueMiniGameKind,
+  botId: string,
+  rp: ReturnType<QueueMiniGameController['getRoundParams']>
+): MiniGameSubmission {
+  if (kind === 'lag') {
+    return { clientId: botId, power: 0.48 + Math.random() * 0.28, angleRad: 0, submittedAt: Date.now() };
+  }
+  if (kind === 'curling') {
+    return {
+      clientId: botId,
+      power: 0.42 + Math.random() * 0.28,
+      angleRad: (Math.random() - 0.5) * 0.22,
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'bullseye') {
+    return {
+      clientId: botId,
+      power: 0.5,
+      angleRad: 0,
+      stopPos: Math.max(0, Math.min(100, rp.bullseyeTarget + (Math.random() - 0.5) * 26)),
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'bank_target') {
+    return {
+      clientId: botId,
+      power: 0.56 + Math.random() * 0.24,
+      angleRad: ((-50 + Math.random() * 14) * Math.PI) / 180,
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'ghost_brake') {
+    return {
+      clientId: botId,
+      power: 0.5,
+      angleRad: 0,
+      stopPos: Math.max(10, Math.min(99, rp.ghostTarget + (Math.random() - 0.5) * 18)),
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'pinball_slots') {
+    return {
+      clientId: botId,
+      power: 0.25 + Math.random() * 0.5,
+      angleRad: (Math.random() - 0.5) * 0.35,
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'speed_mash') {
+    const botTaps = 14 + Math.floor(Math.random() * 16);
+    return { clientId: botId, power: botTaps / 35, angleRad: 0, stopPos: botTaps, submittedAt: Date.now() };
+  }
+  if (kind === 'spin_curve') {
+    const sign = Math.random() > 0.5 ? 1 : -1;
+    return {
+      clientId: botId,
+      power: 0.54 + Math.random() * 0.22,
+      angleRad: sign * (0.48 + Math.random() * 0.34),
+      submittedAt: Date.now(),
+    };
+  }
+  if (kind === 'reflex_pot') {
+    const botMs = 210 + Math.round(Math.random() * 230);
+    return { clientId: botId, power: 0.8, angleRad: 0, stopPos: botMs, submittedAt: Date.now() };
+  }
+  return { clientId: botId, power: 0.40 + Math.random() * 0.34, angleRad: 0, submittedAt: Date.now() };
+}
+
+function openMiniGameSession(
+  roundId: string,
+  kind: QueueMiniGameKind,
+  participants: MiniGameParticipant[],
+  durationSec: number,
+  isDemo: boolean,
+  roundSeed = Date.now()
+): void {
+  activeMiniGameRoundId = roundId;
+  activeMiniGameSeed = roundSeed;
+  activeMiniGameKind = kind;
+  activeMiniGameDemoMode = isDemo;
+  const meta = MINIGAME_META[kind];
+
+  minigameTitle.textContent = `${meta.icon} ${meta.name}`;
+  minigameSub.textContent = `${meta.subtitle}（${meta.actionHint}）`;
+  minigameResults.classList.add('hidden');
+  minigameResults.innerHTML = '';
+  minigameControls.classList.remove('hidden');
+  btnCloseMinigame.classList.toggle('hidden', !isDemo);
+  mgDemoSwitcher.classList.toggle('hidden', !isDemo);
+  mgDemoSwitcher.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.demoMg === kind);
+  });
+
+  if (meta.slider1) {
+    mgAngleRow.classList.remove('hidden');
+    mgAngleLabel.textContent = meta.slider1.label;
+    mgAngleSlider.min = String(meta.slider1.min);
+    mgAngleSlider.max = String(meta.slider1.max);
+    mgAngleSlider.step = String(meta.slider1.step);
+    mgAngleSlider.value = String(meta.slider1.defaultVal);
+    mgAngleVal.textContent = formatSliderVal(
+      meta.slider1.defaultVal,
+      meta.slider1.unit,
+      meta.slider1.min < 0
+    );
+  } else {
+    mgAngleRow.classList.add('hidden');
+  }
+
+  if (meta.slider2) {
+    mgPowerRow.classList.remove('hidden');
+    mgPowerLabel.textContent = meta.slider2.label;
+    mgPowerSlider.min = String(meta.slider2.min);
+    mgPowerSlider.max = String(meta.slider2.max);
+    mgPowerSlider.step = String(meta.slider2.step);
+    mgPowerSlider.value = String(meta.slider2.defaultVal);
+    mgPowerVal.textContent = formatSliderVal(
+      meta.slider2.defaultVal,
+      meta.slider2.unit,
+      meta.slider2.min < 0
+    );
+  } else {
+    mgPowerRow.classList.add('hidden');
+  }
+
+  btnMgSubmit.disabled = false;
+  btnMgSubmit.classList.remove('reflex-go', 'reflex-wait');
+  if (kind === 'reflex_pot') btnMgSubmit.classList.add('reflex-wait');
+  btnMgSubmit.textContent = meta.buttonText;
+
+  minigameModal.classList.remove('hidden');
+  const myId = isDemo ? 'local_demo' : lanClient.clientId;
+  miniGameCtrl.start(kind, participants, myId, durationSec, roundSeed);
+
+  // Schedule AI bot moves automatically in Solo Demo OR for any AI members in the Room Lobby!
+  const rp = miniGameCtrl.getRoundParams();
+  const aiBots = isDemo
+    ? participants.filter((p) => p.clientId !== myId)
+    : isRoomHost()
+      ? participants.filter((p) => roomMembers.some((m) => m.clientId === p.clientId && m.isAI))
+      : [];
+  aiBots.forEach((bot, idx) => {
+    const delayMs =
+      kind === 'reflex_pot'
+        ? Math.round(rp.reflexGoDelaySec * 1000 + 240 + Math.random() * 240)
+        : kind === 'speed_mash'
+          ? (durationSec - 0.3) * 1000
+          : 1500 + idx * 750;
+    window.setTimeout(() => {
+      if (activeMiniGameRoundId !== roundId) return;
+      const sub = generateAiMiniGameSubmission(kind, bot.clientId, rp);
+      miniGameCtrl.recordSubmission(sub);
+      if (!isDemo && isRoomHost()) {
+        hostMiniGameSubmissions.set(sub.clientId, sub);
+        if (lanClient.role === 'host' && !localHostRoomMode) {
+          lanClient.send({ type: 'minigame-submit', roundId, submission: sub });
+        }
+        if (hostMiniGameSubmissions.size >= hostMiniGameParticipants.length) {
+          finalizeMiniGameOnHost();
+        }
+      }
+    }, delayMs);
+  });
+}
+
+function finalizeMiniGameOnHost(): void {
+  if (!isRoomHost() || !activeMiniGameRoundId) return;
+  if (hostMiniGameTimer) {
+    window.clearTimeout(hostMiniGameTimer);
+    hostMiniGameTimer = null;
+  }
+  const allSubs = Array.from(hostMiniGameSubmissions.values());
+  const rankings = resolveMiniGameRankings(
+    activeMiniGameKind,
+    hostMiniGameParticipants,
+    hostMiniGameSubmissions,
+    activeMiniGameSeed
+  );
+  const orderedClientIds = rankings.map((r) => r.clientId);
+
+  // Apply authoritative King of the Hill seat order: #1 -> player0 (擂主), #2 -> player1 (挑战者), #3+ -> kothQueue!
+  for (const m of roomMembers) {
+    const rankIdx = orderedClientIds.indexOf(m.clientId);
+    if (rankIdx === 0) m.role = 'player0';
+    else if (rankIdx === 1) m.role = 'player1';
+    else m.role = 'spectator';
+  }
+  kothDefenderId = orderedClientIds[0] ?? null;
+  kothDefenderStreak = 0;
+  kothQueue = orderedClientIds.slice(2);
+
+  if (lanClient.role === 'host' && !localHostRoomMode) {
+    lanClient.send({
+      type: 'minigame-resolve',
+      roundId: activeMiniGameRoundId,
+      roundSeed: activeMiniGameSeed,
+      kind: activeMiniGameKind,
+      submissions: allSubs,
+      rankings,
+      orderedClientIds,
+    });
+  }
+  broadcastRosterFromHost();
+  miniGameCtrl.forceBeginSimulationWith(allSubs);
+}
+
+function renderMiniGameResults(kind: QueueMiniGameKind, rankings: MiniGameRankEntry[]): void {
+  const medals = ['🥇', '🥈', '🥉'];
+  const roleLabel = (idx: number) =>
+    idx === 0 ? '👑 擂主上桌 (选手1)' : idx === 1 ? '⚔️ 挑战者上桌 (选手2)' : `🪑 VIP 观战候补 #${idx - 1}`;
+  minigameResults.innerHTML = `
+    <div class="mg-res-title">🏆 ${MINIGAME_META[kind].name} · 顺位结果</div>
+    <div class="mg-res-list">
+      ${rankings
+        .map(
+          (r, idx) => `
+          <div class="mg-res-row ${idx < 2 ? 'top-seat' : ''}">
+            <span class="mg-res-rank">${medals[idx] || `#${r.rank}`} ${escapeHtml(r.name)}</span>
+            <span class="mg-res-metric">${escapeHtml(r.metricLabel)}</span>
+            <span class="mg-res-seat">${roleLabel(idx)}</span>
+          </div>`
+        )
+        .join('')}
+    </div>
+    <div class="mg-res-actions">
+      ${
+        activeMiniGameDemoMode
+          ? '<button type="button" class="primary-btn" id="btn-mg-demo-again">🎲 随机再玩一局</button><button type="button" class="secondary-btn" id="btn-mg-done-close">关闭试玩</button>'
+          : isRoomHost()
+            ? '<button type="button" class="primary-btn" id="btn-mg-room-launch">⚔️ 按新顺位进入竞猜 & 开战！</button><button type="button" class="secondary-btn" id="btn-mg-done-close">返回房间大厅</button>'
+            : '<button type="button" class="primary-btn" id="btn-mg-done-close">确认顺位并返回大厅</button>'
+      }
+    </div>`;
+  minigameResults.classList.remove('hidden');
+  btnCloseMinigame.classList.remove('hidden');
+
+  document.getElementById('btn-mg-done-close')?.addEventListener('click', () => {
+    miniGameCtrl.stop();
+    minigameModal.classList.add('hidden');
+  });
+  document.getElementById('btn-mg-room-launch')?.addEventListener('click', () => {
+    miniGameCtrl.stop();
+    minigameModal.classList.add('hidden');
+    launchLanMatchFromHost(true);
+  });
+  document.getElementById('btn-mg-demo-again')?.addEventListener('click', () => {
+    launchDemoMiniGame(pickMiniGameFromPool('random', Date.now() + Math.floor(Math.random() * 99)));
+  });
+}
+
+function launchDemoMiniGame(kind: QueueMiniGameKind): void {
+  const participants: MiniGameParticipant[] = [
+    {
+      clientId: 'local_demo',
+      name: game.playerNickname || '我',
+      avatarEmoji: game.avatarEmoji,
+      haloColor: game.avatarHalo,
+    },
+    { clientId: 'bot_1', name: '墨镜球王', avatarEmoji: 'cool', haloColor: 'emerald' },
+    { clientId: 'bot_2', name: '机械大师', avatarEmoji: 'robot', haloColor: 'violet' },
+  ];
+  const seed = Math.floor(Date.now() + Math.random() * 100000);
+  openMiniGameSession(
+    `demo_${Date.now()}`,
+    kind,
+    participants,
+    MINIGAME_META[kind].durationSec,
+    true,
+    seed
+  );
+}
+
+btnLanRunMinigame.addEventListener('click', () => {
+  if (!isRoomHost() || roomMembers.length < 2) return;
+  const seed = Math.floor(Date.now() + Math.random() * 100000);
+  const kind = pickMiniGameFromPool(miniGamePool, seed);
+  const roundId = `mg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const participants: MiniGameParticipant[] = roomMembers.map((m) => ({
+    clientId: m.clientId,
+    name: m.name,
+    avatarEmoji: m.avatarEmoji,
+    haloColor: m.haloColor,
+  }));
+  hostMiniGameParticipants = participants;
+  hostMiniGameSubmissions = new Map();
+  const durationSec = MINIGAME_META[kind].durationSec;
+
+  if (lanClient.role === 'host' && !localHostRoomMode) {
+    lanClient.send({
+      type: 'minigame-start',
+      roundId,
+      roundSeed: seed,
+      kind,
+      participants,
+      durationSec,
+    });
+  }
+  openMiniGameSession(roundId, kind, participants, durationSec, false, seed);
+
+  if (hostMiniGameTimer) window.clearTimeout(hostMiniGameTimer);
+  hostMiniGameTimer = window.setTimeout(() => {
+    finalizeMiniGameOnHost();
+  }, (durationSec + 0.45) * 1000);
+});
+
+btnLanDemoMinigame.addEventListener('click', () => {
+  launchDemoMiniGame(pickMiniGameFromPool('random', Date.now()));
+});
+btnCloseMinigame.addEventListener('click', () => {
+  miniGameCtrl.stop();
+  minigameModal.classList.add('hidden');
+});
+mgAngleSlider.addEventListener('input', () => {
+  const val = Number(mgAngleSlider.value);
+  const s1 = MINIGAME_META[activeMiniGameKind].slider1;
+  mgAngleVal.textContent = formatSliderVal(val, s1?.unit || '°', (s1?.min ?? 0) < 0);
+  miniGameCtrl.setSlider1(val);
+});
+mgPowerSlider.addEventListener('input', () => {
+  const val = Number(mgPowerSlider.value);
+  const s2 = MINIGAME_META[activeMiniGameKind].slider2;
+  mgPowerVal.textContent = formatSliderVal(val, s2?.unit || '%', (s2?.min ?? 0) < 0);
+  miniGameCtrl.setSlider2(val);
+});
+const triggerMiniGameButton = () => {
+  const meta = MINIGAME_META[activeMiniGameKind];
+  const rawSoundPower =
+    meta.isMash || activeMiniGameKind === 'pinball_slots' || !meta.slider2
+      ? 0.55
+      : Math.max(0.15, Math.min(1, Number(mgPowerSlider.value) / 100));
+  game.sound.playCueStrike(rawSoundPower);
+  miniGameCtrl.submitLocalAction();
+  if (meta.isMash) {
+    btnMgSubmit.textContent = `💥 狂点蓄力！已猛击 ${miniGameCtrl.getMashCount()} 次！`;
+  }
+};
+btnMgSubmit.addEventListener('click', triggerMiniGameButton);
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !minigameModal.classList.contains('hidden') && !btnMgSubmit.disabled) {
+    if (e.repeat && !MINIGAME_META[activeMiniGameKind].isMash) return;
+    e.preventDefault();
+    triggerMiniGameButton();
+  }
+});
+mgDemoSwitcher.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-demo-mg]') as HTMLButtonElement | null;
+  if (!btn?.dataset.demoMg) return;
+  launchDemoMiniGame(btn.dataset.demoMg as QueueMiniGameKind);
+});
+
+// ==================== PRE-MATCH SPECTATOR COIN BETTING LOGIC ====================
+
+function openBettingModalFromPacket(msg: Extract<LanMessage, { type: 'bet-open' }>): void {
+  activeBetMatchId = msg.matchId;
+  activeBetP0Id = msg.p0ClientId;
+  activeBetP1Id = msg.p1ClientId;
+  activeBetP0Name = msg.p0Name;
+  activeBetP1Name = msg.p1Name;
+  activeBetList = [];
+  localBetLocked = false;
+  selectedBetPick = 0;
+
+  betP0Avatar.textContent = (msg.p0Avatar && AVATAR_EMOJIS[msg.p0Avatar]?.icon) || '😃';
+  betP1Avatar.textContent = (msg.p1Avatar && AVATAR_EMOJIS[msg.p1Avatar]?.icon) || '😎';
+  betP0Name.textContent = `${msg.p0Name}${msg.p0Streak && msg.p0Streak > 0 ? ` 👑${msg.p0Streak}连擂` : ''}`;
+  betP1Name.textContent = msg.p1Name;
+  btnBetPick0.textContent = `支持 ${msg.p0Name}`;
+  btnBetPick1.textContent = `支持 ${msg.p1Name}`;
+
+  const isPlayer = lanClient.clientId === msg.p0ClientId || lanClient.clientId === msg.p1ClientId;
+  betSpectatorBox.classList.toggle('hidden', isPlayer);
+  betPlayerNotice.classList.toggle('hidden', !isPlayer);
+  btnBetHostStart.classList.toggle('hidden', !isRoomHost());
+
+  renderBettingModalState(msg.durationSec);
+  betModal.classList.remove('hidden');
+}
+
+function computeBetMultipliers(bets: BetRecord[]): [number, number, number, number] {
+  let pool0 = 0;
+  let pool1 = 0;
+  for (const b of bets) {
+    if (b.pick === 0) pool0 += b.amount;
+    else pool1 += b.amount;
+  }
+  const total = pool0 + pool1;
+  const mult0 = pool0 > 0 && pool1 > 0 ? Math.min(5, total / pool0) : 1.8;
+  const mult1 = pool0 > 0 && pool1 > 0 ? Math.min(5, total / pool1) : 1.8;
+  return [pool0, pool1, mult0, mult1];
+}
+
+function renderBettingModalState(secondsLeft: number): void {
+  betTimerPill.textContent = `⏳ ${Math.max(0, secondsLeft)}s 后开球`;
+  const [pool0, pool1, mult0, mult1] = computeBetMultipliers(activeBetList);
+  betP0Pool.textContent = `彩池 ${pool0} 币 · 预计 ${mult0.toFixed(2)}×`;
+  betP1Pool.textContent = `彩池 ${pool1} 币 · 预计 ${mult1.toFixed(2)}×`;
+
+  const wSummary = SecureWallet.getCachedSummary();
+  const bal = wSummary.balance;
+  betMyBalance.textContent = wSummary.testMode ? '∞' : String(bal);
+  btnBetPick0.classList.toggle('active', selectedBetPick === 0);
+  btnBetPick1.classList.toggle('active', selectedBetPick === 1);
+  betCardP0.classList.toggle('picked', selectedBetPick === 0);
+  betCardP1.classList.toggle('picked', selectedBetPick === 1);
+  betChipsRow.querySelectorAll('button').forEach((b) => {
+    const amt = Number(b.dataset.amt);
+    b.classList.toggle('active', amt === selectedBetAmount);
+    (b as HTMLButtonElement).disabled = localBetLocked || bal < amt;
+  });
+
+  btnBetLock.disabled = localBetLocked || bal < selectedBetAmount;
+  btnBetLock.textContent = localBetLocked
+    ? '✅ 已加密锁定下注 · 等待开球结算'
+    : bal < selectedBetAmount
+      ? '余额不足（打残局/AI可赚币）'
+      : `🪙 锁定下注 ${selectedBetAmount} 币（支持 ${selectedBetPick === 0 ? activeBetP0Name : activeBetP1Name}）`;
+
+  if (activeBetList.length === 0) {
+    betLiveList.innerHTML = '暂无观战者下注，快抢头彩！';
+  } else {
+    betLiveList.innerHTML = activeBetList
+      .map(
+        (b) =>
+          `<span class="bet-pill">${escapeHtml(b.name)} 押 <strong>${escapeHtml(b.pick === 0 ? activeBetP0Name : activeBetP1Name)}</strong> ${b.amount}🪙</span>`
+      )
+      .join('');
+  }
+}
+
+function broadcastBetPoolFromHost(): void {
+  if (lanClient.role !== 'host') return;
+  lanClient.send({
+    type: 'bet-pool-update',
+    matchId: activeBetMatchId,
+    bets: activeBetList,
+    secondsLeft: hostBetSecondsLeft,
+  });
+  renderBettingModalState(hostBetSecondsLeft);
+}
+
+btnBetPick0.addEventListener('click', () => {
+  if (localBetLocked) return;
+  selectedBetPick = 0;
+  renderBettingModalState(hostBetSecondsLeft || 10);
+});
+btnBetPick1.addEventListener('click', () => {
+  if (localBetLocked) return;
+  selectedBetPick = 1;
+  renderBettingModalState(hostBetSecondsLeft || 10);
+});
+betChipsRow.addEventListener('click', (e) => {
+  if (localBetLocked) return;
+  const btn = (e.target as HTMLElement).closest('button[data-amt]') as HTMLButtonElement | null;
+  if (!btn?.dataset.amt || btn.disabled) return;
+  selectedBetAmount = Number(btn.dataset.amt);
+  renderBettingModalState(hostBetSecondsLeft || 10);
+});
+btnBetLock.addEventListener('click', async () => {
+  if (localBetLocked || !activeBetMatchId) return;
+  const res = await SecureWallet.lockBet(activeBetMatchId, selectedBetAmount, selectedBetPick);
+  if (!res.ok) {
+    showToast(`❌ ${res.message || '下注失败'}`, 'foul');
+    return;
+  }
+  localBetLocked = true;
+  const rec: BetRecord = {
+    clientId: lanClient.clientId,
+    name: game.playerNickname || '观战者',
+    pick: selectedBetPick,
+    amount: selectedBetAmount,
+  };
+  if (offlineBetMode) {
+    activeBetList.push(rec);
+    renderBettingModalState(hostBetSecondsLeft || 5);
+  } else if (lanClient.role === 'host') {
+    activeBetList.push(rec);
+    broadcastBetPoolFromHost();
+  } else {
+    lanClient.send({
+      type: 'bet-place',
+      matchId: activeBetMatchId,
+      clientId: rec.clientId,
+      name: rec.name,
+      pick: rec.pick,
+      amount: rec.amount,
+    });
+  }
+  showToast(`🪙 已加密锁定下注 ${selectedBetAmount} 奖励币！（余 ${res.balance} 币）`, 'good');
+  renderBettingModalState(hostBetSecondsLeft || 5);
+});
+
+function handleLanSeriesFinished(matchId: string, winnerIndex: 0 | 1): void {
+  if (lanClient.role !== 'host') return;
+
+  // 1. Authoritatively settle Pre-Match Spectator Betting Pool!
+  if (activeBetMatchId === matchId && activeBetList.length > 0 && pendingBetSettledMatchId !== matchId) {
+    pendingBetSettledMatchId = matchId;
+    const [pool0, pool1, mult0, mult1] = computeBetMultipliers(activeBetList);
+    const winMult = winnerIndex === 0 ? mult0 : mult1;
+    const payouts = activeBetList.map((b) => {
+      const won = b.pick === winnerIndex;
+      const payout = won ? Math.max(b.amount, Math.round(b.amount * winMult)) : 0;
+      return {
+        clientId: b.clientId,
+        name: b.name,
+        pick: b.pick,
+        wager: b.amount,
+        won,
+        payout,
+      };
+    });
+    const settlePkt: Extract<LanMessage, { type: 'bet-settle' }> = {
+      type: 'bet-settle',
+      matchId,
+      winnerIndex,
+      payouts,
+    };
+    lanClient.send(settlePkt);
+    applyBetSettlementPacket(settlePkt);
+    void pool0;
+    void pool1;
+  }
+
+  // 2. King of the Hill Automatic Queue Rotation (winner defends, loser joins back of queue, #1 challenger steps up!)
+  if (kothEnabled) {
+    const p0 = roomMembers.find((m) => m.role === 'player0');
+    const p1 = roomMembers.find((m) => m.role === 'player1');
+    if (p0 && p1) {
+      const winner = winnerIndex === 0 ? p0 : p1;
+      const loser = winnerIndex === 0 ? p1 : p0;
+      if (kothDefenderId === winner.clientId) {
+        kothDefenderStreak++;
+      } else {
+        kothDefenderId = winner.clientId;
+        kothDefenderStreak = 1;
+      }
+
+      if (kothQueue.length > 0) {
+        const nextChallengerId = kothQueue.shift()!;
+        const nextChallenger = roomMembers.find((m) => m.clientId === nextChallengerId);
+        if (nextChallenger) {
+          winner.role = 'player0';
+          loser.role = 'spectator';
+          nextChallenger.role = 'player1';
+          kothQueue.push(loser.clientId);
+          showToast(
+            `👑 ${winner.name} 守擂成功（${kothDefenderStreak} 连擂）！下一位挑战者 ${nextChallenger.name} 准备上桌！`,
+            'win'
+          );
+        }
+      }
+      broadcastRosterFromHost();
+    }
+  }
+}
+
+function applyBetSettlementPacket(msg: Extract<LanMessage, { type: 'bet-settle' }>): void {
+  const mine = msg.payouts.find((p) => p.clientId === lanClient.clientId);
+  if (mine) {
+    SecureWallet.settleBet(msg.matchId, mine.won, mine.payout)
+      .then((res) => {
+        if (mine.won) {
+          showToast(`🎉 竞猜神预测！派彩 +${res.delta} 奖励币！（当前余额 ${res.balance} 🪙）`, 'win');
+        } else {
+          showToast(`😅 本局竞猜未中（下注 ${mine.wager} 币），下局再杀回来！`, 'info');
+        }
+      })
+      .catch(() => {});
+  }
+  const winners = msg.payouts.filter((p) => p.won);
+  if (winners.length > 0 && !mine) {
+    showToast(
+      `🪙 竞猜开奖：${winners.map((w) => `${w.name}(+${w.payout})`).join('、')} 猜中瓜分彩池！`,
+      'good'
+    );
+  }
+}
+
+// ==================== SPECTATOR JUDGE CARDS & UNIFIED ARENA FINISH ====================
+btnSpecJudge.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const avail = game.getJudgeAvailability();
+  if (!avail.canJudge) {
+    judgeScorePopover.classList.add('hidden');
+    if (avail.reason) showToast(`🪧 ${avail.reason}`, 'info');
+    return;
+  }
+  judgeScorePopover.classList.toggle('hidden');
+});
+judgeScoreBtns.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-score]') as HTMLButtonElement | null;
+  if (!btn?.dataset.score || btn.disabled) return;
+  const score = Number(btn.dataset.score);
+  const tag = btn.dataset.tag || '👏漂亮';
+  judgeScorePopover.classList.add('hidden');
+  game.submitSpectatorJudge(score, tag);
+});
+btnSpecFast.addEventListener('click', () => game.toggleSpectateFastForward());
+
+function handleUnifiedArenaMatchFinished(matchId: string, winnerIndex: 0 | 1): void {
+  // 1. Settle local human's encrypted SecureWallet bet if they bet as VIP spectator!
+  if (activeBetMatchId === matchId && activeBetList.length > 0 && pendingBetSettledMatchId !== matchId) {
+    pendingBetSettledMatchId = matchId;
+    const [, , mult0, mult1] = computeBetMultipliers(activeBetList);
+    const winMult = winnerIndex === 0 ? mult0 : mult1;
+    const mine = activeBetList.find((b) => b.clientId === lanClient.clientId);
+    if (mine) {
+      const won = mine.pick === winnerIndex;
+      const payout = won ? Math.max(mine.amount, Math.round(mine.amount * winMult)) : 0;
+      SecureWallet.settleBet(matchId, won, payout)
+        .then((res) => {
+          if (won) {
+            showToast(`🎉 擂台竞猜猜中！加密派彩 +${res.delta} 奖励币！（余额 ${res.balance} 🪙）`, 'win');
+          } else {
+            showToast(`😅 本轮竞猜未中（押 ${mine.amount} 币），下轮再杀回来！`, 'info');
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  // 2. Automatic King of the Hill Seat Rotation inside unified roomMembers!
+  if (kothEnabled) {
+    const p0 = roomMembers.find((m) => m.role === 'player0');
+    const p1 = roomMembers.find((m) => m.role === 'player1');
+    if (p0 && p1) {
+      const winner = winnerIndex === 0 ? p0 : p1;
+      const loser = winnerIndex === 0 ? p1 : p0;
+      if (kothDefenderId === winner.clientId) {
+        kothDefenderStreak++;
+      } else {
+        kothDefenderId = winner.clientId;
+        kothDefenderStreak = 1;
+      }
+
+      if (kothQueue.length > 0) {
+        const nextChallengerId = kothQueue.shift()!;
+        const nextChallenger = roomMembers.find((m) => m.clientId === nextChallengerId);
+        if (nextChallenger) {
+          winner.role = 'player0';
+          loser.role = 'spectator';
+          nextChallenger.role = 'player1';
+          kothQueue.push(loser.clientId);
+          showToast(
+            `👑 ${winner.name} 守擂成功（${kothDefenderStreak} 连擂）！下轮由 ${nextChallenger.name} 上桌挑战！`,
+            'win'
+          );
+        }
+      }
+      broadcastRosterFromHost();
+    }
+  }
+}
 
 btnLanLeaveRoom.addEventListener('click', async () => {
   lanMatchStarted = false;
+  localHostRoomMode = false;
   roomMembers = [];
   await lanClient.disconnect();
   lanHostIdle.classList.remove('hidden');
@@ -1513,6 +2967,11 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (game.practiceEditMode && game.rules.mode === 'practice') {
+    game.selectPracticeEditBallAtScreen(e.clientX, e.clientY);
+    return;
+  }
+
   if (game.phase === 'ball-in-hand') {
     // Trackpad-style relative placement: DO NOT jump the cue ball under the finger!
     // Simply record where the finger started on the table plane.
@@ -1544,6 +3003,12 @@ canvasEl.addEventListener('pointermove', (e) => {
       game.adjustCameraZoom((lastPinchDist - dist) * 0.0045);
     }
     lastPinchDist = dist;
+    return;
+  }
+
+  if (game.practiceEditMode && game.rules.mode === 'practice') {
+    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+    if (pt) game.dragPracticeEditBallTo(pt.x, pt.z);
     return;
   }
 
@@ -1608,6 +3073,9 @@ const releaseCanvasPointer = (e: PointerEvent) => {
         game.setCalledPocket(pk);
       }
     }
+  }
+  if (game.practiceEditMode) {
+    game.releasePracticeEditBall();
   }
   if (canvasTapStart && canvasTapStart.pointerId === e.pointerId) {
     canvasTapStart = null;
@@ -1762,8 +3230,238 @@ btnEmoteToggle.addEventListener('click', (e) => {
 emotePicker.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.emote) return;
-  game.sendEmote(btn.dataset.emote);
+  game.sendEmote(btn.dataset.emote, getActiveDanmakuSkinId());
   emotePicker.classList.add('hidden');
+});
+
+// Populate Felt, Cue, and Danmaku Selectors dynamically (including all 12 Boutique Shop skins!)
+feltSelector.innerHTML = (Object.keys(FELT_THEMES) as FeltTheme[])
+  .map((id) => `<button type="button" data-felt="${id}">${escapeHtml(FELT_THEMES[id].name)}</button>`)
+  .join('');
+
+cueSelector.innerHTML = (Object.keys(CUE_SKINS) as CueSkin[])
+  .map((id) => `<button type="button" data-cue="${id}">${escapeHtml(CUE_SKINS[id].name)}</button>`)
+  .join('');
+
+function renderDanmakuSkinSelector(): void {
+  const active = getActiveDanmakuSkinId();
+  const snap = game.getHudSnapshot();
+  const owned = new Set(snap.walletSummary.ownedSkins ?? []);
+  danmakuSkinSelector.innerHTML = listDanmakuSkins()
+    .map((s) => {
+      const locked = Boolean(!snap.testModeActive && s.shopItemId && !owned.has(s.shopItemId));
+      return `<button type="button" data-dskin="${escapeHtml(s.id)}" class="${s.id === active ? 'active' : ''} ${locked ? 'locked-opt' : ''}" title="${escapeHtml(s.desc)}">${s.badge} ${escapeHtml(s.name)}</button>`;
+    })
+    .join('');
+}
+renderDanmakuSkinSelector();
+danmakuSkinSelector.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-dskin]') as HTMLButtonElement | null;
+  if (!btn?.dataset.dskin) return;
+  const target = getDanmakuSkin(btn.dataset.dskin);
+  const owned = game.getHudSnapshot().walletSummary.ownedSkins ?? [];
+  if (!game.isTestMode() && target.shopItemId && !owned.includes(target.shopItemId)) {
+    const shopItem = getShopItemBySkin('danmaku', target.id);
+    if (shopItem) {
+      settingsModal.classList.add('hidden');
+      openShopModal('danmaku', shopItem.id);
+      return;
+    }
+  }
+  const skin = setActiveDanmakuSkin(btn.dataset.dskin as DanmakuSkinId);
+  renderDanmakuSkinSelector();
+  showToast(`💬 弹幕皮肤已切换为：${skin.badge} ${skin.name}`, 'info');
+  if (!game.inMenu) {
+    danmaku.fire({
+      text: `${skin.badge} 弹幕皮肤「${skin.name}」已生效！`,
+      senderName: game.playerNickname,
+      senderRole: 'p0',
+      skinId: skin.id,
+    });
+  }
+});
+
+// ==================== 3D BOUTIQUE SKIN SHOP SYSTEM ====================
+const shopPreview = new ShopPreview3D(shop3dCanvas, shopDanmakuOverlay);
+let activeShopCategory: ShopCategory = 'cue';
+let selectedShopItem: ShopItemDef = SHOP_CATALOG[0];
+
+const RARITY_LABELS: Record<ShopItemDef['rarity'], string> = {
+  rare: '✨ 珍稀典藏',
+  epic: '💎 史诗限定',
+  legendary: '👑 传奇臻品',
+};
+
+function isShopItemEquipped(item: ShopItemDef, snap: HudSnapshot): boolean {
+  if (item.category === 'cue') return snap.cueSkin === item.skinId;
+  if (item.category === 'felt') return snap.feltTheme === item.skinId;
+  return getActiveDanmakuSkinId() === item.skinId;
+}
+
+function equipShopItem(item: ShopItemDef): void {
+  if (item.category === 'cue') {
+    if (game.setCueSkin(item.skinId as CueSkin)) {
+      showToast(`🎱 已装备球杆：${item.icon} ${item.name}`, 'good');
+    }
+  } else if (item.category === 'felt') {
+    if (game.setFeltTheme(item.skinId as FeltTheme)) {
+      showToast(`🟩 已装备球桌：${item.icon} ${item.name}`, 'good');
+    }
+  } else {
+    setActiveDanmakuSkin(item.skinId as DanmakuSkinId);
+    renderDanmakuSkinSelector();
+    showToast(`💬 已装备弹幕皮肤：${item.icon} ${item.name}`, 'good');
+  }
+  renderShopModal();
+}
+
+function renderShopModal(): void {
+  const snap = game.getHudSnapshot();
+  const isTest = snap.testModeActive;
+  const bal = snap.walletSummary.balance;
+  const ownedSet = new Set(snap.walletSummary.ownedSkins ?? []);
+  const allOwned = SHOP_CATALOG.every((it) => ownedSet.has(it.id));
+
+  shopWalletBalance.textContent = isTest ? '∞' : String(bal);
+  btnShopUnlockAll.classList.toggle('hidden', !isTest || allOwned);
+  btnShopExitTest.classList.toggle('hidden', !isTest);
+
+  shopTabs.querySelectorAll('button[data-cat]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-cat') === activeShopCategory);
+  });
+
+  const items = getShopItemsByCategory(activeShopCategory);
+  if (!items.some((it) => it.id === selectedShopItem.id)) {
+    selectedShopItem = items[0];
+    shopPreview.showItem(selectedShopItem);
+  }
+
+  shopItemGrid.innerHTML = items
+    .map((it) => {
+      const owned = ownedSet.has(it.id);
+      const equipped = (owned || isTest) && isShopItemEquipped(it, snap);
+      const selected = it.id === selectedShopItem.id;
+      const statusHtml = equipped
+        ? '<span class="shop-pill equipped">★ 装备中</span>'
+        : owned
+          ? '<span class="shop-pill owned">✓ 已拥有</span>'
+          : `<span class="shop-pill price">🪙 ${it.price}</span>`;
+      return `
+        <button type="button" class="shop-item-card rarity-${it.rarity} ${selected ? 'selected' : ''} ${owned ? 'is-owned' : ''}" data-shop-id="${escapeHtml(it.id)}" style="--item-accent:${it.accentColor}">
+          <div class="shop-item-top">
+            <span class="shop-item-icon">${it.icon}</span>
+            ${statusHtml}
+          </div>
+          <div class="shop-item-name">${escapeHtml(it.name)}</div>
+          <div class="shop-item-tagline">${escapeHtml(it.tagline)}</div>
+        </button>`;
+    })
+    .join('');
+
+  // Detail & action CTA for currently showcased item
+  const cur = selectedShopItem;
+  const curOwned = ownedSet.has(cur.id);
+  const curEquipped = (curOwned || isTest) && isShopItemEquipped(cur, snap);
+  shopPreviewRarity.textContent = RARITY_LABELS[cur.rarity];
+  shopPreviewRarity.className = `shop-rarity-badge rarity-${cur.rarity}`;
+  shopDetailName.textContent = `${cur.icon} ${cur.name}`;
+  shopDetailTagline.textContent = cur.tagline;
+  shopDetailDesc.textContent = cur.desc;
+
+  if (curEquipped) {
+    btnShopAction.disabled = true;
+    btnShopAction.className = 'secondary-btn shop-action-btn';
+    btnShopAction.textContent = '✅ 当前已装备';
+  } else if (curOwned) {
+    btnShopAction.disabled = false;
+    btnShopAction.className = 'primary-btn shop-action-btn equip-ready';
+    btnShopAction.textContent = '✨ 立即装备';
+  } else if (isTest) {
+    btnShopAction.disabled = false;
+    btnShopAction.className = 'primary-btn shop-action-btn buy-ready';
+    btnShopAction.textContent = `🧪 测试购买并装备 (🪙 ${cur.price})`;
+  } else if (bal >= cur.price) {
+    btnShopAction.disabled = false;
+    btnShopAction.className = 'primary-btn shop-action-btn buy-ready';
+    btnShopAction.textContent = `🪙 ${cur.price} 购买并装备`;
+  } else {
+    btnShopAction.disabled = true;
+    btnShopAction.className = 'secondary-btn shop-action-btn';
+    btnShopAction.textContent = `🪙 需 ${cur.price} 币（还差 ${cur.price - bal}）`;
+  }
+}
+
+function openShopModal(category: ShopCategory = 'cue', focusItemId?: string): void {
+  activeShopCategory = category;
+  const list = getShopItemsByCategory(category);
+  selectedShopItem = (focusItemId && list.find((x) => x.id === focusItemId)) || list[0];
+  shopModal.classList.remove('hidden');
+  shopPreview.start();
+  shopPreview.showItem(selectedShopItem);
+  renderShopModal();
+}
+
+function closeShopModal(): void {
+  shopModal.classList.add('hidden');
+  shopPreview.stop();
+}
+
+btnHomeShop.addEventListener('click', () => {
+  game.sound.unlock();
+  openShopModal(activeShopCategory);
+});
+btnCloseShop.addEventListener('click', closeShopModal);
+shopModal.addEventListener('click', (e) => {
+  if (e.target === shopModal) closeShopModal();
+});
+
+shopTabs.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-cat]') as HTMLButtonElement | null;
+  if (!btn?.dataset.cat) return;
+  activeShopCategory = btn.dataset.cat as ShopCategory;
+  selectedShopItem = getShopItemsByCategory(activeShopCategory)[0];
+  shopPreview.showItem(selectedShopItem);
+  renderShopModal();
+});
+
+shopItemGrid.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-shop-id]') as HTMLButtonElement | null;
+  if (!btn?.dataset.shopId) return;
+  const found = SHOP_CATALOG.find((x) => x.id === btn.dataset.shopId);
+  if (!found) return;
+  selectedShopItem = found;
+  shopPreview.showItem(found);
+  renderShopModal();
+});
+
+btnShopAction.addEventListener('click', async () => {
+  const cur = selectedShopItem;
+  const owned = game.getHudSnapshot().walletSummary.ownedSkins ?? [];
+  if (owned.includes(cur.id)) {
+    equipShopItem(cur);
+    return;
+  }
+  btnShopAction.disabled = true;
+  btnShopAction.textContent = '🔒 加密兑换中…';
+  try {
+    const res = await SecureWallet.purchaseShopItem(cur.id);
+    if (!res.ok) {
+      showToast(`❌ ${res.message || '购买失败'}`, 'foul');
+      renderShopModal();
+      return;
+    }
+    game.sound.playPotChime(6);
+    showToast(
+      res.testMode
+        ? `🧪 [测试体验] 已兑换并装备 ${cur.icon} ${cur.name}（剩余 ∞ 🪙，退出后自动还原）`
+        : `🎉 兑换成功！已获得 ${cur.icon} ${cur.name}（剩余 ${res.balance} 🪙）`,
+      'win'
+    );
+    equipShopItem(cur);
+  } catch {
+    showToast('❌ 商店兑换请求异常，请重试', 'foul');
+    renderShopModal();
+  }
 });
 
 btnMute.addEventListener('click', () => game.toggleMute());
@@ -1884,7 +3582,7 @@ btnBackHome.addEventListener('click', () => {
 btnPlayAgain.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
   if (game.rules.mode === 'puzzle' && game.activePuzzle) {
-    if (game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
+    if (!game.isDailyChallenge && game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
       game.nextPuzzleLevel();
     } else {
       game.retryPuzzleLevel();
@@ -1898,7 +3596,14 @@ btnPlayAgain.addEventListener('click', () => {
     return;
   }
   if (game.rules.mode === 'lan') {
-    game.requestLanRematch();
+    if (lanClient.role === 'host' && (kothEnabled || roomMembers.some((m) => m.role === 'spectator'))) {
+      offlineBetMode = false;
+      launchLanMatchFromHost(true);
+    } else {
+      game.requestLanRematch();
+    }
+  } else if (game.arenaModeActive) {
+    launchLanMatchFromHost(true);
   } else {
     game.startNewMatch(game.rules.mode, game.ai.difficulty);
   }
@@ -2096,6 +3801,238 @@ btnReplayExpand.addEventListener('click', () => setReplayCollapsed(false));
 btnReplayMiniPlayPause.addEventListener('click', () => game.toggleReplayPause());
 btnReplayExit.addEventListener('click', () => game.exitInstantReplay());
 btnReplayMiniExit.addEventListener('click', () => game.exitInstantReplay());
+const handleTakeOverFromReplay = () => {
+  setReplayCollapsed(false);
+  game.takeOverFromReplay();
+};
+btnReplayTakeover.addEventListener('click', handleTakeOverFromReplay);
+btnReplayMiniTakeover.addEventListener('click', handleTakeOverFromReplay);
+
+// ==================== SECURE COIN WALLET MODAL ====================
+function renderWalletModal(): void {
+  const s = game.getHudSnapshot().walletSummary;
+  const isTest = Boolean(s.testMode);
+  walletModalBalance.textContent = isTest ? '∞' : String(s.balance);
+  walletTestBanner.classList.toggle('hidden', !isTest);
+  walletShieldPill.textContent = isTest
+    ? '🧪 纯内存测试体验沙盒（真实金库已冻结保护）'
+    : s.storageBackend === 'android-keystore-aes256gcm'
+      ? '🛡️ Android Keystore 硬件 AES-256-GCM 加密防篡改'
+      : '🛡️ WebCrypto 不可导出密钥 + 哈希链防篡改';
+  walletSubStats.textContent = isTest
+    ? `无限奖励币 · 沙盒体验消费 ${s.totalSpent} 币 · 退出后完整还原真实数据`
+    : `累计获得 ${s.totalEarned} 币 · 累计支出 ${s.totalSpent} 币 · 每日连胜 ${s.dailyStreak} 天`;
+
+  if (s.recentLedger.length === 0) {
+    walletLedgerList.innerHTML =
+      '<div class="replay-lib-empty">暂无收支记录。<br />通关 15 关残局、每日一题、击败 AI 或赢下真人对战即可赚取奖励币！</div>';
+    return;
+  }
+  walletLedgerList.innerHTML = s.recentLedger
+    .map((item) => {
+      const dt = new Date(item.ts || Date.now());
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const timeStr = `${dt.getMonth() + 1}/${dt.getDate()} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      const signCls = item.delta > 0 ? 'plus' : item.delta < 0 ? 'minus' : 'zero';
+      const deltaStr = item.delta > 0 ? `+${item.delta}` : String(item.delta);
+      const balAfterStr = isTest ? '∞' : `${item.balanceAfter} 币`;
+      return `
+        <div class="wallet-ledger-row">
+          <div class="wallet-ledger-main">
+            <span class="wallet-ledger-note">#${item.seq} · ${escapeHtml(item.note)}</span>
+            <span class="wallet-ledger-time">${timeStr} · 结余 ${balAfterStr}</span>
+          </div>
+          <span class="wallet-ledger-delta ${signCls}">${deltaStr} 🪙</span>
+        </div>`;
+    })
+    .join('');
+}
+
+// ==================== STEALTH SANDBOX TEST MODE (ZERO-CLUE SEQUENCE + HOLD) ====================
+async function toggleSandboxTestMode(): Promise<void> {
+  if (game.isTestMode()) {
+    await game.exitTestMode();
+    renderDanmakuSkinSelector();
+    if (!shopModal.classList.contains('hidden')) renderShopModal();
+    if (!walletModal.classList.contains('hidden')) renderWalletModal();
+  } else {
+    game.sound.unlock();
+    game.enterTestMode();
+    renderDanmakuSkinSelector();
+    if (!shopModal.classList.contains('hidden')) renderShopModal();
+    if (!walletModal.classList.contains('hidden')) renderWalletModal();
+  }
+}
+
+const STEALTH_KNOCK_SEQ = [3, 2, 1, 0]; // Reverse order: Daily -> PvP -> AI -> Puzzle
+let stealthKnockStep = 0;
+let stealthKnockTimer: number | null = null;
+let stealthArmedUntil = 0;
+let stealthHoldTimer: number | null = null;
+
+function resetStealthSequence(): void {
+  stealthKnockStep = 0;
+  stealthArmedUntil = 0;
+  if (stealthKnockTimer !== null) {
+    window.clearTimeout(stealthKnockTimer);
+    stealthKnockTimer = null;
+  }
+  if (stealthHoldTimer !== null) {
+    window.clearTimeout(stealthHoldTimer);
+    stealthHoldTimer = null;
+  }
+}
+
+const walletGuideItems = Array.from(walletModal.querySelectorAll<HTMLElement>('.wallet-earn-item'));
+walletGuideItems.forEach((itemEl, idx) => {
+  itemEl.addEventListener('click', () => {
+    if (stealthKnockTimer !== null) {
+      window.clearTimeout(stealthKnockTimer);
+      stealthKnockTimer = null;
+    }
+    if (idx === STEALTH_KNOCK_SEQ[stealthKnockStep]) {
+      stealthKnockStep += 1;
+      if (stealthKnockStep >= STEALTH_KNOCK_SEQ.length) {
+        stealthKnockStep = 0;
+        stealthArmedUntil = Date.now() + 8000;
+      } else {
+        stealthKnockTimer = window.setTimeout(() => {
+          stealthKnockStep = 0;
+          stealthKnockTimer = null;
+        }, 5000);
+      }
+    } else {
+      stealthKnockStep = idx === STEALTH_KNOCK_SEQ[0] ? 1 : 0;
+      stealthArmedUntil = 0;
+      if (stealthKnockStep === 1) {
+        stealthKnockTimer = window.setTimeout(() => {
+          stealthKnockStep = 0;
+          stealthKnockTimer = null;
+        }, 5000);
+      }
+    }
+  });
+});
+
+const walletBalanceBox = walletModal.querySelector<HTMLElement>('.wallet-hero-balance');
+const cancelStealthHold = () => {
+  if (stealthHoldTimer !== null) {
+    window.clearTimeout(stealthHoldTimer);
+    stealthHoldTimer = null;
+  }
+};
+walletBalanceBox?.addEventListener('pointerdown', () => {
+  cancelStealthHold();
+  if (Date.now() > stealthArmedUntil) return;
+  stealthHoldTimer = window.setTimeout(() => {
+    stealthHoldTimer = null;
+    if (Date.now() <= stealthArmedUntil && !walletModal.classList.contains('hidden')) {
+      resetStealthSequence();
+      void toggleSandboxTestMode();
+    }
+  }, 1200);
+});
+walletBalanceBox?.addEventListener('pointerup', cancelStealthHold);
+walletBalanceBox?.addEventListener('pointercancel', cancelStealthHold);
+walletBalanceBox?.addEventListener('pointerleave', cancelStealthHold);
+
+const handleExitTestClick = () => {
+  if (game.isTestMode()) {
+    void toggleSandboxTestMode();
+  }
+};
+btnHomeExitTest.addEventListener('click', handleExitTestClick);
+btnHudExitTest.addEventListener('click', handleExitTestClick);
+btnShopExitTest.addEventListener('click', handleExitTestClick);
+btnWalletExitTest.addEventListener('click', handleExitTestClick);
+
+btnShopUnlockAll.addEventListener('click', () => {
+  if (!game.isTestMode()) return;
+  SecureWallet.unlockAllSandboxShopItems();
+  game.sound.playPotChime(7);
+  showToast('✨ [测试模式] 已一键解锁全部 12 款限定皮肤，随意切着玩！', 'win');
+  renderDanmakuSkinSelector();
+  renderShopModal();
+});
+
+btnHomeWallet.addEventListener('click', () => {
+  renderWalletModal();
+  walletModal.classList.remove('hidden');
+});
+btnCloseWallet.addEventListener('click', () => {
+  resetStealthSequence();
+  walletModal.classList.add('hidden');
+});
+
+// ==================== DAILY CHALLENGE & PRACTICE SANDBOX UI ====================
+btnPlayDaily.addEventListener('click', () => {
+  game.sound.unlock();
+  puzzleHintCard.classList.add('hidden');
+  game.startDailyChallenge();
+});
+
+btnPracticeUndo.addEventListener('click', () => game.undoPracticeShot());
+btnPracticeEdit.addEventListener('click', () => {
+  practiceDrillsPopover.classList.add('hidden');
+  game.togglePracticeEditMode();
+});
+btnPracticeEditDone.addEventListener('click', () => game.togglePracticeEditMode());
+btnPracticeCoach.addEventListener('click', () => game.togglePositionCoach());
+
+practiceDrillsList.innerHTML = PRACTICE_DRILLS.map(
+  (d) => `
+    <button type="button" class="practice-drill-item" data-drill="${d.id}">
+      <span class="drill-icon">${d.icon}</span>
+      <span class="drill-body">
+        <strong>${escapeHtml(d.name)}</strong>
+        <small>${escapeHtml(d.desc)}</small>
+      </span>
+    </button>`
+).join('');
+
+btnPracticeDrills.addEventListener('click', (e) => {
+  e.stopPropagation();
+  practiceDrillsPopover.classList.toggle('hidden');
+});
+btnClosePracticeDrills.addEventListener('click', () => practiceDrillsPopover.classList.add('hidden'));
+practiceDrillsList.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-drill]') as HTMLButtonElement | null;
+  if (!btn?.dataset.drill) return;
+  practiceDrillsPopover.classList.add('hidden');
+  game.loadPracticeDrill(btn.dataset.drill as PracticeDrillId);
+});
+
+let lastEditTraySig = '';
+function renderPracticeEditBallsTray(snap: HudSnapshot): void {
+  const ids =
+    snap.ruleVariant === 'snooker'
+      ? [1, 2, 3, 16, 17, 18, 19, 20, 21]
+      : snap.ruleVariant === '9ball'
+        ? [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  const aliveFlags = ids.map((id) => (game.physics.balls[id]?.pocketed ? '0' : '1')).join('');
+  const sig = `${snap.ruleVariant}|${aliveFlags}|${snap.practiceSelectedBallId ?? -1}`;
+  if (sig === lastEditTraySig) return;
+  lastEditTraySig = sig;
+
+  practiceEditBalls.innerHTML = ids
+    .map((id) => {
+      const b = game.physics.balls[id];
+      const onTable = Boolean(b && !b.pocketed);
+      const isSnooker = snap.ruleVariant === 'snooker';
+      const label = isSnooker ? SNOOKER_BALLS[id]?.shortName || String(id) : String(id);
+      const color = isSnooker ? SNOOKER_BALLS[id]?.color || '#c41e24' : BALL_SPECS[id]?.color || '#141518';
+      const isStripe = !isSnooker && id >= 9 && id <= 15;
+      return `<button type="button" class="edit-ball-chip ${onTable ? 'on-table' : 'off-table'} ${isStripe ? 'is-stripe' : ''}" data-edit-ball="${id}" style="--chip-color:${color}" title="${onTable ? '点击移出台面' : '点击放回台面'}">${label}</button>`;
+    })
+    .join('');
+}
+
+practiceEditBalls.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-edit-ball]') as HTMLButtonElement | null;
+  if (!btn?.dataset.editBall) return;
+  game.togglePracticeBallOnTable(Number(btn.dataset.editBall));
+});
 
 replaySpeedSlider.addEventListener('input', () => {
   const spd = Number(replaySpeedSlider.value);
@@ -2145,7 +4082,7 @@ const bindCallPocketSelector = (elId: string, isLanLobby = false) => {
     const mode = btn.dataset.cp as CallPocketMode;
     if (mode !== 'off' && mode !== 'eight-only' && mode !== 'all') return;
     game.setCallPocketMode(mode);
-    if (isLanLobby && lanClient.role === 'host') {
+    if (isLanLobby && isRoomHost()) {
       broadcastRosterFromHost();
     }
     const labelMap: Record<CallPocketMode, string> = {
@@ -2167,7 +4104,7 @@ const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLan
     const rule = btn.dataset.rule as RuleVariant;
     if (rule !== '8ball' && rule !== '9ball' && rule !== 'snooker') return;
     game.setRuleVariant(rule, Boolean(opts.restartIfInGame));
-    if (opts.isLanLobby && lanClient.role === 'host') {
+    if (opts.isLanLobby && isRoomHost()) {
       broadcastRosterFromHost();
     }
     showToast(
@@ -2219,19 +4156,26 @@ function renderPuzzleModal(): void {
       ? PUZZLE_LEVELS
       : PUZZLE_LEVELS.filter((l) => l.category === activePuzzleCategory);
 
+  const claimedMap = game.getHudSnapshot().walletSummary.claimedPuzzleStars;
   puzzleGrid.innerHTML = filtered
     .map((lvl) => {
       const entry = prog[lvl.id];
       const stars = entry?.stars ?? 0;
       const starStr = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '☆☆☆';
       const catLabel = PUZZLE_CATEGORY_LABELS[lvl.category] || lvl.chapter;
+      const maxCoins = getPuzzleMaxCoinReward(lvl.id);
+      const claimedStars = claimedMap[String(lvl.id)] ?? 0;
+      const coinBadge =
+        claimedStars >= 3
+          ? '<span class="puzzle-coin-pill claimed">🪙 已领满</span>'
+          : `<span class="puzzle-coin-pill">🪙 最高 ${maxCoins}</span>`;
       return `
         <button type="button" class="puzzle-card ${stars > 0 ? 'cleared' : ''}" data-level="${lvl.id}">
           <div class="puzzle-card-top">
             <span class="puzzle-card-num">第 ${lvl.id} 关 · ${escapeHtml(catLabel)}</span>
             <span class="puzzle-card-stars">${starStr}</span>
           </div>
-          <div class="puzzle-card-title">${escapeHtml(lvl.title)}</div>
+          <div class="puzzle-card-title">${escapeHtml(lvl.title)} ${coinBadge}</div>
           <div class="puzzle-card-meta">限 ${lvl.maxShots} 杆（${lvl.parShots} 杆满星）${entry ? ` · 最佳 ${entry.bestShots} 杆` : ''}</div>
           <div class="puzzle-card-desc">${escapeHtml(lvl.description)}</div>
         </button>`;
@@ -2393,7 +4337,7 @@ const bindFormatSelector = (elId: string, isLanLobby = false) => {
     const fmt = Number(btn.dataset.format) as MatchFormat;
     if (fmt !== 1 && fmt !== 3 && fmt !== 5) return;
     game.setMatchFormat(fmt);
-    if (isLanLobby && lanClient.role === 'host') {
+    if (isLanLobby && isRoomHost()) {
       broadcastRosterFromHost();
     }
     showToast(`赛制已切换为：${fmt === 1 ? '单局决胜' : `Bo${fmt} (${fmt}局${Math.ceil(fmt / 2)}胜)`}`, 'info');
@@ -2405,7 +4349,7 @@ bindFormatSelector('lan-format-selector', true);
 const applyLocalEmojiChange = (emoji: AvatarEmoji) => {
   game.setAvatarEmoji(emoji);
   lanClient.setLocalAvatarProfile(game.avatarEmoji, game.avatarHalo);
-  if (lanClient.role === 'host') {
+  if (isRoomHost()) {
     const me = roomMembers.find((m) => m.clientId === lanClient.clientId);
     if (me) {
       me.avatarEmoji = emoji;
@@ -2425,7 +4369,7 @@ const applyLocalEmojiChange = (emoji: AvatarEmoji) => {
 const applyLocalHaloChange = (halo: AvatarHaloColor) => {
   game.setAvatarHalo(halo);
   lanClient.setLocalAvatarProfile(game.avatarEmoji, game.avatarHalo);
-  if (lanClient.role === 'host') {
+  if (isRoomHost()) {
     const me = roomMembers.find((m) => m.clientId === lanClient.clientId);
     if (me) {
       me.haloColor = halo;
@@ -2473,14 +4417,30 @@ document.getElementById('diff-selector')!.addEventListener('click', (e) => {
 document.getElementById('felt-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.felt) return;
-  game.setFeltTheme(btn.dataset.felt as FeltTheme);
+  const felt = btn.dataset.felt as FeltTheme;
+  if (!game.setFeltTheme(felt)) {
+    const shopItem = getShopItemBySkin('felt', felt);
+    if (shopItem) {
+      settingsModal.classList.add('hidden');
+      openShopModal('felt', shopItem.id);
+    }
+  } else {
+    showToast(`🟩 已切换球桌：${FELT_THEMES[felt].name}`, 'info');
+  }
 });
 
 document.getElementById('cue-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.cue) return;
-  if (game.setCueSkin(btn.dataset.cue as CueSkin)) {
-    showToast(`已切换球杆：${btn.textContent}`, 'info');
+  const cue = btn.dataset.cue as CueSkin;
+  if (game.setCueSkin(cue)) {
+    showToast(`🎱 已切换球杆：${CUE_SKINS[cue].name}`, 'info');
+  } else {
+    const shopItem = getShopItemBySkin('cue', cue);
+    if (shopItem) {
+      settingsModal.classList.add('hidden');
+      openShopModal('cue', shopItem.id);
+    }
   }
 });
 

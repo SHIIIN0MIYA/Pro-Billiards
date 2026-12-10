@@ -1,5 +1,6 @@
 import { ArenaTheme, CueSkin } from '../constants';
 import { getTotalPuzzleStars, loadPuzzleProgress } from '../puzzle/PuzzleLevels';
+import { SecureWallet } from '../wallet/SecureWallet';
 
 export interface CareerStats {
   matchesPlayed: number;
@@ -108,11 +109,15 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   },
 ];
 
-export const CUE_UNLOCK_REQUIREMENT: Record<CueSkin, { achievementId?: string; label: string }> = {
+export const CUE_UNLOCK_REQUIREMENT: Record<CueSkin, { achievementId?: string; shopItemId?: string; label: string }> = {
   'classic-maple': { label: '默认拥有' },
   'carbon-pro': { achievementId: 'first_win', label: '成就「初露锋芒」' },
   'royal-master': { achievementId: 'runout_king', label: '成就「清台大师」' },
   'obsidian-violet': { achievementId: 'sky_walker', label: '成就「凌空飞跃」' },
+  'frost-dragon': { shopItemId: 'cue:frost-dragon', label: '精品商店兑换 (260🪙)' },
+  'magma-ember': { shopItemId: 'cue:magma-ember', label: '精品商店兑换 (360🪙)' },
+  'nebula-aurora': { shopItemId: 'cue:nebula-aurora', label: '精品商店兑换 (480🪙)' },
+  'imperial-jade': { shopItemId: 'cue:imperial-jade', label: '精品商店兑换 (620🪙)' },
 };
 
 export const ARENA_UNLOCK_REQUIREMENT: Record<ArenaTheme, { achievementId?: string; label: string }> = {
@@ -162,6 +167,7 @@ export function loadCareerStats(): CareerStats {
 }
 
 export function saveCareerStats(stats: CareerStats): void {
+  if (SecureWallet.isTestMode()) return;
   try {
     localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(stats));
   } catch {}
@@ -189,14 +195,24 @@ export function evaluateCareerAchievements(stats: CareerStats): AchievementDef[]
   return newlyUnlocked;
 }
 
-export function isCueSkinUnlocked(skin: CueSkin, stats: CareerStats): boolean {
-  if (stats.freeUnlockAll) return true;
+export function isCueSkinUnlocked(
+  skin: CueSkin,
+  stats: CareerStats,
+  ownedSkins: readonly string[] = []
+): boolean {
+  if (SecureWallet.isTestMode()) return true;
   const req = CUE_UNLOCK_REQUIREMENT[skin];
+  // Shop-exclusive skins ALWAYS require verified coin purchase in SecureWallet (never bypassed by freeUnlockAll)
+  if (req?.shopItemId) {
+    return ownedSkins.includes(req.shopItemId);
+  }
+  if (stats.freeUnlockAll) return true;
   if (!req?.achievementId) return true;
   return stats.unlockedAchievements.includes(req.achievementId);
 }
 
 export function isArenaThemeUnlocked(theme: ArenaTheme, stats: CareerStats): boolean {
+  if (SecureWallet.isTestMode()) return true;
   if (stats.freeUnlockAll) return true;
   const req = ARENA_UNLOCK_REQUIREMENT[theme];
   if (!req?.achievementId) return true;
