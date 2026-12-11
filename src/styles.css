@@ -6446,23 +6446,6 @@ body,
   cursor: pointer;
 }
 
-.editor-template-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.editor-template-row button {
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  background: rgba(14, 165, 233, 0.14);
-  color: #e0f2fe;
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
 .puzzle-code-summary,
 .puzzle-import-preview {
   padding: 10px 12px;

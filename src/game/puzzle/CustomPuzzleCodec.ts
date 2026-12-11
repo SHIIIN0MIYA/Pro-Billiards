@@ -340,92 +340,30 @@ export function customPuzzleToLevel(def: CustomPuzzleDef): PuzzleLevel {
   };
 }
 
-// ==================== BUILT-IN STARTER TEMPLATES FOR QUICK CREATION ====================
+// ==================== DEFAULT BLANK EDITOR LAYOUT ====================
 
-export interface CustomPuzzleTemplate {
-  key: string;
-  icon: string;
-  label: string;
-  build: (author: string) => CustomPuzzleDef;
+export function createEmptyCustomPuzzle(author: string): CustomPuzzleDef {
+  return {
+    uid: `cp_${Date.now().toString(36)}`,
+    title: '自创残局',
+    author: (author || '球手').trim().slice(0, 12) || '球手',
+    hint: '',
+    maxShots: 3,
+    parShots: 1,
+    rules: {
+      strictOrder: false,
+      forbidObstacleContact: false,
+      requireBankShot: false,
+      requireCueRailFirst: false,
+    },
+    balls: [
+      { id: 0, x: -0.45, z: 0.0, role: 'cue' },
+      { id: 8, x: 0.62, z: -0.22, role: 'target' },
+    ],
+    verifiedClear: false,
+    createdAt: Date.now(),
+  };
 }
-
-export const CUSTOM_PUZZLE_TEMPLATES: CustomPuzzleTemplate[] = [
-  {
-    key: 'classic_8',
-    icon: '🎱',
-    label: '经典黑八绝杀',
-    build: (author) => ({
-      uid: `cp_${Date.now().toString(36)}`,
-      title: '经典黑八绝杀',
-      author,
-      hint: '中低杆控制白球停位，一杆将黑 8 稳稳送入右上角袋！',
-      maxShots: 2,
-      parShots: 1,
-      rules: {
-        strictOrder: false,
-        forbidObstacleContact: false,
-        requireBankShot: false,
-        requireCueRailFirst: false,
-      },
-      balls: [
-        { id: 0, x: -0.25, z: 0.12, role: 'cue' },
-        { id: 8, x: 0.68, z: -0.32, role: 'target' },
-      ],
-      createdAt: Date.now(),
-    }),
-  },
-  {
-    key: 'curve_guard',
-    icon: '🌀',
-    label: '弧线绕障模板',
-    build: (author) => ({
-      uid: `cp_${Date.now().toString(36)}`,
-      title: '红墙弧线绝杀',
-      author,
-      hint: '抬高扎杆角加侧旋绕过 3 号障碍球，或尝试跳球越障！',
-      maxShots: 2,
-      parShots: 1,
-      rules: {
-        strictOrder: false,
-        forbidObstacleContact: true,
-        requireBankShot: false,
-        requireCueRailFirst: false,
-      },
-      balls: [
-        { id: 0, x: -0.52, z: 0.0, role: 'cue' },
-        { id: 3, x: 0.05, z: 0.0, role: 'obstacle' },
-        { id: 8, x: 0.82, z: -0.26, role: 'target' },
-      ],
-      createdAt: Date.now(),
-    }),
-  },
-  {
-    key: 'three_runout',
-    icon: '🔥',
-    label: '三球清台模板',
-    build: (author) => ({
-      uid: `cp_${Date.now().toString(36)}`,
-      title: '三球连续走位',
-      author,
-      hint: '按 1 ➔ 2 ➔ 8 顺序连续清台，精准控力做好下一杆角度！',
-      maxShots: 4,
-      parShots: 3,
-      rules: {
-        strictOrder: true,
-        forbidObstacleContact: false,
-        requireBankShot: false,
-        requireCueRailFirst: false,
-      },
-      balls: [
-        { id: 0, x: -0.68, z: 0.14, role: 'cue' },
-        { id: 1, x: -0.08, z: -0.28, role: 'target' },
-        { id: 2, x: 0.48, z: 0.28, role: 'target' },
-        { id: 8, x: 0.92, z: -0.36, role: 'target' },
-      ],
-      createdAt: Date.now(),
-    }),
-  },
-];
 
 // ==================== LOCAL CUSTOM PUZZLE WORKSHOP LIBRARY ====================
 

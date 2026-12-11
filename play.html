@@ -242,7 +242,7 @@
         <div class="puzzle-editor-dock hidden" id="puzzle-editor-dock">
           <div class="editor-dock-top">
             <div class="editor-dock-meta">
-              <strong id="editor-dock-title">✏️ 经典黑八绝杀</strong>
+              <strong id="editor-dock-title">✏️ 自创残局</strong>
               <span id="editor-dock-summary">限 2 杆（1 杆 3★）· 1 目标 0 障碍</span>
             </div>
             <div class="editor-dock-actions">
@@ -1013,17 +1013,9 @@
               <label for="editor-hint-input">攻略提示（可选，最多 48 字）</label>
               <input type="text" id="editor-hint-input" maxlength="48" placeholder="给挑战好友留一句破局提示…" />
             </div>
-            <div class="editor-field">
-              <label>快速套用模板（会重置当前球位）</label>
-              <div class="editor-template-row" id="editor-template-row">
-                <button type="button" data-tpl="classic_8">🎱 黑八绝杀</button>
-                <button type="button" data-tpl="curve_guard">🌀 弧线绕障</button>
-                <button type="button" data-tpl="three_runout">🔥 三球连收</button>
-                <button type="button" data-tpl="clear">🧹 清空重摆</button>
-              </div>
-            </div>
           </div>
           <div class="modal-footer">
+            <button type="button" class="secondary-btn" id="btn-editor-clear">🧹 清空重摆</button>
             <button type="button" class="primary-btn" id="btn-editor-meta-save">✓ 应用设置</button>
           </div>
         </div>

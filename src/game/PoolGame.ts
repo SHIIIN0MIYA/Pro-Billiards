@@ -48,7 +48,7 @@ import {
 } from './puzzle/PuzzleLevels';
 import { getDailyChallenge } from './puzzle/DailyChallenge';
 import {
-  CUSTOM_PUZZLE_TEMPLATES,
+  createEmptyCustomPuzzle,
   CustomPuzzleDef,
   customPuzzleToLevel,
   recordCustomPuzzleClear,
@@ -1871,7 +1871,7 @@ export class PoolGame {
           rules: { ...initialDef.rules },
           balls: initialDef.balls.map((b) => ({ ...b })),
         }
-      : CUSTOM_PUZZLE_TEMPLATES[0].build(this.playerNickname || '球手');
+      : createEmptyCustomPuzzle(this.playerNickname || '球手');
 
     this.editorDraft = base;
     this.rules.reset('practice', [this.playerNickname, null], '8ball');
@@ -1891,33 +1891,9 @@ export class PoolGame {
     this.returnToMenu();
   }
 
-  public applyEditorTemplate(templateKey: string): void {
+  public resetEditorLayout(): void {
     if (!this.puzzleEditorActive) return;
-    if (templateKey === 'clear') {
-      this.editorDraft = {
-        uid: `cp_${Date.now().toString(36)}`,
-        title: '自创残局',
-        author: this.playerNickname || '球手',
-        hint: '',
-        maxShots: 3,
-        parShots: 1,
-        rules: {
-          strictOrder: false,
-          forbidObstacleContact: false,
-          requireBankShot: false,
-          requireCueRailFirst: false,
-        },
-        balls: [
-          { id: 0, x: -0.45, z: 0.0, role: 'cue' },
-          { id: 8, x: 0.62, z: -0.22, role: 'target' },
-        ],
-        verifiedClear: false,
-        createdAt: Date.now(),
-      };
-    } else {
-      const tpl = CUSTOM_PUZZLE_TEMPLATES.find((t) => t.key === templateKey) ?? CUSTOM_PUZZLE_TEMPLATES[0];
-      this.editorDraft = tpl.build(this.playerNickname || '球手');
-    }
+    this.editorDraft = createEmptyCustomPuzzle(this.playerNickname || '球手');
     this.editorSelectedBallId = null;
     this.scene.setSelectedEditBall(null);
     this.physics.setupCustomLayout(this.editorDraft.balls.map((b) => ({ id: b.id, x: b.x, z: b.z })));

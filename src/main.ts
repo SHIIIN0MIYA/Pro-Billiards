@@ -215,7 +215,7 @@ const edRuleNoObs = document.getElementById('ed-rule-no-obs') as HTMLInputElemen
 const edRuleBank = document.getElementById('ed-rule-bank') as HTMLInputElement;
 const edRuleRail = document.getElementById('ed-rule-rail') as HTMLInputElement;
 const editorHintInput = document.getElementById('editor-hint-input') as HTMLInputElement;
-const editorTemplateRow = document.getElementById('editor-template-row')!;
+const btnEditorClear = document.getElementById('btn-editor-clear')!;
 const btnEditorMetaSave = document.getElementById('btn-editor-meta-save')!;
 
 const puzzleCodeModal = document.getElementById('puzzle-code-modal')!;
@@ -4861,12 +4861,10 @@ btnEditorMetaSave.addEventListener('click', () => {
   editorMetaModal.classList.add('hidden');
   showToast('✅ 残局名称与规则已更新', 'good');
 });
-editorTemplateRow.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest('button[data-tpl]') as HTMLButtonElement | null;
-  if (!btn?.dataset.tpl) return;
-  game.applyEditorTemplate(btn.dataset.tpl);
+btnEditorClear.addEventListener('click', () => {
+  game.resetEditorLayout();
   editorMetaModal.classList.add('hidden');
-  showToast(`📋 已加载模板：${btn.textContent}`, 'info');
+  showToast('🧹 已清空并重摆台面', 'info');
 });
 btnEditorTest.addEventListener('click', () => {
   game.sound.unlock();
