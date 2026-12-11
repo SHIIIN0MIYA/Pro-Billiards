@@ -263,7 +263,7 @@ body,
   align-items: center;
   gap: 8px;
   pointer-events: none;
-  z-index: 35;
+  z-index: 120;
 }
 
 .toast {
@@ -590,6 +590,9 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .spin-dir {
@@ -597,6 +600,8 @@ body,
   font-size: 10px;
   color: var(--text-muted);
   font-weight: 600;
+  pointer-events: none;
+  user-select: none;
 }
 
 .spin-dir.top { top: 0; left: 50%; transform: translateX(-50%); }
@@ -612,6 +617,10 @@ body,
   box-shadow: inset -6px -8px 16px rgba(0, 0, 0, 0.35), 0 6px 16px rgba(0, 0, 0, 0.5);
   position: relative;
   cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .spin-pad-safe {
@@ -1137,6 +1146,297 @@ body,
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* --- HIGH-JUICE COIN REWARD CELEBRATION (BANNER + PARTICLES + SETTLEMENT CARD) --- */
+.coin-reward-fx {
+  position: fixed;
+  top: max(18px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 150;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.coin-celebration-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(24, 18, 8, 0.94), rgba(66, 32, 6, 0.94), rgba(24, 18, 8, 0.94));
+  border: 1.5px solid rgba(250, 204, 21, 0.85);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.65),
+    0 0 28px rgba(250, 204, 21, 0.42),
+    inset 0 1px 0 rgba(254, 240, 138, 0.45);
+  backdrop-filter: blur(14px);
+  color: #fef9c3;
+  animation: coinBannerPop 0.42s cubic-bezier(0.22, 1.32, 0.36, 1) forwards;
+  overflow: visible;
+}
+
+.coin-celebration-banner.out {
+  animation: coinBannerOut 0.36s ease forwards;
+}
+
+@keyframes coinBannerPop {
+  0% {
+    opacity: 0;
+    transform: translateY(-22px) scale(0.84);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes coinBannerOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.92);
+  }
+}
+
+.coin-banner-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  background: radial-gradient(circle at 35% 30%, #fef08a, #eab308 65%, #a16207);
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.7);
+  animation: coinEmblemSpin 0.72s ease-out;
+  flex-shrink: 0;
+}
+
+@keyframes coinEmblemSpin {
+  0% {
+    transform: scale(0.5) rotateY(0deg);
+  }
+  60% {
+    transform: scale(1.18) rotateY(360deg);
+  }
+  100% {
+    transform: scale(1) rotateY(360deg);
+  }
+}
+
+.coin-banner-body {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 1px;
+}
+
+.coin-banner-delta {
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  color: #fde047;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.65);
+  line-height: 1.15;
+}
+
+.coin-banner-reason {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  opacity: 0.92;
+}
+
+.coin-banner-bal {
+  margin-left: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.48);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fef08a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.coin-burst-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-size: 18px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.85));
+  animation: coinBurstFly var(--dur, 1.05s) cubic-bezier(0.16, 0.88, 0.32, 1) forwards;
+}
+
+@keyframes coinBurstFly {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.6) rotate(0deg);
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -70px))) scale(1.15) rotate(var(--rot, 240deg));
+  }
+}
+
+.gameover-coin-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 auto 14px;
+  padding: 11px 16px;
+  max-width: 440px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.42), rgba(234, 179, 8, 0.18), rgba(30, 27, 15, 0.72));
+  border: 1.5px solid rgba(250, 204, 21, 0.72);
+  box-shadow: 0 8px 26px rgba(234, 179, 8, 0.24), inset 0 1px 0 rgba(254, 240, 138, 0.35);
+  overflow: hidden;
+  animation: coinCardBounce 0.45s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.gameover-coin-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(254, 240, 138, 0.22) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: coinCardShimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes coinCardBounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes coinCardShimmer {
+  0% { transform: translateX(-120%); }
+  60%, 100% { transform: translateX(130%); }
+}
+
+.go-coin-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.go-coin-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  background: radial-gradient(circle at 35% 30%, #fef08a, #f59e0b 70%, #92400e);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
+  flex-shrink: 0;
+}
+
+.go-coin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.go-coin-text strong {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fde047;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+  line-height: 1.15;
+}
+
+.go-coin-text span {
+  font-size: 11.5px;
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.go-coin-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(250, 204, 21, 0.3);
+  flex-shrink: 0;
+}
+
+.go-coin-bal-lbl {
+  font-size: 10px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.go-coin-right strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef9c3;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-height: 520px), (max-width: 600px) {
+  .coin-celebration-banner {
+    padding: 7px 13px;
+    gap: 8px;
+    max-width: 92vw;
+  }
+  .coin-banner-emblem {
+    width: 30px;
+    height: 30px;
+    font-size: 17px;
+  }
+  .coin-banner-delta {
+    font-size: 14.5px;
+  }
+  .coin-banner-reason {
+    font-size: 10.5px;
+  }
+  .coin-banner-bal {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .gameover-coin-card {
+    margin-bottom: 10px;
+    padding: 8px 12px;
+  }
+  .go-coin-badge {
+    width: 32px;
+    height: 32px;
+    font-size: 17px;
+  }
+  .go-coin-text strong {
+    font-size: 15px;
+  }
+  .go-coin-text span {
+    font-size: 10.5px;
+  }
+  .go-coin-right strong {
+    font-size: 12.5px;
+  }
 }
 
 .gameover-card .modal-footer button {
@@ -4680,11 +4980,72 @@ body,
 .mg-demo-switcher {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 5px;
   font-size: 11.5px;
   color: #94a3b8;
-  margin-top: 2px;
+  margin-bottom: 8px;
+}
+.mg-demo-switcher.misclick-locked,
+.minigame-results.misclick-locked .mg-res-actions button {
+  pointer-events: none !important;
+  opacity: 0.45 !important;
+  filter: grayscale(0.35);
+}
+.mg-ready-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+}
+.mg-ready-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #e0f2fe;
+}
+.mg-ready-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.42);
+}
+.mg-ready-roster {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mg-ready-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.mg-ready-chip.is-ready {
+  color: #bbf7d0;
+  background: rgba(22, 163, 74, 0.24);
+  border-color: rgba(74, 222, 128, 0.62);
+}
+.mg-ready-btn {
+  width: 100%;
+  padding: 10px 14px;
+  font-size: 14px;
+  font-weight: 800;
 }
 .mg-demo-switcher button {
   padding: 4px 10px;

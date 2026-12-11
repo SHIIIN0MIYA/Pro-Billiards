@@ -534,6 +534,9 @@
       <!-- Global Animated Shot Toast Callout -->
       <div id="toast-container" class="toast-container"></div>
 
+      <!-- High-Juice Global Coin Reward Celebration Banner & Flying Gold Particles -->
+      <div id="coin-reward-fx" class="coin-reward-fx" aria-live="polite"></div>
+
       <!-- LAN Reconnect / Peer Grace Period Banner -->
       <div class="reconnect-banner hidden" id="reconnect-banner">
         <span class="reconnect-spinner"></span>
@@ -903,6 +906,19 @@
           <div class="trophy-icon">🏆</div>
           <h2 id="winner-title">你获胜了！</h2>
           <p id="winner-reason" class="winner-reason"></p>
+          <div class="gameover-coin-card hidden" id="gameover-coin-card">
+            <div class="go-coin-left">
+              <span class="go-coin-badge">🪙</span>
+              <div class="go-coin-text">
+                <strong id="go-coin-delta">+100 奖励币</strong>
+                <span id="go-coin-reason">对局获胜奖励</span>
+              </div>
+            </div>
+            <div class="go-coin-right">
+              <span class="go-coin-bal-lbl">当前余额</span>
+              <strong id="go-coin-balance">1,080 🪙</strong>
+            </div>
+          </div>
           <div class="modal-footer">
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
             <button class="secondary-btn hidden" id="btn-gameover-puzzle-select">📋 选关</button>
@@ -974,6 +990,8 @@
             </div>
           </div>
 
+          <div class="mg-demo-switcher hidden" id="mg-demo-switcher"></div>
+
           <div class="minigame-body">
             <div class="minigame-stage">
               <div class="minigame-canvas-wrap">
@@ -984,7 +1002,17 @@
             <div class="minigame-side">
               <p class="minigame-sub" id="minigame-sub">名次将直接决定擂台车轮战上桌顺位：#1 擂主 · #2 挑战者 · #3+ 候补排队！</p>
 
-              <div class="minigame-controls" id="minigame-controls">
+              <!-- All-Participants Ready Gate (everyone must click Confirm before game starts!) -->
+              <div class="mg-ready-box hidden" id="mg-ready-box">
+                <div class="mg-ready-head">
+                  <strong>🚦 全员确认后立即开局</strong>
+                  <span class="mg-ready-count" id="mg-ready-count">0/3 已确定</span>
+                </div>
+                <div class="mg-ready-roster" id="mg-ready-roster"></div>
+                <button type="button" class="primary-btn mg-ready-btn" id="btn-mg-ready">✅ 确定开始</button>
+              </div>
+
+              <div class="minigame-controls hidden" id="minigame-controls">
                 <div class="mg-slider-row hidden" id="mg-angle-row">
                   <span id="mg-angle-label">推杆方向</span>
                   <input type="range" id="mg-angle-slider" min="-24" max="24" step="1" value="0" />
@@ -996,7 +1024,6 @@
                   <strong id="mg-power-val">55%</strong>
                 </div>
                 <button type="button" class="primary-btn mg-fire-btn" id="btn-mg-submit">🎱 推杆发球！</button>
-                <div class="mg-demo-switcher hidden" id="mg-demo-switcher"></div>
               </div>
 
               <div class="minigame-results hidden" id="minigame-results"></div>

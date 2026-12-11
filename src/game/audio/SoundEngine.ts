@@ -404,4 +404,55 @@ export class SoundEngine {
       src.stop(t + s.dur + 0.012);
     }
   }
+
+  /**
+   * Sparkling metallic gold-coin shower chime when earning reward coins!
+   */
+  public playCoinReward(amount = 50): void {
+    if (this.muted) return;
+    this.unlock();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const clinks = amount >= 100
+      ? [
+          { freq: 1318.5, delay: 0.0, dur: 0.20, vol: 0.13 },
+          { freq: 1568.0, delay: 0.065, dur: 0.22, vol: 0.14 },
+          { freq: 1975.5, delay: 0.13, dur: 0.24, vol: 0.15 },
+          { freq: 2637.0, delay: 0.20, dur: 0.36, vol: 0.16 },
+          { freq: 3136.0, delay: 0.28, dur: 0.38, vol: 0.12 },
+        ]
+      : [
+          { freq: 1318.5, delay: 0.0, dur: 0.18, vol: 0.12 },
+          { freq: 1760.0, delay: 0.075, dur: 0.22, vol: 0.14 },
+          { freq: 2637.0, delay: 0.155, dur: 0.32, vol: 0.15 },
+        ];
+
+    for (const c of clinks) {
+      const t = now + c.delay;
+      // Primary crisp coin ping
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(c.freq, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(c.vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + c.dur);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + c.dur + 0.02);
+
+      // Metallic harmonic overtone (2.01x shimmer)
+      const over = this.ctx.createOscillator();
+      over.type = 'triangle';
+      over.frequency.setValueAtTime(c.freq * 2.01, t);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.0001, t);
+      og.gain.linearRampToValueAtTime(c.vol * 0.36, t + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.0005, t + c.dur * 0.65);
+      over.connect(og).connect(this.ctx.destination);
+      over.start(t);
+      over.stop(t + c.dur * 0.7 + 0.02);
+    }
+  }
 }

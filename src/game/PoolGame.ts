@@ -54,6 +54,7 @@ import {
   PracticeDrillId,
 } from './practice/PracticeDrills';
 import { getLocalDateKey, SecureWallet, WalletSummary } from './wallet/SecureWallet';
+import { getShopItemById } from './shop/ShopCatalog';
 import { DanmakuSkinId, getActiveDanmakuSkinId, setActiveDanmakuSkin } from './ui/DanmakuEngine';
 import {
   applyBakedTimelineToBalls,
@@ -189,6 +190,7 @@ export interface HudSnapshot {
   walletBalance: number;
   walletSummary: WalletSummary;
   testModeActive: boolean;
+  lastMatchCoinReward: { delta: number; balance: number; reason: string; isTestMode?: boolean } | null;
   isDailyChallenge: boolean;
   dailyChallengeDateKey: string | null;
   dailyChallengeTitle: string;
@@ -228,9 +230,17 @@ export interface ArenaContestant {
   haloColor: AvatarHaloColor;
 }
 
+export interface CoinGainEvent {
+  delta: number;
+  balance: number;
+  reason: string;
+  isTestMode?: boolean;
+}
+
 export interface GameCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string, variant?: 'info' | 'good' | 'foul' | 'win') => void;
+  onCoinGain?: (event: CoinGainEvent) => void;
   onEmote: (playerIndex: number, text: string, senderName?: string, danmakuSkin?: string) => void;
   onReplayTick?: (timeSec: number, totalSec: number, shotIdx: number, shotCount: number, shooterName: string) => void;
   onLanSeriesFinished?: (matchId: string, winnerIndex: 0 | 1) => void;
@@ -293,6 +303,7 @@ export class PoolGame {
   // Tamper-resistant Secure Wallet & Match ID
   private walletSummary: WalletSummary = SecureWallet.getCachedSummary();
   private walletUnsub: (() => void) | null = null;
+  private lastMatchCoinReward: CoinGainEvent | null = null;
   private preTestSnapshot: {
     feltTheme: FeltTheme;
     preSnookerFelt: FeltTheme | null;
@@ -1158,6 +1169,7 @@ export class PoolGame {
     }
 
     this.inMenu = false;
+    this.lastMatchCoinReward = null;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
     this.activePuzzle = null;
@@ -1270,6 +1282,7 @@ export class PoolGame {
       this.exitInstantReplay();
     }
     this.persistCurrentRackReplay();
+    this.lastMatchCoinReward = null;
     this.inMenu = true;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
@@ -1356,6 +1369,7 @@ export class PoolGame {
   public startNewMatch(mode: GameMode, difficulty?: AIDifficulty): void {
     if (this.isReplaying) this.exitInstantReplay();
     this.aiRequestId++;
+    this.lastMatchCoinReward = null;
     this.currentMatchId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
@@ -1382,6 +1396,7 @@ export class PoolGame {
       this.lanClient = null;
     }
     this.inMenu = false;
+    this.lastMatchCoinReward = null;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
     this.spectatorViewMode = 'follow';
@@ -1504,11 +1519,32 @@ export class PoolGame {
     }
     this.walletSummary = latest;
     if (totalBackfilled > 0) {
-      this.callbacks.onToast(
-        `🪙 已检测历史通关残局，自动补发 +${totalBackfilled} 奖励币！（当前余额 ${latest.balance}）`,
-        'win'
+      this.notifyCoinGain(
+        totalBackfilled,
+        latest.balance,
+        '历史通关残局奖励补发',
+        Boolean(latest.testMode),
+        false
       );
     }
+    this.emitHud();
+  }
+
+  private notifyCoinGain(
+    delta: number,
+    balance: number,
+    reason: string,
+    isTestMode = false,
+    attachToGameover = true
+  ): void {
+    if (delta <= 0) return;
+    const evt: CoinGainEvent = { delta, balance, reason, isTestMode };
+    if (attachToGameover) {
+      this.lastMatchCoinReward = evt;
+    }
+    this.sound.playCoinReward(delta);
+    hapticImpact('medium');
+    this.callbacks.onCoinGain?.(evt);
     this.emitHud();
   }
 
@@ -1555,6 +1591,7 @@ export class PoolGame {
     }
 
     this.inMenu = false;
+    this.lastMatchCoinReward = null;
     this.arenaModeActive = true;
     this.spectateFastForward = false;
     this.currentMatchId = opts.matchId;
@@ -1756,6 +1793,7 @@ export class PoolGame {
     }
 
     this.inMenu = false;
+    this.lastMatchCoinReward = null;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
     this.spectatorViewMode = 'follow';
@@ -2353,6 +2391,7 @@ export class PoolGame {
    * Starts the next rack in a Bo3 / Bo5 series while preserving cumulative match score & avatars!
    */
   public startNextRack(forcedBreaker?: number, fromRemote = false): void {
+    this.lastMatchCoinReward = null;
     const nextRack = this.rackNumber + 1;
     const breaker = forcedBreaker ?? (nextRack - 1) % 2;
 
@@ -2452,6 +2491,7 @@ export class PoolGame {
   ): void {
     this.lanClient = client;
     this.inMenu = false;
+    this.lastMatchCoinReward = null;
     this.resetMatchJudgeState(opts?.judgeLimitPerMatch);
     this.currentMatchId = opts?.matchId ?? `lan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.isDailyChallenge = false;
@@ -2730,7 +2770,8 @@ export class PoolGame {
         SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
           .then((res) => {
             if (res.delta > 0) {
-              this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+              const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
+              this.notifyCoinGain(res.delta, res.balance, `局域网联机夺冠${fmtTag}`, Boolean(res.testMode), true);
             }
           })
           .catch(() => {});
@@ -3489,7 +3530,10 @@ export class PoolGame {
 
   public setFeltTheme(theme: FeltTheme): boolean {
     if (!this.isFeltThemeOwned(theme)) {
-      this.callbacks.onToast(`🔒 「${FELT_THEMES[theme].name}」为精品商店限定球桌，请前往商店使用奖励币兑换`, 'info');
+      const reqId = FELT_THEMES[theme]?.shopItemId;
+      const item = reqId ? getShopItemById(reqId) : undefined;
+      const priceHint = item ? `（需 ${item.price} 🪙）` : '';
+      this.callbacks.onToast(`🔒 「${FELT_THEMES[theme].name}」尚未解锁${priceHint}，请前往主页「🛒 商店」使用奖励币兑换`, 'info');
       return false;
     }
     this.feltTheme = theme;
@@ -3506,9 +3550,11 @@ export class PoolGame {
   public setCueSkin(skin: CueSkin): boolean {
     if (!isCueSkinUnlocked(skin, this.careerStats, this.walletSummary.ownedSkins ?? [])) {
       const req = CUE_UNLOCK_REQUIREMENT[skin];
+      const item = req?.shopItemId ? getShopItemById(req.shopItemId) : undefined;
+      const priceHint = item ? `（需 ${item.price} 🪙）` : '';
       const msg = req?.shopItemId
-        ? `🔒 「${CUE_SKINS[skin].name}」为精品商店限定球杆，请前往商店使用奖励币兑换`
-        : `🔒 需达成 ${req.label} 解锁（可在「生涯成就」开启自由切换）`;
+        ? `🔒 「${CUE_SKINS[skin].name}」尚未解锁${priceHint}，请前往主页「🛒 商店」使用奖励币兑换`
+        : `🔒 「${CUE_SKINS[skin].name}」尚未解锁，需达成 ${req.label}（或前往「生涯成就」开启自由切换）`;
       this.callbacks.onToast(msg, 'info');
       return false;
     }
@@ -3678,7 +3724,7 @@ export class PoolGame {
     this.emitHud();
   }
 
-  public setSpin(sx: number, sy: number): void {
+  public setSpin(sx: number, sy: number, emitFullHud = true): { x: number; y: number } {
     const mag = Math.hypot(sx, sy);
     if (mag > 0.88) {
       sx = (sx / mag) * 0.88;
@@ -3687,7 +3733,10 @@ export class PoolGame {
     this.spinX = sx;
     this.spinY = sy;
     this.broadcastAimIfLan();
-    this.emitHud();
+    if (emitFullHud) {
+      this.emitHud();
+    }
+    return { x: sx, y: sy };
   }
 
   public resetSpin(): void {
@@ -4255,10 +4304,19 @@ export class PoolGame {
         if (this.rules.mode === 'ai') {
           if (wIdx === this.localPlayerIndex && !this.playerIsAI[wIdx]) {
             const defeatedDiff = this.playerAiDifficulty[1 - wIdx] ?? this.ai.difficulty;
+            const diffName =
+              defeatedDiff === 'grandmaster'
+                ? '超级大师 AI'
+                : defeatedDiff === 'pro'
+                  ? '大师 AI'
+                  : defeatedDiff === 'normal'
+                    ? '进阶 AI'
+                    : '新手 AI';
+            const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
             SecureWallet.claimAiWinReward(defeatedDiff, this.matchFormat, this.currentMatchId)
               .then((res) => {
                 if (res.delta > 0) {
-                  this.callbacks.onToast(`🪙 击败 AI 奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+                  this.notifyCoinGain(res.delta, res.balance, `击败${diffName}${fmtTag}`, Boolean(res.testMode), true);
                 }
               })
               .catch(() => {});
@@ -4270,20 +4328,22 @@ export class PoolGame {
         } else if (this.rules.mode === 'lan') {
           const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
           if (wIdx === this.localPlayerIndex) {
+            const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
             SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
               .then((res) => {
                 if (res.delta > 0) {
-                  this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+                  this.notifyCoinGain(res.delta, res.balance, `局域网联机夺冠${fmtTag}`, Boolean(res.testMode), true);
                 }
               })
               .catch(() => {});
           }
           this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
         } else if (this.rules.mode === 'pvp') {
+          const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
           SecureWallet.claimPvpWinReward('pvp', this.matchFormat, this.currentMatchId)
             .then((res) => {
               if (res.delta > 0) {
-                this.callbacks.onToast(`🪙 同屏对战奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+                this.notifyCoinGain(res.delta, res.balance, `双人同屏对局奖励${fmtTag}`, Boolean(res.testMode), true);
               } else if (res.message) {
                 this.callbacks.onToast(`🪙 ${res.message}`, 'info');
               }
@@ -4564,9 +4624,13 @@ export class PoolGame {
         SecureWallet.claimDailyReward(this.dailyChallengeDateKey, stars)
           .then((res) => {
             if (res.delta > 0) {
-              this.callbacks.onToast(
-                `🪙 每日一题奖励 +${res.delta} 奖励币！（连续打卡 ${res.dailyStreak} 天 · 余额 ${res.balance}）`,
-                'win'
+              const streakStr = res.dailyStreak > 1 ? ` · 连胜 ${res.dailyStreak} 天` : '';
+              this.notifyCoinGain(
+                res.delta,
+                res.balance,
+                `每日一题 ${stars}★ 通关${streakStr}`,
+                Boolean(res.testMode),
+                true
               );
             } else if (res.message) {
               this.callbacks.onToast(`📅 ${res.message}`, 'info');
@@ -4577,7 +4641,13 @@ export class PoolGame {
         SecureWallet.claimPuzzleReward(level.id, stars)
           .then((res) => {
             if (res.delta > 0) {
-              this.callbacks.onToast(`🪙 第 ${level.id} 关通关奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
+              this.notifyCoinGain(
+                res.delta,
+                res.balance,
+                `残局第 ${level.id} 关 ${stars}★ 通关`,
+                Boolean(res.testMode),
+                true
+              );
             }
           })
           .catch(() => {});
@@ -5539,6 +5609,7 @@ export class PoolGame {
       walletBalance: this.walletSummary.balance,
       walletSummary: this.walletSummary,
       testModeActive: SecureWallet.isTestMode(),
+      lastMatchCoinReward: this.lastMatchCoinReward,
       isDailyChallenge: this.isDailyChallenge,
       dailyChallengeDateKey: this.dailyChallengeDateKey,
       dailyChallengeTitle: getDailyChallenge(getLocalDateKey()).level.title,

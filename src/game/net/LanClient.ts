@@ -240,6 +240,17 @@ export type LanMessage =
       durationSec: number;
     }
   | {
+      type: 'minigame-ready';
+      roundId: string;
+      clientId: string;
+    }
+  | {
+      type: 'minigame-ready-sync';
+      roundId: string;
+      readyClientIds: string[];
+      go?: boolean;
+    }
+  | {
       type: 'minigame-submit';
       roundId: string;
       submission: MiniGameSubmission;

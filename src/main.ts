@@ -282,8 +282,12 @@ const minigameModal = document.getElementById('minigame-modal')!;
 const minigameTitle = document.getElementById('minigame-title')!;
 const minigameSub = document.getElementById('minigame-sub')!;
 const minigameTimer = document.getElementById('minigame-timer')!;
-const btnCloseMinigame = document.getElementById('btn-close-minigame')!;
+const btnCloseMinigame = document.getElementById('btn-close-minigame') as HTMLButtonElement;
 const minigameCanvas = document.getElementById('minigame-canvas') as HTMLCanvasElement;
+const mgReadyBox = document.getElementById('mg-ready-box')!;
+const mgReadyCount = document.getElementById('mg-ready-count')!;
+const mgReadyRoster = document.getElementById('mg-ready-roster')!;
+const btnMgReady = document.getElementById('btn-mg-ready') as HTMLButtonElement;
 const minigameControls = document.getElementById('minigame-controls')!;
 const mgAngleRow = document.getElementById('mg-angle-row')!;
 const mgAngleLabel = document.getElementById('mg-angle-label')!;
@@ -408,8 +412,87 @@ const btnBackHome = document.getElementById('btn-back-home')!;
 const gameoverModal = document.getElementById('gameover-modal')!;
 const winnerTitle = document.getElementById('winner-title')!;
 const winnerReason = document.getElementById('winner-reason')!;
+const gameoverCoinCard = document.getElementById('gameover-coin-card')!;
+const goCoinDelta = document.getElementById('go-coin-delta')!;
+const goCoinReason = document.getElementById('go-coin-reason')!;
+const goCoinBalance = document.getElementById('go-coin-balance')!;
+const coinRewardFx = document.getElementById('coin-reward-fx')!;
 const btnPlayAgain = document.getElementById('btn-play-again')!;
 const btnGameoverHome = document.getElementById('btn-gameover-home')!;
+
+let coinBannerHideTimer: number | null = null;
+
+function showCoinGainCelebration(evt: {
+  delta: number;
+  balance: number;
+  reason: string;
+  isTestMode?: boolean;
+}): void {
+  if (evt.delta <= 0) return;
+  if (coinBannerHideTimer !== null) {
+    window.clearTimeout(coinBannerHideTimer);
+    coinBannerHideTimer = null;
+  }
+  coinRewardFx.innerHTML = '';
+
+  const banner = document.createElement('div');
+  banner.className = 'coin-celebration-banner';
+  const prevBal = Math.max(0, evt.balance - evt.delta);
+  banner.innerHTML = `
+    <div class="coin-banner-emblem">🪙</div>
+    <div class="coin-banner-body">
+      <div class="coin-banner-delta">+${evt.delta} 奖励币！</div>
+      <div class="coin-banner-reason">${escapeHtml(evt.reason)}</div>
+    </div>
+    <div class="coin-banner-bal">余额 <span class="coin-roll-num">${evt.isTestMode ? '∞' : prevBal}</span> 🪙</div>
+  `;
+
+  // Burst 12 sparkling flying gold coins radially outward
+  const particleCount = 12;
+  for (let i = 0; i < particleCount; i++) {
+    const p = document.createElement('span');
+    p.className = 'coin-burst-particle';
+    p.textContent = '🪙';
+    const angle = (-Math.PI * 0.92) + (i / (particleCount - 1)) * (Math.PI * 0.84) + (Math.random() - 0.5) * 0.16;
+    const dist = 78 + Math.random() * 88;
+    const dx = Math.cos(angle) * dist * 1.45;
+    const dy = Math.sin(angle) * dist * 0.75 + 24;
+    const rot = (Math.random() > 0.5 ? 1 : -1) * (160 + Math.round(Math.random() * 240));
+    const dur = 0.85 + Math.random() * 0.45;
+    p.style.setProperty('--dx', `${dx.toFixed(0)}px`);
+    p.style.setProperty('--dy', `${dy.toFixed(0)}px`);
+    p.style.setProperty('--rot', `${rot}deg`);
+    p.style.setProperty('--dur', `${dur.toFixed(2)}s`);
+    banner.appendChild(p);
+  }
+
+  coinRewardFx.appendChild(banner);
+
+  // Smoothly roll total balance counter from prevBal -> newBalance over 680ms
+  const rollEl = banner.querySelector<HTMLElement>('.coin-roll-num');
+  if (rollEl && !evt.isTestMode) {
+    const startTs = performance.now();
+    const rollDur = 680;
+    const tickRoll = (now: number) => {
+      const t = Math.min(1, (now - startTs) / rollDur);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const val = Math.round(prevBal + (evt.balance - prevBal) * eased);
+      rollEl.textContent = String(val);
+      if (t < 1 && banner.isConnected) {
+        requestAnimationFrame(tickRoll);
+      }
+    };
+    requestAnimationFrame(tickRoll);
+  }
+
+  coinBannerHideTimer = window.setTimeout(() => {
+    banner.classList.add('out');
+    window.setTimeout(() => {
+      if (banner.parentElement === coinRewardFx) banner.remove();
+    }, 380);
+    coinBannerHideTimer = null;
+  }, 3800);
+}
 
 function showToast(message: string, variant: 'info' | 'good' | 'foul' | 'win' = 'info'): void {
   const el = document.createElement('div');
@@ -1229,6 +1312,17 @@ function updateHud(snap: HudSnapshot): void {
     gameoverModal.classList.add('hidden');
     btnGameoverPuzzleSelect.classList.add('hidden');
   }
+
+  // Dedicated gleaming Gold Coin Reward Card inside Game Over / Clear modal!
+  if (!gameoverModal.classList.contains('hidden') && snap.lastMatchCoinReward && snap.lastMatchCoinReward.delta > 0) {
+    const r = snap.lastMatchCoinReward;
+    goCoinDelta.textContent = `+${r.delta} 奖励币`;
+    goCoinReason.textContent = r.reason;
+    goCoinBalance.textContent = snap.testModeActive || r.isTestMode ? '∞ 🪙' : `${r.balance} 🪙`;
+    gameoverCoinCard.classList.remove('hidden');
+  } else {
+    gameoverCoinCard.classList.add('hidden');
+  }
 }
 
 let replayScrubbing = false;
@@ -1305,6 +1399,7 @@ function syncReplayTimelineMarkers(snap: HudSnapshot): void {
 const game = new PoolGame(container, {
   onHudUpdate: updateHud,
   onToast: showToast,
+  onCoinGain: showCoinGainCelebration,
   onEmote: showEmoteDanmaku,
   onReplayTick: updateReplayProgressVisual,
   onLanSeriesFinished: (matchId, winnerIndex) => handleLanSeriesFinished(matchId, winnerIndex),
@@ -1353,6 +1448,13 @@ let activeMiniGameRoundId = '';
 let activeMiniGameSeed = 1337;
 let activeMiniGameKind: QueueMiniGameKind = 'lag';
 let activeMiniGameDemoMode = false;
+let activeMiniGameDurationSec = 10;
+let activeMiniGameParticipants: MiniGameParticipant[] = [];
+let activeMiniGameReadyIds = new Set<string>();
+let activeMiniGameStarted = false;
+let activeMiniGameAiTimers: number[] = [];
+let minigameMisclickGuardUntil = 0;
+let minigameMisclickTimer: number | null = null;
 let offlineBetMode = false;
 let hostMiniGameSubmissions = new Map<string, MiniGameSubmission>();
 let hostMiniGameParticipants: MiniGameParticipant[] = [];
@@ -1656,6 +1758,24 @@ const lanClient = new LanClient({
       return;
     }
 
+    if (msg.type === 'minigame-ready') {
+      if (lanClient.role === 'host' && msg.roundId === activeMiniGameRoundId && !activeMiniGameStarted) {
+        markMiniGameParticipantReady(msg.clientId);
+      }
+      return;
+    }
+
+    if (msg.type === 'minigame-ready-sync') {
+      if (msg.roundId === activeMiniGameRoundId) {
+        activeMiniGameReadyIds = new Set(msg.readyClientIds);
+        renderMiniGameReadyState();
+        if (msg.go && !activeMiniGameStarted) {
+          beginActiveMiniGamePlay();
+        }
+      }
+      return;
+    }
+
     if (msg.type === 'minigame-submit') {
       if (msg.roundId === activeMiniGameRoundId) {
         miniGameCtrl.recordSubmission(msg.submission);
@@ -1757,6 +1877,24 @@ const lanClient = new LanClient({
       if (!lanMatchStarted) {
         roomMembers = roomMembers.filter((m) => m.clientId !== msg.clientId);
         broadcastRosterFromHost();
+      }
+      if (activeMiniGameRoundId && !activeMiniGameStarted) {
+        activeMiniGameParticipants = activeMiniGameParticipants.filter((p) => p.clientId !== msg.clientId);
+        hostMiniGameParticipants = hostMiniGameParticipants.filter((p) => p.clientId !== msg.clientId);
+        activeMiniGameReadyIds.delete(msg.clientId);
+        if (activeMiniGameParticipants.length > 0) {
+          const allReady = activeMiniGameParticipants.every((p) => activeMiniGameReadyIds.has(p.clientId));
+          if (!localHostRoomMode) {
+            lanClient.send({
+              type: 'minigame-ready-sync',
+              roundId: activeMiniGameRoundId,
+              readyClientIds: Array.from(activeMiniGameReadyIds),
+              go: allReady,
+            });
+          }
+          renderMiniGameReadyState();
+          if (allReady) beginActiveMiniGamePlay();
+        }
       }
     }
 
@@ -2225,6 +2363,9 @@ const miniGameCtrl = new QueueMiniGameController(minigameCanvas, {
   },
   onCountdownTick: (secLeft, subCount, total) => {
     minigameTimer.textContent = `⏳ ${secLeft}s · ${subCount}/${total} 已出手`;
+    if (secLeft <= 0 && activeMiniGameKind === 'speed_mash') {
+      activateMiniGameMisclickGuard(1500);
+    }
   },
   onSimulationFinished: (payload) => {
     btnMgSubmit.disabled = true;
@@ -2319,6 +2460,148 @@ function generateAiMiniGameSubmission(
   return { clientId: botId, power: 0.40 + Math.random() * 0.34, angleRad: 0, submittedAt: Date.now() };
 }
 
+function clearMiniGameTimers(): void {
+  for (const tid of activeMiniGameAiTimers) {
+    window.clearTimeout(tid);
+  }
+  activeMiniGameAiTimers = [];
+  if (hostMiniGameTimer !== null) {
+    window.clearTimeout(hostMiniGameTimer);
+    hostMiniGameTimer = null;
+  }
+  if (minigameMisclickTimer !== null) {
+    window.clearTimeout(minigameMisclickTimer);
+    minigameMisclickTimer = null;
+  }
+}
+
+function activateMiniGameMisclickGuard(ms = 1500): void {
+  minigameMisclickGuardUntil = Math.max(minigameMisclickGuardUntil, performance.now() + ms);
+  mgDemoSwitcher.classList.add('misclick-locked');
+  minigameResults.classList.add('misclick-locked');
+  btnCloseMinigame.disabled = true;
+  if (minigameMisclickTimer !== null) {
+    window.clearTimeout(minigameMisclickTimer);
+  }
+  const remain = Math.max(100, Math.ceil(minigameMisclickGuardUntil - performance.now()));
+  minigameMisclickTimer = window.setTimeout(() => {
+    minigameMisclickTimer = null;
+    mgDemoSwitcher.classList.remove('misclick-locked');
+    minigameResults.classList.remove('misclick-locked');
+    btnCloseMinigame.disabled = false;
+    minigameResults.querySelectorAll<HTMLButtonElement>('.mg-res-actions button').forEach((b) => {
+      b.disabled = false;
+      if (b.dataset.origLabel) b.textContent = b.dataset.origLabel;
+    });
+  }, remain);
+}
+
+function renderMiniGameReadyState(): void {
+  const total = activeMiniGameParticipants.length;
+  const readyCount = activeMiniGameParticipants.filter((p) => activeMiniGameReadyIds.has(p.clientId)).length;
+  const myId = activeMiniGameDemoMode ? 'local_demo' : lanClient.clientId;
+  const iAmParticipant = activeMiniGameParticipants.some((p) => p.clientId === myId);
+  const iAmReady = activeMiniGameReadyIds.has(myId);
+
+  mgReadyCount.textContent = `${readyCount}/${total} 已确定`;
+  minigameTimer.textContent = `🚦 确认中 ${readyCount}/${total}`;
+
+  mgReadyRoster.innerHTML = activeMiniGameParticipants
+    .map((p) => {
+      const ok = activeMiniGameReadyIds.has(p.clientId);
+      const emo = (p.avatarEmoji && AVATAR_EMOJIS[p.avatarEmoji]?.icon) || '😃';
+      return `<span class="mg-ready-chip ${ok ? 'is-ready' : ''}">${ok ? '✅' : '⏳'} ${emo} ${escapeHtml(p.name)}</span>`;
+    })
+    .join('');
+
+  if (!iAmParticipant) {
+    btnMgReady.disabled = true;
+    btnMgReady.textContent = `👀 观战中 · 等待全员确定 (${readyCount}/${total})`;
+  } else if (iAmReady) {
+    btnMgReady.disabled = true;
+    btnMgReady.textContent = `✅ 已确定 · 等待其他玩家 (${readyCount}/${total})…`;
+  } else {
+    btnMgReady.disabled = false;
+    btnMgReady.textContent = `✅ 确定开始 (${readyCount}/${total})`;
+  }
+}
+
+function markMiniGameParticipantReady(clientId: string): void {
+  if (!activeMiniGameRoundId || activeMiniGameStarted) return;
+  activeMiniGameReadyIds.add(clientId);
+  const allReady =
+    activeMiniGameParticipants.length > 0 &&
+    activeMiniGameParticipants.every((p) => activeMiniGameReadyIds.has(p.clientId));
+
+  if (!activeMiniGameDemoMode && lanClient.role === 'host' && !localHostRoomMode) {
+    lanClient.send({
+      type: 'minigame-ready-sync',
+      roundId: activeMiniGameRoundId,
+      readyClientIds: Array.from(activeMiniGameReadyIds),
+      go: allReady,
+    });
+  }
+  renderMiniGameReadyState();
+  if (allReady) {
+    beginActiveMiniGamePlay();
+  }
+}
+
+function beginActiveMiniGamePlay(): void {
+  if (activeMiniGameStarted) return;
+  activeMiniGameStarted = true;
+  mgReadyBox.classList.add('hidden');
+  minigameControls.classList.remove('hidden');
+  btnMgSubmit.disabled = false;
+  game.sound.playPotChime(5);
+  miniGameCtrl.beginInputPhase();
+
+  const roundId = activeMiniGameRoundId;
+  const kind = activeMiniGameKind;
+  const durationSec = activeMiniGameDurationSec;
+  const isDemo = activeMiniGameDemoMode;
+  const myId = isDemo ? 'local_demo' : lanClient.clientId;
+  const rp = miniGameCtrl.getRoundParams();
+
+  // Schedule AI bot moves ONLY AFTER all participants confirmed start!
+  const aiBots = isDemo
+    ? activeMiniGameParticipants.filter((p) => p.clientId !== myId)
+    : isRoomHost()
+      ? activeMiniGameParticipants.filter((p) => roomMembers.some((m) => m.clientId === p.clientId && m.isAI))
+      : [];
+  aiBots.forEach((bot, idx) => {
+    const delayMs =
+      kind === 'reflex_pot'
+        ? Math.round(rp.reflexGoDelaySec * 1000 + 240 + Math.random() * 240)
+        : kind === 'speed_mash'
+          ? Math.max(300, (durationSec - 0.3) * 1000)
+          : 1500 + idx * 750;
+    const tid = window.setTimeout(() => {
+      if (activeMiniGameRoundId !== roundId || !activeMiniGameStarted) return;
+      const sub = generateAiMiniGameSubmission(kind, bot.clientId, rp);
+      miniGameCtrl.recordSubmission(sub);
+      if (!isDemo && isRoomHost()) {
+        hostMiniGameSubmissions.set(sub.clientId, sub);
+        if (lanClient.role === 'host' && !localHostRoomMode) {
+          lanClient.send({ type: 'minigame-submit', roundId, submission: sub });
+        }
+        if (hostMiniGameSubmissions.size >= hostMiniGameParticipants.length) {
+          finalizeMiniGameOnHost();
+        }
+      }
+    }, delayMs);
+    activeMiniGameAiTimers.push(tid);
+  });
+
+  // Host round timer starts ONLY AFTER everyone has confirmed!
+  if (!isDemo && isRoomHost()) {
+    if (hostMiniGameTimer !== null) window.clearTimeout(hostMiniGameTimer);
+    hostMiniGameTimer = window.setTimeout(() => {
+      finalizeMiniGameOnHost();
+    }, (durationSec + 0.45) * 1000);
+  }
+}
+
 function openMiniGameSession(
   roundId: string,
   kind: QueueMiniGameKind,
@@ -2327,17 +2610,29 @@ function openMiniGameSession(
   isDemo: boolean,
   roundSeed = Date.now()
 ): void {
+  clearMiniGameTimers();
+  minigameMisclickGuardUntil = 0;
+  mgDemoSwitcher.classList.remove('misclick-locked');
+  minigameResults.classList.remove('misclick-locked');
+  btnCloseMinigame.disabled = false;
+
   activeMiniGameRoundId = roundId;
   activeMiniGameSeed = roundSeed;
   activeMiniGameKind = kind;
   activeMiniGameDemoMode = isDemo;
+  activeMiniGameDurationSec = durationSec;
+  activeMiniGameParticipants = [...participants];
+  activeMiniGameReadyIds = new Set<string>();
+  activeMiniGameStarted = false;
   const meta = MINIGAME_META[kind];
 
   minigameTitle.textContent = `${meta.icon} ${meta.name}`;
   minigameSub.textContent = `${meta.subtitle}（${meta.actionHint}）`;
   minigameResults.classList.add('hidden');
   minigameResults.innerHTML = '';
-  minigameControls.classList.remove('hidden');
+  // Gate play behind All-Participants Confirmation before showing live action controls!
+  mgReadyBox.classList.remove('hidden');
+  minigameControls.classList.add('hidden');
   btnCloseMinigame.classList.toggle('hidden', !isDemo);
   mgDemoSwitcher.classList.toggle('hidden', !isDemo);
   mgDemoSwitcher.querySelectorAll('button').forEach((b) => {
@@ -2376,43 +2671,28 @@ function openMiniGameSession(
     mgPowerRow.classList.add('hidden');
   }
 
-  btnMgSubmit.disabled = false;
+  btnMgSubmit.disabled = true;
   btnMgSubmit.classList.remove('reflex-go', 'reflex-wait');
   if (kind === 'reflex_pot') btnMgSubmit.classList.add('reflex-wait');
   btnMgSubmit.textContent = meta.buttonText;
 
   minigameModal.classList.remove('hidden');
   const myId = isDemo ? 'local_demo' : lanClient.clientId;
-  miniGameCtrl.start(kind, participants, myId, durationSec, roundSeed);
+  miniGameCtrl.start(kind, participants, myId, durationSec, roundSeed, true);
 
-  // Schedule AI bot moves automatically in Solo Demo OR for any AI members in the Room Lobby!
-  const rp = miniGameCtrl.getRoundParams();
+  // AI bots auto-confirm readiness; ALL real human players MUST click "确定开始"!
   const aiBots = isDemo
     ? participants.filter((p) => p.clientId !== myId)
     : isRoomHost()
       ? participants.filter((p) => roomMembers.some((m) => m.clientId === p.clientId && m.isAI))
       : [];
+  renderMiniGameReadyState();
   aiBots.forEach((bot, idx) => {
-    const delayMs =
-      kind === 'reflex_pot'
-        ? Math.round(rp.reflexGoDelaySec * 1000 + 240 + Math.random() * 240)
-        : kind === 'speed_mash'
-          ? (durationSec - 0.3) * 1000
-          : 1500 + idx * 750;
-    window.setTimeout(() => {
-      if (activeMiniGameRoundId !== roundId) return;
-      const sub = generateAiMiniGameSubmission(kind, bot.clientId, rp);
-      miniGameCtrl.recordSubmission(sub);
-      if (!isDemo && isRoomHost()) {
-        hostMiniGameSubmissions.set(sub.clientId, sub);
-        if (lanClient.role === 'host' && !localHostRoomMode) {
-          lanClient.send({ type: 'minigame-submit', roundId, submission: sub });
-        }
-        if (hostMiniGameSubmissions.size >= hostMiniGameParticipants.length) {
-          finalizeMiniGameOnHost();
-        }
-      }
-    }, delayMs);
+    const tid = window.setTimeout(() => {
+      if (activeMiniGameRoundId !== roundId || activeMiniGameStarted) return;
+      markMiniGameParticipantReady(bot.clientId);
+    }, 260 + idx * 240);
+    activeMiniGameAiTimers.push(tid);
   });
 }
 
@@ -2461,6 +2741,9 @@ function renderMiniGameResults(kind: QueueMiniGameKind, rankings: MiniGameRankEn
   const medals = ['🥇', '🥈', '🥉'];
   const roleLabel = (idx: number) =>
     idx === 0 ? '👑 擂主上桌 (选手1)' : idx === 1 ? '⚔️ 挑战者上桌 (选手2)' : `🪑 VIP 观战候补 #${idx - 1}`;
+  // Hide live controls when replacing with results so layout NEVER shifts buttons up under a mashing thumb!
+  mgReadyBox.classList.add('hidden');
+  minigameControls.classList.add('hidden');
   minigameResults.innerHTML = `
     <div class="mg-res-title">🏆 ${MINIGAME_META[kind].name} · 顺位结果</div>
     <div class="mg-res-list">
@@ -2487,16 +2770,32 @@ function renderMiniGameResults(kind: QueueMiniGameKind, rankings: MiniGameRankEn
   minigameResults.classList.remove('hidden');
   btnCloseMinigame.classList.remove('hidden');
 
+  // Lock all result/switcher/close buttons briefly (especially after rapid-tap) to prevent accidental taps!
+  const guardMs = kind === 'speed_mash' ? 1650 : 650;
+  minigameResults.querySelectorAll<HTMLButtonElement>('.mg-res-actions button').forEach((b, idx) => {
+    b.dataset.origLabel = b.textContent || '';
+    b.disabled = true;
+    if (idx === 0 && kind === 'speed_mash') {
+      b.textContent = '🛡️ 防误触冷静中…';
+    }
+  });
+  activateMiniGameMisclickGuard(guardMs);
+
   document.getElementById('btn-mg-done-close')?.addEventListener('click', () => {
+    if (performance.now() < minigameMisclickGuardUntil) return;
+    clearMiniGameTimers();
     miniGameCtrl.stop();
     minigameModal.classList.add('hidden');
   });
   document.getElementById('btn-mg-room-launch')?.addEventListener('click', () => {
+    if (performance.now() < minigameMisclickGuardUntil) return;
+    clearMiniGameTimers();
     miniGameCtrl.stop();
     minigameModal.classList.add('hidden');
     launchLanMatchFromHost(true);
   });
   document.getElementById('btn-mg-demo-again')?.addEventListener('click', () => {
+    if (performance.now() < minigameMisclickGuardUntil) return;
     launchDemoMiniGame(pickMiniGameFromPool('random', Date.now() + Math.floor(Math.random() * 99)));
   });
 }
@@ -2549,17 +2848,28 @@ btnLanRunMinigame.addEventListener('click', () => {
     });
   }
   openMiniGameSession(roundId, kind, participants, durationSec, false, seed);
+});
 
-  if (hostMiniGameTimer) window.clearTimeout(hostMiniGameTimer);
-  hostMiniGameTimer = window.setTimeout(() => {
-    finalizeMiniGameOnHost();
-  }, (durationSec + 0.45) * 1000);
+btnMgReady.addEventListener('click', () => {
+  if (!activeMiniGameRoundId || activeMiniGameStarted || btnMgReady.disabled) return;
+  game.sound.unlock();
+  game.sound.playPotChime(2);
+  const myId = activeMiniGameDemoMode ? 'local_demo' : lanClient.clientId;
+  if (activeMiniGameDemoMode || isRoomHost()) {
+    markMiniGameParticipantReady(myId);
+  } else {
+    activeMiniGameReadyIds.add(myId);
+    renderMiniGameReadyState();
+    lanClient.send({ type: 'minigame-ready', roundId: activeMiniGameRoundId, clientId: myId });
+  }
 });
 
 btnLanDemoMinigame.addEventListener('click', () => {
   launchDemoMiniGame(pickMiniGameFromPool('random', Date.now()));
 });
 btnCloseMinigame.addEventListener('click', () => {
+  if (performance.now() < minigameMisclickGuardUntil) return;
+  clearMiniGameTimers();
   miniGameCtrl.stop();
   minigameModal.classList.add('hidden');
 });
@@ -2589,13 +2899,20 @@ const triggerMiniGameButton = () => {
 };
 btnMgSubmit.addEventListener('click', triggerMiniGameButton);
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && !minigameModal.classList.contains('hidden') && !btnMgSubmit.disabled) {
+  if (
+    e.code === 'Space' &&
+    !minigameModal.classList.contains('hidden') &&
+    activeMiniGameStarted &&
+    !minigameControls.classList.contains('hidden') &&
+    !btnMgSubmit.disabled
+  ) {
     if (e.repeat && !MINIGAME_META[activeMiniGameKind].isMash) return;
     e.preventDefault();
     triggerMiniGameButton();
   }
 });
 mgDemoSwitcher.addEventListener('click', (e) => {
+  if (performance.now() < minigameMisclickGuardUntil) return;
   const btn = (e.target as HTMLElement).closest('button[data-demo-mg]') as HTMLButtonElement | null;
   if (!btn?.dataset.demoMg) return;
   launchDemoMiniGame(btn.dataset.demoMg as QueueMiniGameKind);
@@ -2813,7 +3130,17 @@ function applyBetSettlementPacket(msg: Extract<LanMessage, { type: 'bet-settle' 
     SecureWallet.settleBet(msg.matchId, mine.won, mine.payout)
       .then((res) => {
         if (mine.won) {
-          showToast(`🎉 竞猜神预测！派彩 +${res.delta} 奖励币！（当前余额 ${res.balance} 🪙）`, 'win');
+          if (res.delta > 0) {
+            game.sound.playCoinReward(res.delta);
+            showCoinGainCelebration({
+              delta: res.delta,
+              balance: res.balance,
+              reason: '🎯 观战竞猜神预测派彩',
+              isTestMode: Boolean(res.testMode),
+            });
+          } else {
+            showToast(`🎉 竞猜猜中！`, 'win');
+          }
         } else {
           showToast(`😅 本局竞猜未中（下注 ${mine.wager} 币），下局再杀回来！`, 'info');
         }
@@ -2863,7 +3190,17 @@ function handleUnifiedArenaMatchFinished(matchId: string, winnerIndex: 0 | 1): v
       SecureWallet.settleBet(matchId, won, payout)
         .then((res) => {
           if (won) {
-            showToast(`🎉 擂台竞猜猜中！加密派彩 +${res.delta} 奖励币！（余额 ${res.balance} 🪙）`, 'win');
+            if (res.delta > 0) {
+              game.sound.playCoinReward(res.delta);
+              showCoinGainCelebration({
+                delta: res.delta,
+                balance: res.balance,
+                reason: '👑 擂台观战竞猜猜中派彩',
+                isTestMode: Boolean(res.testMode),
+              });
+            } else {
+              showToast(`🎉 擂台竞猜猜中！`, 'win');
+            }
           } else {
             showToast(`😅 本轮竞猜未中（押 ${mine.amount} 币），下轮再杀回来！`, 'info');
           }
@@ -3192,30 +3529,61 @@ btnFireLocked.addEventListener('click', () => game.fireLockedShot());
 btnCancelLocked.addEventListener('click', () => game.cancelLockedPower());
 
 let spinDragging = false;
-const updateSpinFromPointer = (clientX: number, clientY: number) => {
-  const rect = spinPad.getBoundingClientRect();
-  const cx = rect.left + rect.width * 0.5;
-  const cy = rect.top + rect.height * 0.5;
-  const radius = rect.width * 0.44;
-  const sx = (clientX - cx) / radius;
-  const sy = -(clientY - cy) / radius;
-  game.setSpin(sx, sy);
+let spinDragRect: DOMRect | null = null;
+let spinLastClamped = { x: 0, y: 0 };
+
+const applySpinVisualsFast = (sx: number, sy: number) => {
+  spinPadDot.style.left = `${50 + sx * 42}%`;
+  spinPadDot.style.top = `${50 - sy * 42}%`;
+  spinMiniDot.style.left = `${50 + sx * 38}%`;
+  spinMiniDot.style.top = `${50 - sy * 38}%`;
+  const desc = describeSpin(sx, sy);
+  spinReadout.textContent = desc.full;
+  spinMiniLabel.textContent = game.elevationDeg > 10 ? `${desc.short}·${game.elevationDeg}°` : desc.short;
 };
 
+const updateSpinFromPointer = (clientX: number, clientY: number, emitFullHud = false) => {
+  const rect = spinDragRect ?? spinPad.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const radius = Math.max(12, rect.width * 0.44);
+  const rawX = (clientX - cx) / radius;
+  const rawY = -(clientY - cy) / radius;
+  spinLastClamped = game.setSpin(rawX, rawY, emitFullHud);
+  applySpinVisualsFast(spinLastClamped.x, spinLastClamped.y);
+};
+
+// Prevent Android WebView / touch browsers from hijacking vertical drag on the spin pad to scroll .spin-popover
+spinPad.addEventListener(
+  'touchmove',
+  (e) => {
+    if (spinDragging) e.preventDefault();
+  },
+  { passive: false }
+);
 spinPad.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   spinDragging = true;
+  spinDragRect = spinPad.getBoundingClientRect();
   spinPad.setPointerCapture(e.pointerId);
-  updateSpinFromPointer(e.clientX, e.clientY);
+  updateSpinFromPointer(e.clientX, e.clientY, false);
 });
 spinPad.addEventListener('pointermove', (e) => {
   if (!spinDragging) return;
-  updateSpinFromPointer(e.clientX, e.clientY);
+  e.preventDefault();
+  e.stopPropagation();
+  updateSpinFromPointer(e.clientX, e.clientY, false);
 });
 const endSpinDrag = (e: PointerEvent) => {
+  if (!spinDragging) return;
+  e.stopPropagation();
   spinDragging = false;
+  spinDragRect = null;
   if (spinPad.hasPointerCapture(e.pointerId)) {
     spinPad.releasePointerCapture(e.pointerId);
   }
+  game.setSpin(spinLastClamped.x, spinLastClamped.y, true);
 };
 spinPad.addEventListener('pointerup', endSpinDrag);
 spinPad.addEventListener('pointercancel', endSpinDrag);
@@ -3262,11 +3630,9 @@ danmakuSkinSelector.addEventListener('click', (e) => {
   const owned = game.getHudSnapshot().walletSummary.ownedSkins ?? [];
   if (!game.isTestMode() && target.shopItemId && !owned.includes(target.shopItemId)) {
     const shopItem = getShopItemBySkin('danmaku', target.id);
-    if (shopItem) {
-      settingsModal.classList.add('hidden');
-      openShopModal('danmaku', shopItem.id);
-      return;
-    }
+    const priceHint = shopItem ? `（需 ${shopItem.price} 🪙）` : '';
+    showToast(`🔒 「${target.badge} ${target.name}」尚未解锁${priceHint}，请前往主页「🛒 商店」使用奖励币兑换`, 'info');
+    return;
   }
   const skin = setActiveDanmakuSkin(btn.dataset.dskin as DanmakuSkinId);
   renderDanmakuSkinSelector();
@@ -4418,13 +4784,7 @@ document.getElementById('felt-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.felt) return;
   const felt = btn.dataset.felt as FeltTheme;
-  if (!game.setFeltTheme(felt)) {
-    const shopItem = getShopItemBySkin('felt', felt);
-    if (shopItem) {
-      settingsModal.classList.add('hidden');
-      openShopModal('felt', shopItem.id);
-    }
-  } else {
+  if (game.setFeltTheme(felt)) {
     showToast(`🟩 已切换球桌：${FELT_THEMES[felt].name}`, 'info');
   }
 });
@@ -4435,12 +4795,6 @@ document.getElementById('cue-selector')!.addEventListener('click', (e) => {
   const cue = btn.dataset.cue as CueSkin;
   if (game.setCueSkin(cue)) {
     showToast(`🎱 已切换球杆：${CUE_SKINS[cue].name}`, 'info');
-  } else {
-    const shopItem = getShopItemBySkin('cue', cue);
-    if (shopItem) {
-      settingsModal.classList.add('hidden');
-      openShopModal('cue', shopItem.id);
-    }
   }
 });
 

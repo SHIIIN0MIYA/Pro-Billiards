@@ -848,7 +848,7 @@ export class QueueMiniGameController {
   private participants: MiniGameParticipant[] = [];
   private localClientId = '';
   private submissions = new Map<string, MiniGameSubmission>();
-  private phase: 'input' | 'simulating' | 'results' = 'input';
+  private phase: 'waiting' | 'input' | 'simulating' | 'results' = 'waiting';
   private countdownSec = 10;
   private elapsedSec = 0;
   private localSubmitted = false;
@@ -882,7 +882,8 @@ export class QueueMiniGameController {
     participants: MiniGameParticipant[],
     localClientId: string,
     durationSec = 10,
-    roundSeed = Date.now()
+    roundSeed = Date.now(),
+    waitForReady = true
   ): void {
     this.stop();
     this.active = true;
@@ -893,7 +894,7 @@ export class QueueMiniGameController {
     this.localClientId = localClientId;
     this.submissions.clear();
     this.rankings = [];
-    this.phase = 'input';
+    this.phase = waitForReady ? 'waiting' : 'input';
     this.countdownSec = durationSec;
     this.elapsedSec = 0;
     this.localSubmitted = false;
@@ -911,11 +912,28 @@ export class QueueMiniGameController {
 
     this.simStones = createInitialStones(kind, participants, this.submissions, this.params);
     this.lastTs = performance.now();
-    this.callbacks.onCountdownTick(Math.ceil(this.countdownSec), 0, participants.length);
-    if (kind === 'reflex_pot') {
-      this.callbacks.onReflexSignal?.(false);
+    if (!waitForReady) {
+      this.callbacks.onCountdownTick(Math.ceil(this.countdownSec), 0, participants.length);
+      if (kind === 'reflex_pot') {
+        this.callbacks.onReflexSignal?.(false);
+      }
     }
     this.loop(this.lastTs);
+  }
+
+  public beginInputPhase(): void {
+    if (!this.active || this.phase !== 'waiting') return;
+    this.phase = 'input';
+    this.elapsedSec = 0;
+    this.lastTs = performance.now();
+    this.callbacks.onCountdownTick(Math.ceil(this.countdownSec), this.submissions.size, this.participants.length);
+    if (this.kind === 'reflex_pot') {
+      this.callbacks.onReflexSignal?.(false);
+    }
+  }
+
+  public isWaitingForReady(): boolean {
+    return this.active && this.phase === 'waiting';
   }
 
   public stop(): void {
@@ -1122,6 +1140,29 @@ export class QueueMiniGameController {
     else if (this.kind === 'reflex_pot') this.drawReflexPot(ctx, w, h);
     else if (this.kind === 'pinball_slots') this.drawPinball(ctx, w, h);
     else this.drawTableGame(ctx, w, h);
+
+    if (this.phase === 'waiting') {
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.44)';
+      ctx.fillRect(0, 0, w, h);
+      const bw = Math.min(w * 0.8, 340);
+      const bh = 44;
+      const bx = (w - bw) * 0.5;
+      const by = (h - bh) * 0.5;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🚦 等待全员点击「确定开始」…', w * 0.5, h * 0.5);
+      ctx.restore();
+    }
   }
 
   private drawTableGame(ctx: CanvasRenderingContext2D, w: number, h: number): void {
