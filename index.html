@@ -6,7 +6,7 @@
     <title>Pro Billiards — 每一杆，皆如临赛场</title>
     <meta
       name="description"
-      content="Pro Billiards v1.2.0：基于 Three.js + TypeScript + Capacitor 打造的跨平台 3D 锦标赛台球，支持美式 8 球 / 美式 9 球 / 15 红球斯诺克、480Hz 真实物理与跳球弧线、15 关残局 & 离线每日一题、9 款小游戏擂台赛、观战举牌与弹幕、加密奖励币与 3D 精品皮肤商店。"
+      content="Pro Billiards v1.2.1：基于 Three.js + TypeScript + Capacitor 打造的跨平台 3D 锦标赛台球，新增 3D 残局编辑器与 PB1 分享码工坊，支持美式 8 球 / 9 球 / 15 红球斯诺克、480Hz 真实物理与跳球弧线、15 关残局 & 每日一题、10 款小游戏擂台赛、观战举牌与弹幕、加密奖励币与 3D 精品皮肤商店。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <!-- Native Android Capacitor app opens directly into the 3D game without flash -->
@@ -28,7 +28,7 @@
         <a href="#hero" class="nav-brand">
           <img src="./favicon.png" alt="Pro Billiards" class="nav-logo" />
           <span class="nav-title">Pro Billiards</span>
-          <span class="nav-version">v1.2.0</span>
+          <span class="nav-version">v1.2.1</span>
         </a>
 
         <nav class="nav-links" aria-label="主导航">
@@ -43,7 +43,7 @@
         <div class="nav-actions">
           <a href="./play.html" class="nav-btn nav-btn-ghost">在线试玩</a>
           <a
-            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.1/Billiards-v1.2.1.apk"
             class="nav-btn nav-btn-primary"
           >
             免费下载
@@ -61,7 +61,7 @@
         <div class="hero-content">
           <div class="hero-badge reveal-hero" style="--d: 0.05s">
             <span class="badge-dot"></span>
-            <span>PRO BILLIARDS v1.2.0 · 重大版本正式发布</span>
+            <span>PRO BILLIARDS v1.2.1 · 残局编辑器 + 分享码 正式上线</span>
           </div>
 
           <h1 class="hero-headline reveal-hero" style="--d: 0.16s">
@@ -85,12 +85,12 @@
               <span>立即在线试玩</span>
             </a>
             <a
-              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
+              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.1/Billiards-v1.2.1.apk"
               class="cta-btn cta-secondary magnetic"
             >
               <span class="cta-icon">↓</span>
               <span>下载 Android APK</span>
-              <span class="cta-meta">v1.2.0 · 4.3 MB</span>
+              <span class="cta-meta">v1.2.1 · 4.3 MB</span>
             </a>
           </div>
 
@@ -429,9 +429,9 @@
             <!-- Card: Puzzle, Daily Challenge & Sandbox -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.12s">
               <div class="bento-icon">🧩</div>
-              <h3>15 关残局 · 每日一题 · 回放接管</h3>
+              <h3>3D 残局编辑器 · PB1 分享码 · 每日一题</h3>
               <p>
-                涵盖借力、翻袋、扎杆弧线与跳球越障 15 关残局与离线「每日一题」；自由练习支持拖拽摆球、一键撤回与走位目标区教学；全局 10 局回放库更支持任意一杆一键接管重打。
+                全新 <strong>v1.2.1 残局工坊</strong>：在 3D 球台上自由拖拽摆球、设置目标/障碍球与特殊规则，试打验证后一键生成 <code>PB1-...</code> 分享码或网页直达链接发给好友挑战；同时包含 15 关官方案例、每日一题与回放一键接管！
               </p>
             </article>
 
@@ -570,7 +570,7 @@
               <div class="spec-cat">原生 Android 与安全</div>
               <div class="spec-detail">
                 <ul>
-                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（版本：<code>v1.2.0</code> · <code>versionCode 8</code>）</li>
+                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（版本：<code>v1.2.1</code> · <code>versionCode 9</code>）</li>
                   <li><strong>原生插件：</strong>Capacitor 6 + <code>LanMultiplayerPlugin</code>（局域网建房）+ <code>SecureWalletPlugin</code>（硬件加密金库）</li>
                   <li><strong>加密防篡改：</strong>Android 端采用 Android Keystore AES-256-GCM 硬件加密，Web 端采用不可导出 WebCrypto HMAC + 哈希链</li>
                   <li><strong>移动端适配：</strong>全新手机横屏双栏驾驶舱 UI、刘海屏安全区适配、屏幕常亮防息屏、Haptics 震动反馈</li>
@@ -713,23 +713,23 @@
               <div class="dl-card dl-card-apk spotlight-card">
                 <div class="dl-card-top">
                   <span class="dl-badge gold">ANDROID · NATIVE APK</span>
-                  <span class="dl-tag">v1.2.0</span>
+                  <span class="dl-tag">v1.2.1</span>
                 </div>
                 <h3>Android 原生客户端</h3>
                 <p>
-                  包含内置 Java 局域网建房服务端、UDP 自动搜房、Keystore 硬件加密金库、原生震动反馈与全新手机横屏驾驶舱 UI。
+                  包含内置 Java 局域网建房服务端、UDP 自动搜房、Keystore 硬件加密金库、3D 残局编辑器与全新手机横屏驾驶舱 UI。
                 </p>
                 <ul class="dl-bullets">
-                  <li>安装包名：<code>Billiards-v1.2.0.apk</code>（约 4.3 MB）</li>
+                  <li>安装包名：<code>Billiards-v1.2.1.apk</code>（约 4.3 MB）</li>
                   <li>应用 ID：<code>com.probilliards.pool</code></li>
                   <li>系统要求：Android 7.0+（API 24+）</li>
                 </ul>
                 <div class="dl-btn-group">
                   <a
-                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk"
+                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.1/Billiards-v1.2.1.apk"
                     class="cta-btn cta-gold full-width"
                   >
-                    <span>↓ 直接下载 Billiards-v1.2.0.apk</span>
+                    <span>↓ 直接下载 Billiards-v1.2.1.apk</span>
                   </a>
                   <a
                     href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases"
@@ -756,7 +756,7 @@
               <img src="./favicon.png" alt="Pro Billiards" class="footer-logo" />
               <div>
                 <div class="footer-brand-name">Pro Billiards</div>
-                <div class="footer-brand-sub">跨平台 3D 锦标赛台球（8球 · 9球 · 斯诺克）· v1.2.0</div>
+                <div class="footer-brand-sub">跨平台 3D 锦标赛台球（8球 · 9球 · 斯诺克）· v1.2.1</div>
               </div>
             </div>
             <p class="footer-bio">
@@ -769,8 +769,8 @@
             <ul>
               <li><a href="./play.html">在线试玩</a></li>
               <li>
-                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.0/Billiards-v1.2.0.apk">
-                  下载 v1.2.0 APK
+                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.1/Billiards-v1.2.1.apk">
+                  下载 v1.2.1 APK
                 </a>
               </li>
               <li><a href="#lab">物理与皮肤实验室</a></li>

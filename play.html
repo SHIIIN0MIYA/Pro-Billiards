@@ -50,7 +50,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.2.0</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.2.1</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -99,7 +99,7 @@
               <div class="mode-card-icon">🧩</div>
               <div class="mode-card-body">
                 <div class="mode-card-title">残局闯关</div>
-                <div class="mode-card-desc">15 关弧线/跳球 · 赢奖励币</div>
+                <div class="mode-card-desc">15 关特训 · 自建编辑与分享码</div>
               </div>
               <span class="mode-card-tag tag-puzzle" id="home-puzzle-stars">⭐ 0/45</span>
             </button>
@@ -147,6 +147,8 @@
               <button type="button" id="btn-puzzle-hint" title="查看本关技巧提示">💡 提示</button>
               <button type="button" id="btn-puzzle-retry" title="一键重试本关">↺ 重试</button>
               <button type="button" id="btn-puzzle-select" title="残局关卡列表">📋 选关</button>
+              <button type="button" class="hidden" id="btn-puzzle-back-editor" title="返回 3D 残局编辑器继续调整">✏️ 编辑</button>
+              <button type="button" class="hidden" id="btn-puzzle-share-live" title="导出此残局分享码发送给好友">📤 分享</button>
             </div>
           </div>
 
@@ -178,7 +180,7 @@
           </div>
           <p class="puzzle-hint-desc" id="puzzle-hint-desc"></p>
           <p class="puzzle-hint-tip" id="puzzle-hint-tip"></p>
-          <div class="puzzle-hint-actions">
+          <div class="puzzle-hint-actions" id="puzzle-hint-demo-row">
             <button type="button" class="primary-btn puzzle-demo-launch-btn" id="btn-puzzle-demo">
               🤖 电脑演示通关解法
             </button>
@@ -234,6 +236,26 @@
             <button type="button" class="primary-btn" id="btn-practice-edit-done">完成摆球</button>
           </div>
           <div class="practice-edit-balls" id="practice-edit-balls"></div>
+        </div>
+
+        <!-- v1.2.1 3D Custom Puzzle Editor Bottom Studio Dock -->
+        <div class="puzzle-editor-dock hidden" id="puzzle-editor-dock">
+          <div class="editor-dock-top">
+            <div class="editor-dock-meta">
+              <strong id="editor-dock-title">✏️ 经典黑八绝杀</strong>
+              <span id="editor-dock-summary">限 2 杆（1 杆 3★）· 1 目标 0 障碍</span>
+            </div>
+            <div class="editor-dock-actions">
+              <button type="button" class="secondary-btn editor-act-btn" id="btn-editor-meta">⚙️ 规则</button>
+              <button type="button" class="primary-btn editor-act-btn" id="btn-editor-test">▶ 试打</button>
+              <button type="button" class="primary-btn editor-act-btn editor-share-btn" id="btn-editor-share">📤 分享码</button>
+              <button type="button" class="secondary-btn editor-act-btn" id="btn-editor-exit">✕ 退出</button>
+            </div>
+          </div>
+          <div class="editor-dock-legend">
+            <span>✋ 拖拽台面任意球摆位 · 点球号循环切换：<strong>空 ➔ 🎯目标球 ➔ 🚧障碍球 ➔ 移除</strong></span>
+          </div>
+          <div class="editor-ball-strip" id="editor-ball-strip"></div>
         </div>
 
         <!-- Left Controls: Camera, Free-Roam Walk & Fine-Aim Wheel -->
@@ -922,6 +944,8 @@
           <div class="modal-footer">
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
             <button class="secondary-btn hidden" id="btn-gameover-puzzle-select">📋 选关</button>
+            <button class="secondary-btn hidden" id="btn-gameover-edit-puzzle">✏️ 返回编辑</button>
+            <button class="secondary-btn hidden" id="btn-gameover-share-puzzle">📤 导出分享码</button>
             <button class="secondary-btn hidden" id="btn-gameover-replay">🔁 回放最后一杆</button>
             <button class="secondary-btn hidden" id="btn-gameover-replay-full">🎞️ 回放整局</button>
             <button class="primary-btn" id="btn-play-again">再来一局</button>
@@ -933,8 +957,10 @@
       <div class="modal-backdrop hidden" id="puzzle-modal">
         <div class="modal-card puzzle-modal-card">
           <div class="modal-header">
-            <h2>🧩 残局闯关 · 15 关特训</h2>
+            <h2>🧩 残局闯关 · 15 关与工坊</h2>
             <div class="puzzle-header-right">
+              <button type="button" class="primary-btn puzzle-head-action" id="btn-open-puzzle-editor">✏️ 自建残局</button>
+              <button type="button" class="secondary-btn puzzle-head-action" id="btn-open-puzzle-import">📥 分享码</button>
               <span class="puzzle-stars-pill" id="puzzle-modal-stars">⭐ 0 / 45</span>
               <button class="close-btn" id="btn-close-puzzle">✕</button>
             </div>
@@ -946,8 +972,94 @@
             <button type="button" data-cat="masse">弧线扎杆</button>
             <button type="button" data-cat="jump">跳球越障</button>
             <button type="button" data-cat="runout">清台残局</button>
+            <button type="button" data-cat="custom" class="puzzle-custom-tab">🛠️ 残局工坊</button>
           </div>
           <div class="puzzle-grid" id="puzzle-grid"></div>
+        </div>
+      </div>
+
+      <!-- ==================== v1.2.1 PUZZLE EDITOR RULES & TEMPLATE MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="editor-meta-modal">
+        <div class="modal-card editor-meta-card">
+          <div class="modal-header">
+            <h2>⚙️ 残局规则与标题设置</h2>
+            <button class="close-btn" id="btn-close-editor-meta">✕</button>
+          </div>
+          <div class="editor-meta-grid">
+            <div class="editor-field">
+              <label for="editor-title-input">残局名称（最多 16 字）</label>
+              <input type="text" id="editor-title-input" maxlength="16" placeholder="如：黑八极限翻袋" />
+            </div>
+            <div class="editor-field-row">
+              <div class="editor-field">
+                <label for="editor-max-shots">最大允许杆数 (1–12)</label>
+                <input type="number" id="editor-max-shots" min="1" max="12" value="2" />
+              </div>
+              <div class="editor-field">
+                <label for="editor-par-shots">三星标准杆数</label>
+                <input type="number" id="editor-par-shots" min="1" max="12" value="1" />
+              </div>
+            </div>
+            <div class="editor-field">
+              <label>特殊挑战规则（可自由组合）</label>
+              <div class="editor-rule-toggles">
+                <label class="editor-check"><input type="checkbox" id="ed-rule-order" /><span>🔢 按号顺序进袋</span></label>
+                <label class="editor-check"><input type="checkbox" id="ed-rule-no-obs" /><span>🚫 禁碰障碍球</span></label>
+                <label class="editor-check"><input type="checkbox" id="ed-rule-bank" /><span>↩️ 目标球须翻袋</span></label>
+                <label class="editor-check"><input type="checkbox" id="ed-rule-rail" /><span>🧱 母球先碰库边</span></label>
+              </div>
+            </div>
+            <div class="editor-field">
+              <label for="editor-hint-input">攻略提示（可选，最多 48 字）</label>
+              <input type="text" id="editor-hint-input" maxlength="48" placeholder="给挑战好友留一句破局提示…" />
+            </div>
+            <div class="editor-field">
+              <label>快速套用模板（会重置当前球位）</label>
+              <div class="editor-template-row" id="editor-template-row">
+                <button type="button" data-tpl="classic_8">🎱 黑八绝杀</button>
+                <button type="button" data-tpl="curve_guard">🌀 弧线绕障</button>
+                <button type="button" data-tpl="three_runout">🔥 三球连收</button>
+                <button type="button" data-tpl="clear">🧹 清空重摆</button>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="primary-btn" id="btn-editor-meta-save">✓ 应用设置</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== v1.2.1 PUZZLE SHARE CODE EXPORT / IMPORT MODAL ==================== -->
+      <div class="modal-backdrop hidden" id="puzzle-code-modal">
+        <div class="modal-card puzzle-code-card">
+          <div class="modal-header">
+            <h2 id="puzzle-code-modal-title">📤 导出残局分享码</h2>
+            <button class="close-btn" id="btn-close-puzzle-code">✕</button>
+          </div>
+
+          <!-- Export Pane -->
+          <div id="puzzle-code-export-pane">
+            <div class="puzzle-code-summary" id="puzzle-export-summary"></div>
+            <textarea class="puzzle-code-box" id="puzzle-export-code" readonly rows="3"></textarea>
+            <div class="puzzle-code-actions">
+              <button type="button" class="primary-btn" id="btn-copy-puzzle-text">📋 复制分享文案（发微信/QQ）</button>
+              <button type="button" class="secondary-btn" id="btn-copy-puzzle-link">🔗 复制网页直达链接</button>
+              <button type="button" class="secondary-btn" id="btn-save-puzzle-workshop">💾 保存到残局工坊</button>
+            </div>
+          </div>
+
+          <!-- Import Pane -->
+          <div id="puzzle-code-import-pane" class="hidden">
+            <p class="puzzle-import-tip">粘贴好友发来的 <code>PB1-...</code> 分享码（可直接粘贴整段微信/QQ聊天文字，系统自动提取）：</p>
+            <textarea class="puzzle-code-box" id="puzzle-import-input" rows="3" placeholder="在此粘贴分享码 PB1-..."></textarea>
+            <div class="puzzle-import-preview hidden" id="puzzle-import-preview"></div>
+            <div class="puzzle-import-err hidden" id="puzzle-import-err"></div>
+            <div class="puzzle-code-actions">
+              <button type="button" class="primary-btn" id="btn-import-play" disabled>▶ 立即挑战</button>
+              <button type="button" class="secondary-btn" id="btn-import-save-play" disabled>💾 保存并挑战</button>
+              <button type="button" class="secondary-btn" id="btn-import-to-editor" disabled>✏️ 导入编辑</button>
+            </div>
+          </div>
         </div>
       </div>
 

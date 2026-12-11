@@ -48,6 +48,13 @@ import {
 } from './puzzle/PuzzleLevels';
 import { getDailyChallenge } from './puzzle/DailyChallenge';
 import {
+  CUSTOM_PUZZLE_TEMPLATES,
+  CustomPuzzleDef,
+  customPuzzleToLevel,
+  recordCustomPuzzleClear,
+  validateCustomPuzzle,
+} from './puzzle/CustomPuzzleCodec';
+import {
   computePositionCoachZone,
   PositionCoachZone,
   PRACTICE_DRILLS,
@@ -196,6 +203,12 @@ export interface HudSnapshot {
   dailyChallengeTitle: string;
   dailyChallengeTheme: string;
   dailyClearedTodayStars: number;
+  // v1.2.1 Custom 3D Puzzle Editor + Share Codes
+  puzzleEditorActive: boolean;
+  puzzleEditorDraft: CustomPuzzleDef | null;
+  isCustomPuzzle: boolean;
+  customPuzzleDef: CustomPuzzleDef | null;
+  customPuzzleFromEditor: boolean;
   practiceCanUndo: boolean;
   practiceEditMode: boolean;
   practiceSelectedBallId: number | null;
@@ -298,6 +311,12 @@ export class PoolGame {
   public activePuzzle: PuzzleLevel | null = null;
   public isDailyChallenge = false;
   public dailyChallengeDateKey: string | null = null;
+  public isCustomPuzzle = false;
+  public customPuzzleDef: CustomPuzzleDef | null = null;
+  public customPuzzleFromEditor = false;
+  public puzzleEditorActive = false;
+  private editorDraft: CustomPuzzleDef | null = null;
+  private editorSelectedBallId: number | null = null;
   public puzzleShotsTaken = 0;
 
   // Tamper-resistant Secure Wallet & Match ID
@@ -1300,6 +1319,11 @@ export class PoolGame {
     this.rackNumber = 1;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
     this.practiceEditMode = false;
     this.practiceSelectedBallId = null;
     this.practiceUndoStack = [];
@@ -1373,6 +1397,11 @@ export class PoolGame {
     this.currentMatchId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
     this.practiceUndoStack = [];
     this.practiceEditMode = false;
     this.practiceSelectedBallId = null;
@@ -1599,6 +1628,11 @@ export class PoolGame {
     if (opts.matchFormat) this.matchFormat = opts.matchFormat;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
     this.activePuzzle = null;
     this.isPuzzleDemo = false;
     this.puzzleDemoStage = 'idle';
@@ -1773,18 +1807,299 @@ export class PoolGame {
   public startPuzzleLevel(levelId: number): void {
     const level = PUZZLE_LEVELS.find((l) => l.id === levelId) ?? PUZZLE_LEVELS[0];
     if (!level) return;
-    this.startPuzzleWithDef(level, false, null);
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.startPuzzleWithDef(level, false, null, false);
   }
 
   public startDailyChallenge(): void {
     const daily = getDailyChallenge(getLocalDateKey());
-    this.startPuzzleWithDef(daily.level, true, daily.dateKey);
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.startPuzzleWithDef(daily.level, true, daily.dateKey, false);
+  }
+
+  public startCustomPuzzle(def: CustomPuzzleDef, fromEditor = false): void {
+    const clone: CustomPuzzleDef = {
+      ...def,
+      rules: { ...def.rules },
+      balls: def.balls.map((b) => ({ ...b })),
+    };
+    this.isCustomPuzzle = true;
+    this.customPuzzleDef = clone;
+    this.customPuzzleFromEditor = fromEditor;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
+    const level = customPuzzleToLevel(clone);
+    this.startPuzzleWithDef(level, false, null, true);
+  }
+
+  public openPuzzleEditor(initialDef?: CustomPuzzleDef): void {
+    if (this.isReplaying) this.exitInstantReplay();
+    if (this.lanClient) {
+      this.lanClient.disconnect().catch(() => {});
+      this.lanClient = null;
+    }
+    this.inMenu = false;
+    this.lastMatchCoinReward = null;
+    this.practiceEditMode = false;
+    this.practiceSelectedBallId = null;
+    this.isDailyChallenge = false;
+    this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleFromEditor = false;
+    this.activePuzzle = null;
+    this.arenaModeActive = false;
+    this.puzzleEditorActive = true;
+    this.editorSelectedBallId = null;
+    this.cueLocked = false;
+    this.scene.viewYawOffset = 0;
+    this.scene.setPositionCoachZone(null);
+    this.scene.setSelectedEditBall(null);
+    this.scene.clearAllSpectatorAvatars();
+    this.inSnookerD = false;
+    this.scene.setSnookerMode(false);
+    this.scene.cameraMode = 'topdown';
+
+    const base = initialDef
+      ? {
+          ...initialDef,
+          rules: { ...initialDef.rules },
+          balls: initialDef.balls.map((b) => ({ ...b })),
+        }
+      : CUSTOM_PUZZLE_TEMPLATES[0].build(this.playerNickname || '球手');
+
+    this.editorDraft = base;
+    this.rules.reset('practice', [this.playerNickname, null], '8ball');
+    this.rules.isBreakShot = false;
+    this.phase = 'aiming';
+    this.physics.setupCustomLayout(base.balls.map((b) => ({ id: b.id, x: b.x, z: b.z })));
+    this.scene.resetBallReturnTray();
+    this.scene.syncBalls(this.physics.balls, 0);
+    this.callbacks.onToast('✏️ 残局编辑器：拖拽球调整位置 · 点击底部球号切换目标/障碍/移除', 'info');
+    this.emitHud();
+  }
+
+  public exitPuzzleEditor(): void {
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
+    this.scene.setSelectedEditBall(null);
+    this.returnToMenu();
+  }
+
+  public applyEditorTemplate(templateKey: string): void {
+    if (!this.puzzleEditorActive) return;
+    if (templateKey === 'clear') {
+      this.editorDraft = {
+        uid: `cp_${Date.now().toString(36)}`,
+        title: '自创残局',
+        author: this.playerNickname || '球手',
+        hint: '',
+        maxShots: 3,
+        parShots: 1,
+        rules: {
+          strictOrder: false,
+          forbidObstacleContact: false,
+          requireBankShot: false,
+          requireCueRailFirst: false,
+        },
+        balls: [
+          { id: 0, x: -0.45, z: 0.0, role: 'cue' },
+          { id: 8, x: 0.62, z: -0.22, role: 'target' },
+        ],
+        verifiedClear: false,
+        createdAt: Date.now(),
+      };
+    } else {
+      const tpl = CUSTOM_PUZZLE_TEMPLATES.find((t) => t.key === templateKey) ?? CUSTOM_PUZZLE_TEMPLATES[0];
+      this.editorDraft = tpl.build(this.playerNickname || '球手');
+    }
+    this.editorSelectedBallId = null;
+    this.scene.setSelectedEditBall(null);
+    this.physics.setupCustomLayout(this.editorDraft.balls.map((b) => ({ id: b.id, x: b.x, z: b.z })));
+    this.scene.syncBalls(this.physics.balls, 0);
+    this.emitHud();
+  }
+
+  public updateEditorMeta(
+    patch: Partial<Pick<CustomPuzzleDef, 'title' | 'hint' | 'maxShots' | 'parShots' | 'rules'>>
+  ): void {
+    if (!this.editorDraft) return;
+    if (patch.title !== undefined) this.editorDraft.title = patch.title.slice(0, 16);
+    if (patch.hint !== undefined) this.editorDraft.hint = patch.hint.slice(0, 48);
+    if (patch.maxShots !== undefined) {
+      this.editorDraft.maxShots = Math.max(1, Math.min(12, Math.round(patch.maxShots)));
+      if (this.editorDraft.parShots > this.editorDraft.maxShots) {
+        this.editorDraft.parShots = this.editorDraft.maxShots;
+      }
+      this.editorDraft.verifiedClear = false;
+    }
+    if (patch.parShots !== undefined) {
+      this.editorDraft.parShots = Math.max(1, Math.min(this.editorDraft.maxShots, Math.round(patch.parShots)));
+    }
+    if (patch.rules !== undefined) {
+      this.editorDraft.rules = { ...patch.rules };
+      this.editorDraft.verifiedClear = false;
+    }
+    this.emitHud();
+  }
+
+  private findFreeEditorSpot(excludeId: number): { x: number; z: number } {
+    const R = TABLE.BALL_RADIUS;
+    for (let r = 0; r <= 0.85; r += 0.068) {
+      const steps = r === 0 ? 1 : 12;
+      for (let k = 0; k < steps; k++) {
+        const ang = (k / steps) * Math.PI * 2;
+        const tx = Math.cos(ang) * r;
+        const tz = Math.sin(ang) * r;
+        if (Math.abs(tx) > TABLE.HALF_LENGTH - R - 0.045 || Math.abs(tz) > TABLE.HALF_WIDTH - R - 0.045) {
+          continue;
+        }
+        const overlaps = this.physics.balls.some(
+          (o) => !o.pocketed && o.id !== excludeId && Math.hypot(o.x - tx, o.z - tz) < R * 2.2
+        );
+        if (!overlaps) return { x: tx, z: tz };
+      }
+    }
+    return { x: 0.2, z: 0.1 };
+  }
+
+  public cycleEditorBall(ballId: number): void {
+    if (!this.puzzleEditorActive || !this.editorDraft || ballId <= 0 || ballId > 15) return;
+    const idx = this.editorDraft.balls.findIndex((b) => b.id === ballId);
+    const physBall = this.physics.balls[ballId];
+    if (!physBall) return;
+
+    if (idx < 0) {
+      const spot = this.findFreeEditorSpot(ballId);
+      this.editorDraft.balls.push({ id: ballId, x: spot.x, z: spot.z, role: 'target' });
+      physBall.x = spot.x;
+      physBall.y = TABLE.BALL_RADIUS;
+      physBall.z = spot.z;
+      physBall.vx = physBall.vy = physBall.vz = 0;
+      physBall.wx = physBall.wy = physBall.wz = 0;
+      physBall.pocketed = false;
+      physBall.pocketing = false;
+      physBall.pocketIndex = -1;
+      this.callbacks.onToast(`🎯 已放置 ${ballId} 号目标球（可拖拽调整位置）`, 'info');
+    } else if (this.editorDraft.balls[idx].role === 'target') {
+      this.editorDraft.balls[idx].role = 'obstacle';
+      this.callbacks.onToast(`🚧 已将 ${ballId} 号设为障碍球（再点一次移出台面）`, 'info');
+    } else {
+      this.editorDraft.balls.splice(idx, 1);
+      physBall.pocketed = true;
+      physBall.pocketing = false;
+      physBall.y = -2;
+      if (this.editorSelectedBallId === ballId) {
+        this.editorSelectedBallId = null;
+        this.scene.setSelectedEditBall(null);
+      }
+      this.callbacks.onToast(`✕ 已将 ${ballId} 号球移出台面`, 'info');
+    }
+    this.editorDraft.verifiedClear = false;
+    this.scene.syncBalls(this.physics.balls, 0);
+    this.emitHud();
+  }
+
+  public selectEditorBallAtScreen(clientX: number, clientY: number): number | null {
+    if (!this.puzzleEditorActive) return null;
+    const id = this.scene.pickBallAtScreen(clientX, clientY, this.physics.balls);
+    this.editorSelectedBallId = id;
+    if (id !== null) {
+      const b = this.physics.balls[id];
+      this.scene.setSelectedEditBall(b ? { x: b.x, z: b.z } : null);
+    } else {
+      this.scene.setSelectedEditBall(null);
+    }
+    return id;
+  }
+
+  public dragEditorBallTo(worldX: number, worldZ: number): void {
+    if (!this.puzzleEditorActive || this.editorSelectedBallId === null || !this.editorDraft) return;
+    const b = this.physics.balls[this.editorSelectedBallId];
+    if (!b) return;
+    const R = TABLE.BALL_RADIUS;
+    const maxX = TABLE.HALF_LENGTH - R - 0.008;
+    const maxZ = TABLE.HALF_WIDTH - R - 0.008;
+    const cx = Math.max(-maxX, Math.min(maxX, worldX));
+    const cz = Math.max(-maxZ, Math.min(maxZ, worldZ));
+
+    const minDistSq = (R * 2.04) * (R * 2.04);
+    for (const other of this.physics.balls) {
+      if (other.id === b.id || other.pocketed || other.pocketing) continue;
+      const dx = other.x - cx;
+      const dz = other.z - cz;
+      if (dx * dx + dz * dz < minDistSq) return;
+    }
+
+    b.x = cx;
+    b.y = R;
+    b.z = cz;
+    b.vx = b.vy = b.vz = 0;
+    b.wx = b.wy = b.wz = 0;
+    b.pocketed = false;
+    b.pocketing = false;
+    const draftBall = this.editorDraft.balls.find((item) => item.id === b.id);
+    if (draftBall) {
+      draftBall.x = cx;
+      draftBall.z = cz;
+    }
+    this.editorDraft.verifiedClear = false;
+    this.scene.setSelectedEditBall({ x: b.x, z: b.z });
+    this.scene.syncBalls(this.physics.balls, 0);
+  }
+
+  public releaseEditorBall(): void {
+    if (this.editorSelectedBallId !== null) {
+      this.editorSelectedBallId = null;
+      this.scene.setSelectedEditBall(null);
+      this.emitHud();
+    }
+  }
+
+  public getEditorDraftSnapshot(): CustomPuzzleDef | null {
+    if (!this.editorDraft) return null;
+    const syncedBalls = this.editorDraft.balls.map((entry) => {
+      const pb = this.physics.balls[entry.id];
+      return pb && !pb.pocketed
+        ? { ...entry, x: pb.x, z: pb.z }
+        : { ...entry };
+    });
+    return {
+      ...this.editorDraft,
+      author: this.playerNickname || this.editorDraft.author || '球手',
+      rules: { ...this.editorDraft.rules },
+      balls: syncedBalls,
+    };
+  }
+
+  public testPlayEditorDraft(): boolean {
+    const draft = this.getEditorDraftSnapshot();
+    if (!draft) return false;
+    const err = validateCustomPuzzle(draft);
+    if (err) {
+      this.callbacks.onToast(`⚠️ ${err}`, 'foul');
+      return false;
+    }
+    this.editorDraft = draft;
+    this.startCustomPuzzle(draft, true);
+    return true;
+  }
+
+  public returnToPuzzleEditorFromTest(): void {
+    const source = this.customPuzzleDef ?? this.editorDraft;
+    this.openPuzzleEditor(source ?? undefined);
   }
 
   private startPuzzleWithDef(
     level: PuzzleLevel,
     isDaily: boolean,
-    dailyDateKey: string | null
+    dailyDateKey: string | null,
+    isCustom = false
   ): void {
     if (this.isReplaying) this.exitInstantReplay();
     if (this.lanClient) {
@@ -1887,7 +2202,9 @@ export class PoolGame {
     this.callbacks.onToast(
       isDaily
         ? `📅 ${level.chapter} · ${level.title}（限 ${level.maxShots} 杆）`
-        : `🧩 第 ${level.id} 关 · ${level.title}（限 ${level.maxShots} 杆）`,
+        : isCustom
+          ? `🛠️ ${level.chapter} · ${level.title}（限 ${level.maxShots} 杆）`
+          : `🧩 第 ${level.id} 关 · ${level.title}（限 ${level.maxShots} 杆）`,
       'info'
     );
     this.emitHud();
@@ -1897,6 +2214,8 @@ export class PoolGame {
     if (!this.activePuzzle) return;
     if (this.isDailyChallenge) {
       this.startDailyChallenge();
+    } else if (this.isCustomPuzzle && this.customPuzzleDef) {
+      this.startCustomPuzzle(this.customPuzzleDef, this.customPuzzleFromEditor);
     } else {
       this.startPuzzleLevel(this.activePuzzle.id);
     }
@@ -2096,6 +2415,11 @@ export class PoolGame {
     this.activePuzzle = null;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
     this.practiceEditMode = false;
     this.practiceSelectedBallId = null;
     this.practiceFromReplay = false;
@@ -2496,6 +2820,11 @@ export class PoolGame {
     this.currentMatchId = opts?.matchId ?? `lan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.isDailyChallenge = false;
     this.dailyChallengeDateKey = null;
+    this.isCustomPuzzle = false;
+    this.customPuzzleDef = null;
+    this.customPuzzleFromEditor = false;
+    this.puzzleEditorActive = false;
+    this.editorSelectedBallId = null;
     this.practiceEditMode = false;
     this.practiceSelectedBallId = null;
     this.practiceUndoStack = [];
@@ -3815,6 +4144,7 @@ export class PoolGame {
       this.isReplaying ||
       this.isPuzzleDemo ||
       this.practiceEditMode ||
+      this.puzzleEditorActive ||
       this.lanSeat === 'spectator' ||
       this.phase === 'game-over' ||
       this.phase === 'shooting' ||
@@ -4606,10 +4936,17 @@ export class PoolGame {
               : 1;
       this.puzzleResult = 'won';
       this.puzzleStarsEarned = stars;
-      if (!this.isDailyChallenge) {
+      if (!this.isDailyChallenge && !this.isCustomPuzzle) {
         savePuzzleResult(level.id, stars, this.puzzleShotsTaken);
       }
-      if (stars === 3) {
+      if (this.isCustomPuzzle && this.customPuzzleDef) {
+        this.customPuzzleDef.verifiedClear = true;
+        if (this.editorDraft && this.editorDraft.uid === this.customPuzzleDef.uid) {
+          this.editorDraft.verifiedClear = true;
+        }
+        recordCustomPuzzleClear(this.customPuzzleDef.uid, stars, this.puzzleShotsTaken);
+      }
+      if (stars === 3 && !this.isCustomPuzzle) {
         this.careerStats.runOutCount++;
       }
       this.phase = 'game-over';
@@ -4619,8 +4956,15 @@ export class PoolGame {
       this.persistCurrentRackReplay(true);
       this.scene.triggerArenaReaction('win');
       this.triggerPlayerMood(0, 'win', 4.5);
-      this.callbacks.onToast(`🏆 过关成功！获得 ${stars} 星评价！`, 'win');
-      if (this.isDailyChallenge && this.dailyChallengeDateKey) {
+      this.callbacks.onToast(
+        this.isCustomPuzzle
+          ? `🏆 玩家残局通关！${stars}★${this.customPuzzleFromEditor ? '（已认证作者实测可解！）' : ''}`
+          : `🏆 过关成功！获得 ${stars} 星评价！`,
+        'win'
+      );
+      if (this.isCustomPuzzle) {
+        // Custom/shared puzzles never award coins (preserves tamper-resistant coin economy)
+      } else if (this.isDailyChallenge && this.dailyChallengeDateKey) {
         SecureWallet.claimDailyReward(this.dailyChallengeDateKey, stars)
           .then((res) => {
             if (res.delta > 0) {
@@ -5035,6 +5379,7 @@ export class PoolGame {
     const showCue =
       !this.inMenu &&
       !this.practiceEditMode &&
+      !this.puzzleEditorActive &&
       (replayCueActive ||
         demoCueActive ||
         (!this.isReplaying &&
@@ -5045,6 +5390,7 @@ export class PoolGame {
       !this.inMenu &&
       !this.isReplaying &&
       !this.practiceEditMode &&
+      !this.puzzleEditorActive &&
       (demoCueActive || (this.phase === 'aiming' && this.isHumanTurn()));
     const isIllegal = showAim ? this.checkAimTargetIllegal() : false;
     // Spectator in 'follow' mode sees the active shooter's behind-cue angle cleanly (not forced sideways)
@@ -5615,6 +5961,17 @@ export class PoolGame {
       dailyChallengeTitle: getDailyChallenge(getLocalDateKey()).level.title,
       dailyChallengeTheme: getDailyChallenge(getLocalDateKey()).themeLabel,
       dailyClearedTodayStars: this.walletSummary.claimedDailyStars[getLocalDateKey()] ?? 0,
+      puzzleEditorActive: this.puzzleEditorActive,
+      puzzleEditorDraft: this.editorDraft
+        ? {
+            ...this.editorDraft,
+            rules: { ...this.editorDraft.rules },
+            balls: this.editorDraft.balls.map((b) => ({ ...b })),
+          }
+        : null,
+      isCustomPuzzle: this.isCustomPuzzle,
+      customPuzzleDef: this.customPuzzleDef,
+      customPuzzleFromEditor: this.customPuzzleFromEditor,
       practiceCanUndo: this.rules.mode === 'practice' && this.practiceUndoStack.length > 0,
       practiceEditMode: this.practiceEditMode,
       practiceSelectedBallId: this.practiceSelectedBallId,

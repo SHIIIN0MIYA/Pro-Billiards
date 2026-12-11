@@ -28,6 +28,16 @@ import { DiscoveredRoom, LanClient, LanMessage, LanRoomMember } from './game/net
 import { ArenaContestant, HudSnapshot, PoolGame } from './game/PoolGame';
 import { BgmTrack } from './game/audio/BgmEngine';
 import { PUZZLE_CATEGORY_LABELS, PUZZLE_LEVELS, PuzzleCategory } from './game/puzzle/PuzzleLevels';
+import {
+  buildShareMessage,
+  CustomPuzzleDef,
+  decodeCustomPuzzleCode,
+  deleteCustomPuzzle,
+  describeCustomPuzzleRules,
+  encodeCustomPuzzleCode,
+  loadCustomPuzzles,
+  saveCustomPuzzle,
+} from './game/puzzle/CustomPuzzleCodec';
 import { PRACTICE_DRILLS, PracticeDrillId } from './game/practice/PracticeDrills';
 import { getPuzzleMaxCoinReward, SecureWallet } from './game/wallet/SecureWallet';
 import {
@@ -177,6 +187,53 @@ const puzzleQuickActions = document.getElementById('puzzle-quick-actions')!;
 const btnPuzzleHint = document.getElementById('btn-puzzle-hint')!;
 const btnPuzzleRetry = document.getElementById('btn-puzzle-retry')!;
 const btnPuzzleSelect = document.getElementById('btn-puzzle-select')!;
+const btnPuzzleBackEditor = document.getElementById('btn-puzzle-back-editor')!;
+const btnPuzzleShareLive = document.getElementById('btn-puzzle-share-live')!;
+const puzzleHintDemoRow = document.getElementById('puzzle-hint-demo-row')!;
+const btnGameoverEditPuzzle = document.getElementById('btn-gameover-edit-puzzle')!;
+const btnGameoverSharePuzzle = document.getElementById('btn-gameover-share-puzzle')!;
+const btnOpenPuzzleEditor = document.getElementById('btn-open-puzzle-editor')!;
+const btnOpenPuzzleImport = document.getElementById('btn-open-puzzle-import')!;
+
+// v1.2.1 3D Custom Puzzle Editor & Share Code DOM refs
+const puzzleEditorDock = document.getElementById('puzzle-editor-dock')!;
+const editorDockTitle = document.getElementById('editor-dock-title')!;
+const editorDockSummary = document.getElementById('editor-dock-summary')!;
+const editorBallStrip = document.getElementById('editor-ball-strip')!;
+const btnEditorMeta = document.getElementById('btn-editor-meta')!;
+const btnEditorTest = document.getElementById('btn-editor-test')!;
+const btnEditorShare = document.getElementById('btn-editor-share')!;
+const btnEditorExit = document.getElementById('btn-editor-exit')!;
+
+const editorMetaModal = document.getElementById('editor-meta-modal')!;
+const btnCloseEditorMeta = document.getElementById('btn-close-editor-meta')!;
+const editorTitleInput = document.getElementById('editor-title-input') as HTMLInputElement;
+const editorMaxShotsInput = document.getElementById('editor-max-shots') as HTMLInputElement;
+const editorParShotsInput = document.getElementById('editor-par-shots') as HTMLInputElement;
+const edRuleOrder = document.getElementById('ed-rule-order') as HTMLInputElement;
+const edRuleNoObs = document.getElementById('ed-rule-no-obs') as HTMLInputElement;
+const edRuleBank = document.getElementById('ed-rule-bank') as HTMLInputElement;
+const edRuleRail = document.getElementById('ed-rule-rail') as HTMLInputElement;
+const editorHintInput = document.getElementById('editor-hint-input') as HTMLInputElement;
+const editorTemplateRow = document.getElementById('editor-template-row')!;
+const btnEditorMetaSave = document.getElementById('btn-editor-meta-save')!;
+
+const puzzleCodeModal = document.getElementById('puzzle-code-modal')!;
+const puzzleCodeModalTitle = document.getElementById('puzzle-code-modal-title')!;
+const btnClosePuzzleCode = document.getElementById('btn-close-puzzle-code')!;
+const puzzleCodeExportPane = document.getElementById('puzzle-code-export-pane')!;
+const puzzleExportSummary = document.getElementById('puzzle-export-summary')!;
+const puzzleExportCode = document.getElementById('puzzle-export-code') as HTMLTextAreaElement;
+const btnCopyPuzzleText = document.getElementById('btn-copy-puzzle-text')!;
+const btnCopyPuzzleLink = document.getElementById('btn-copy-puzzle-link')!;
+const btnSavePuzzleWorkshop = document.getElementById('btn-save-puzzle-workshop')!;
+const puzzleCodeImportPane = document.getElementById('puzzle-code-import-pane')!;
+const puzzleImportInput = document.getElementById('puzzle-import-input') as HTMLTextAreaElement;
+const puzzleImportPreview = document.getElementById('puzzle-import-preview')!;
+const puzzleImportErr = document.getElementById('puzzle-import-err')!;
+const btnImportPlay = document.getElementById('btn-import-play') as HTMLButtonElement;
+const btnImportSavePlay = document.getElementById('btn-import-save-play') as HTMLButtonElement;
+const btnImportToEditor = document.getElementById('btn-import-to-editor') as HTMLButtonElement;
 const puzzleHintCard = document.getElementById('puzzle-hint-card')!;
 const puzzleHintTitle = document.getElementById('puzzle-hint-title')!;
 const puzzleHintDesc = document.getElementById('puzzle-hint-desc')!;
@@ -710,10 +767,13 @@ function updateHud(snap: HudSnapshot): void {
 
   const isPractice = snap.mode === 'practice';
   const isPuzzle = snap.mode === 'puzzle' && snap.activePuzzle !== null;
-  const isSingleBoard = isPractice || isPuzzle;
+  const isSingleBoard = isPractice || isPuzzle || snap.puzzleEditorActive;
   p1Card.parentElement?.classList.toggle('hidden', isSingleBoard);
   btnEmoteToggle.classList.toggle('hidden', isSingleBoard);
   puzzleQuickActions.classList.toggle('hidden', !isPuzzle || snap.isReplaying || snap.isPuzzleDemo);
+  btnPuzzleBackEditor.classList.toggle('hidden', !(isPuzzle && snap.isCustomPuzzle && snap.customPuzzleFromEditor));
+  btnPuzzleShareLive.classList.toggle('hidden', !(isPuzzle && snap.isCustomPuzzle));
+  puzzleHintDemoRow.classList.toggle('hidden', snap.isCustomPuzzle);
   puzzleDemoBar.classList.toggle('hidden', !snap.isPuzzleDemo);
   if (snap.isPuzzleDemo) {
     puzzleHintCard.classList.add('hidden');
@@ -986,19 +1046,20 @@ function updateHud(snap: HudSnapshot): void {
   freeroamIcon.textContent = isFreeRoam ? '🎯' : '🚶';
   freeroamLabel.textContent = isFreeRoam ? '回球杆' : '走动';
 
-  // Hide shooting controls while spectating, replaying, Push Out deciding, OR walking around in first-person free-roam
+  // Hide shooting controls while spectating, replaying, Push Out deciding, editing custom puzzle, OR walking around
   const hideShootUi =
     snap.isSpectator ||
     isFreeRoam ||
     snap.isReplaying ||
     snap.isPuzzleDemo ||
     snap.practiceEditMode ||
+    snap.puzzleEditorActive ||
     snap.phase === 'push-out-decision';
   hudRight.classList.toggle('hidden', hideShootUi);
   if (hideShootUi) {
     spinPopover.classList.add('hidden');
   }
-  hudLeft.classList.toggle('hidden', snap.isSpectator && !snap.isReplaying);
+  hudLeft.classList.toggle('hidden', (snap.isSpectator && !snap.isReplaying) || snap.puzzleEditorActive);
   fineAimWidget.classList.toggle('hidden', hideShootUi);
   btnCueLock.classList.toggle('hidden', hideShootUi);
   btnCueLock.classList.toggle('active', snap.cueLocked);
@@ -1007,7 +1068,7 @@ function updateHud(snap: HudSnapshot): void {
 
   // Practice Sandbox Toolbar, Position Coach Pill, & Ball Drag-Edit Tray
   const showPracticeSandbox =
-    !snap.inMenu && !snap.isReplaying && snap.mode === 'practice' && !isFreeRoam;
+    !snap.inMenu && !snap.isReplaying && snap.mode === 'practice' && !isFreeRoam && !snap.puzzleEditorActive;
   practiceSandboxBar.classList.toggle('hidden', !showPracticeSandbox);
   if (showPracticeSandbox) {
     btnPracticeUndo.disabled = !snap.practiceCanUndo || snap.phase === 'shooting';
@@ -1016,6 +1077,30 @@ function updateHud(snap: HudSnapshot): void {
     btnPracticeCoach.classList.toggle('active', snap.positionCoachEnabled);
   } else {
     practiceDrillsPopover.classList.add('hidden');
+  }
+
+  // v1.2.1 3D Custom Puzzle Editor Bottom Dock
+  const showEditorDock = !snap.inMenu && snap.puzzleEditorActive && snap.puzzleEditorDraft !== null;
+  puzzleEditorDock.classList.toggle('hidden', !showEditorDock);
+  if (showEditorDock && snap.puzzleEditorDraft) {
+    const d = snap.puzzleEditorDraft;
+    const tCount = d.balls.filter((b) => b.id !== 0 && b.role === 'target').length;
+    const oCount = d.balls.filter((b) => b.id !== 0 && b.role === 'obstacle').length;
+    const rules = describeCustomPuzzleRules(d);
+    const verifiedBadge = d.verifiedClear ? ' · ✅已实测' : '';
+    editorDockTitle.textContent = `✏️ ${d.title || '自创残局'}`;
+    editorDockSummary.textContent = `限 ${d.maxShots} 杆（${d.parShots} 杆 3★）· 🎯${tCount}目标 🚧${oCount}障碍${rules.length ? ` · ${rules.join(' ')}` : ''}${verifiedBadge}`;
+    modeLabel.textContent = `🛠️ 3D 残局编辑器 · ${d.title || '自创残局'}`;
+    turnStatus.textContent = '拖拽台面任意球摆位 · 点击底部球号设置目标/障碍球';
+    const roleMap = new Map<number, string>();
+    for (const b of d.balls) roleMap.set(b.id, b.role);
+    editorBallStrip.innerHTML = Array.from({ length: 15 }, (_, idx) => {
+      const id = idx + 1;
+      const r = roleMap.get(id);
+      const cls = r === 'target' ? 'role-target' : r === 'obstacle' ? 'role-obstacle' : '';
+      const icon = r === 'target' ? '🎯' : r === 'obstacle' ? '🚧' : '';
+      return `<button type="button" class="editor-ball-btn ${cls}" data-ed-ball="${id}">${icon}${id}</button>`;
+    }).join('');
   }
 
   const showCoachPill =
@@ -1267,24 +1352,32 @@ function updateHud(snap: HudSnapshot): void {
   if (snap.phase === 'game-over' && isPuzzle && snap.activePuzzle && !snap.isReplaying) {
     gameoverModal.classList.remove('hidden');
     btnGameoverPuzzleSelect.classList.toggle('hidden', snap.isDailyChallenge);
+    btnGameoverEditPuzzle.classList.toggle('hidden', !(snap.isCustomPuzzle && snap.customPuzzleFromEditor));
+    btnGameoverSharePuzzle.classList.toggle('hidden', !snap.isCustomPuzzle);
     if (snap.puzzleResult === 'won') {
       const starsStr = '⭐'.repeat(snap.puzzleStarsEarned);
       winnerTitle.textContent = snap.isDailyChallenge
         ? `📅 每日一题通关！${starsStr}`
-        : `🎉 第 ${snap.activePuzzle.id} 关通关！${starsStr}`;
+        : snap.isCustomPuzzle
+          ? `🛠️ 残局「${snap.activePuzzle.title}」通关！${starsStr}`
+          : `🎉 第 ${snap.activePuzzle.id} 关通关！${starsStr}`;
       winnerReason.textContent = snap.winReason || '精彩绝伦的清台！';
-      const hasNext = !snap.isDailyChallenge && snap.activePuzzle.id < PUZZLE_LEVELS.length;
+      const hasNext = !snap.isDailyChallenge && !snap.isCustomPuzzle && snap.activePuzzle.id < PUZZLE_LEVELS.length;
       btnPlayAgain.textContent = hasNext ? `下一关（第 ${snap.activePuzzle.id + 1} 关）➔` : '↺ 再试一次';
     } else {
       winnerTitle.textContent = snap.isDailyChallenge
         ? `📅 每日一题挑战失败`
-        : `💥 第 ${snap.activePuzzle.id} 关挑战失败`;
+        : snap.isCustomPuzzle
+          ? `💥 「${snap.activePuzzle.title}」挑战失败`
+          : `💥 第 ${snap.activePuzzle.id} 关挑战失败`;
       winnerReason.textContent = snap.winReason || '差一点就成了，换个杆法再试一次！';
       btnPlayAgain.textContent = '↺ 重试本关';
     }
   } else if (snap.phase === 'game-over' && snap.winner !== null && !snap.isReplaying) {
     gameoverModal.classList.remove('hidden');
     btnGameoverPuzzleSelect.classList.add('hidden');
+    btnGameoverEditPuzzle.classList.add('hidden');
+    btnGameoverSharePuzzle.classList.add('hidden');
     const isSeriesOngoing = snap.matchFormat > 1 && snap.matchWinner === null && snap.mode !== 'practice';
     if (isSeriesOngoing) {
       winnerTitle.textContent = `${snap.playerNames[snap.winner]} 拿下第 ${snap.rackNumber} 局！`;
@@ -3304,6 +3397,11 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (game.puzzleEditorActive) {
+    game.selectEditorBallAtScreen(e.clientX, e.clientY);
+    return;
+  }
+
   if (game.practiceEditMode && game.rules.mode === 'practice') {
     game.selectPracticeEditBallAtScreen(e.clientX, e.clientY);
     return;
@@ -3340,6 +3438,12 @@ canvasEl.addEventListener('pointermove', (e) => {
       game.adjustCameraZoom((lastPinchDist - dist) * 0.0045);
     }
     lastPinchDist = dist;
+    return;
+  }
+
+  if (game.puzzleEditorActive) {
+    const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
+    if (pt) game.dragEditorBallTo(pt.x, pt.z);
     return;
   }
 
@@ -3410,6 +3514,9 @@ const releaseCanvasPointer = (e: PointerEvent) => {
         game.setCalledPocket(pk);
       }
     }
+  }
+  if (game.puzzleEditorActive) {
+    game.releaseEditorBall();
   }
   if (game.practiceEditMode) {
     game.releasePracticeEditBall();
@@ -3948,7 +4055,7 @@ btnBackHome.addEventListener('click', () => {
 btnPlayAgain.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
   if (game.rules.mode === 'puzzle' && game.activePuzzle) {
-    if (!game.isDailyChallenge && game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
+    if (!game.isDailyChallenge && !game.isCustomPuzzle && game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
       game.nextPuzzleLevel();
     } else {
       game.retryPuzzleLevel();
@@ -4501,8 +4608,11 @@ btnDeclarePushout.addEventListener('click', () => game.declarePushOut());
 btnPushoutShoot.addEventListener('click', () => game.resolvePushOutDecision('shoot'));
 btnPushoutPass.addEventListener('click', () => game.resolvePushOutDecision('pass'));
 
-// v1.4.0 15-Level Puzzle Mode Selector & HUD Controls
-let activePuzzleCategory: PuzzleCategory | 'all' = 'all';
+// v1.4.0 / v1.2.1 15-Level Puzzle Selector + Custom 3D Puzzle Workshop & Share Code Modal
+let activePuzzleCategory: PuzzleCategory | 'all' | 'custom' = 'all';
+let activeExportPuzzleDef: CustomPuzzleDef | null = null;
+let activeExportShareCode = '';
+let pendingImportedPuzzle: CustomPuzzleDef | null = null;
 
 function renderPuzzleModal(): void {
   const prog = game.getPuzzleProgress();
@@ -4516,6 +4626,45 @@ function renderPuzzleModal(): void {
   puzzleFilterTabs.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('active', b.dataset.cat === activePuzzleCategory);
   });
+
+  if (activePuzzleCategory === 'custom') {
+    const savedList = loadCustomPuzzles();
+    if (savedList.length === 0) {
+      puzzleGrid.innerHTML = `
+        <div class="custom-workshop-empty">
+          🛠️ 你的残局工坊还没有保存过自创或导入的残局。<br />
+          点击右上角 <strong>「✏️ 自建残局」</strong> 在 3D 球台上自由摆球出题，或点 <strong>「📥 分享码」</strong> 粘贴好友发来的 <code>PB1-...</code> 挑战码！
+        </div>`;
+      return;
+    }
+    puzzleGrid.innerHTML = savedList
+      .map((cp) => {
+        const tIds = cp.balls.filter((b) => b.id !== 0 && b.role === 'target').map((b) => b.id);
+        const oIds = cp.balls.filter((b) => b.id !== 0 && b.role === 'obstacle').map((b) => b.id);
+        const rules = describeCustomPuzzleRules(cp);
+        const stars = cp.bestStars ?? 0;
+        const starStr = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '☆☆☆';
+        const verified = cp.verifiedClear ? ' · ✅已实测' : '';
+        return `
+          <div class="custom-puzzle-card" data-custom-uid="${escapeHtml(cp.uid)}">
+            <div class="puzzle-card-top">
+              <span class="puzzle-card-num">🛠️ 作者：${escapeHtml(cp.author)}${verified}</span>
+              <span class="puzzle-card-stars">${starStr}</span>
+            </div>
+            <div class="puzzle-card-title">${escapeHtml(cp.title)}</div>
+            <div class="puzzle-card-meta">限 ${cp.maxShots} 杆（${cp.parShots} 杆 3★）· 🎯${tIds.join(',')} ${oIds.length ? `· 🚧${oIds.join(',')}` : ''}</div>
+            <div class="puzzle-card-desc">${rules.length ? escapeHtml(rules.join(' · ')) : '自由清台规则'}${cp.hint ? ` — ${escapeHtml(cp.hint)}` : ''}</div>
+            <div class="custom-puzzle-card-actions">
+              <button type="button" class="cp-play-btn" data-cp-act="play" data-uid="${escapeHtml(cp.uid)}">▶ 挑战</button>
+              <button type="button" data-cp-act="edit" data-uid="${escapeHtml(cp.uid)}">✏️ 编辑</button>
+              <button type="button" data-cp-act="share" data-uid="${escapeHtml(cp.uid)}">📤 分享码</button>
+              <button type="button" class="cp-del-btn" data-cp-act="delete" data-uid="${escapeHtml(cp.uid)}">🗑 删除</button>
+            </div>
+          </div>`;
+      })
+      .join('');
+    return;
+  }
 
   const filtered =
     activePuzzleCategory === 'all'
@@ -4549,6 +4698,94 @@ function renderPuzzleModal(): void {
     .join('');
 }
 
+function openPuzzleExportModal(def: CustomPuzzleDef): void {
+  try {
+    const code = encodeCustomPuzzleCode(def);
+    activeExportPuzzleDef = def;
+    activeExportShareCode = code;
+    const tIds = def.balls.filter((b) => b.id !== 0 && b.role === 'target').map((b) => b.id);
+    const oIds = def.balls.filter((b) => b.id !== 0 && b.role === 'obstacle').map((b) => b.id);
+    const rules = describeCustomPuzzleRules(def);
+    puzzleCodeModalTitle.textContent = '📤 导出残局分享码';
+    puzzleExportSummary.innerHTML = `
+      <strong>《${escapeHtml(def.title)}》</strong> · 作者：${escapeHtml(def.author)}${def.verifiedClear ? ' · <span style="color:#4ade80">✅ 作者实测可解</span>' : ''}<br />
+      限 ${def.maxShots} 杆（${def.parShots} 杆满星）· 🎯目标球 ${tIds.join('、')}${oIds.length ? ` · 🚧障碍球 ${oIds.join('、')}` : ''}${rules.length ? `<br />特殊规则：${escapeHtml(rules.join(' · '))}` : ''}`;
+    puzzleExportCode.value = code;
+    puzzleCodeExportPane.classList.remove('hidden');
+    puzzleCodeImportPane.classList.add('hidden');
+    puzzleCodeModal.classList.remove('hidden');
+  } catch (err) {
+    showToast(`⚠️ ${err instanceof Error ? err.message : '无法生成分享码'}`, 'foul');
+  }
+}
+
+function refreshImportPreview(): void {
+  const raw = puzzleImportInput.value.trim();
+  if (!raw) {
+    pendingImportedPuzzle = null;
+    puzzleImportPreview.classList.add('hidden');
+    puzzleImportErr.classList.add('hidden');
+    btnImportPlay.disabled = true;
+    btnImportSavePlay.disabled = true;
+    btnImportToEditor.disabled = true;
+    return;
+  }
+  const decoded = decodeCustomPuzzleCode(raw);
+  if (!decoded.ok) {
+    pendingImportedPuzzle = null;
+    puzzleImportPreview.classList.add('hidden');
+    puzzleImportErr.textContent = `❌ ${decoded.error}`;
+    puzzleImportErr.classList.remove('hidden');
+    btnImportPlay.disabled = true;
+    btnImportSavePlay.disabled = true;
+    btnImportToEditor.disabled = true;
+    return;
+  }
+  pendingImportedPuzzle = decoded.puzzle;
+  const p = decoded.puzzle;
+  const tIds = p.balls.filter((b) => b.id !== 0 && b.role === 'target').map((b) => b.id);
+  const oIds = p.balls.filter((b) => b.id !== 0 && b.role === 'obstacle').map((b) => b.id);
+  const rules = describeCustomPuzzleRules(p);
+  puzzleImportErr.classList.add('hidden');
+  puzzleImportPreview.innerHTML = `
+    <strong>✅ 已识别残局：《${escapeHtml(p.title)}》</strong>${p.verifiedClear ? ' <span style="color:#4ade80">· 作者实测可解</span>' : ''}<br />
+    作者：${escapeHtml(p.author)} · 限 ${p.maxShots} 杆（${p.parShots} 杆 3★）· 🎯${tIds.join('、')}${oIds.length ? ` · 🚧${oIds.join('、')}` : ''}${rules.length ? `<br />规则：${escapeHtml(rules.join(' · '))}` : ''}${p.hint ? `<br />💡 提示：${escapeHtml(p.hint)}` : ''}`;
+  puzzleImportPreview.classList.remove('hidden');
+  btnImportPlay.disabled = false;
+  btnImportSavePlay.disabled = false;
+  btnImportToEditor.disabled = false;
+}
+
+function openPuzzleImportModal(prefill = ''): void {
+  puzzleCodeModalTitle.textContent = '📥 导入残局分享码';
+  puzzleCodeExportPane.classList.add('hidden');
+  puzzleCodeImportPane.classList.remove('hidden');
+  puzzleImportInput.value = prefill;
+  refreshImportPreview();
+  puzzleCodeModal.classList.remove('hidden');
+}
+
+async function copyTextWithFallback(text: string, okMsg: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(okMsg, 'good');
+  } catch {
+    const tmp = document.createElement('textarea');
+    tmp.value = text;
+    tmp.style.position = 'fixed';
+    tmp.style.opacity = '0';
+    document.body.appendChild(tmp);
+    tmp.select();
+    try {
+      document.execCommand('copy');
+      showToast(okMsg, 'good');
+    } catch {
+      showToast('请长按上方分享码手动全选复制', 'info');
+    }
+    tmp.remove();
+  }
+}
+
 function openPuzzleModal(): void {
   renderPuzzleModal();
   puzzleModal.classList.remove('hidden');
@@ -4560,6 +4797,152 @@ btnPlayPuzzle.addEventListener('click', () => {
 });
 btnClosePuzzle.addEventListener('click', () => puzzleModal.classList.add('hidden'));
 btnPuzzleSelect.addEventListener('click', () => openPuzzleModal());
+btnOpenPuzzleEditor.addEventListener('click', () => {
+  puzzleModal.classList.add('hidden');
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.openPuzzleEditor();
+});
+btnOpenPuzzleImport.addEventListener('click', () => {
+  openPuzzleImportModal('');
+});
+btnPuzzleBackEditor.addEventListener('click', () => {
+  puzzleHintCard.classList.add('hidden');
+  game.returnToPuzzleEditorFromTest();
+});
+btnPuzzleShareLive.addEventListener('click', () => {
+  const def = game.customPuzzleDef ?? game.getEditorDraftSnapshot();
+  if (def) openPuzzleExportModal(def);
+});
+btnGameoverEditPuzzle.addEventListener('click', () => {
+  gameoverModal.classList.add('hidden');
+  game.returnToPuzzleEditorFromTest();
+});
+btnGameoverSharePuzzle.addEventListener('click', () => {
+  const def = game.customPuzzleDef ?? game.getEditorDraftSnapshot();
+  if (def) openPuzzleExportModal(def);
+});
+
+// Editor Dock Controls
+editorBallStrip.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-ed-ball]') as HTMLButtonElement | null;
+  if (!btn?.dataset.edBall) return;
+  game.cycleEditorBall(Number(btn.dataset.edBall));
+});
+btnEditorMeta.addEventListener('click', () => {
+  const d = game.getEditorDraftSnapshot();
+  if (!d) return;
+  editorTitleInput.value = d.title;
+  editorMaxShotsInput.value = String(d.maxShots);
+  editorParShotsInput.value = String(d.parShots);
+  edRuleOrder.checked = d.rules.strictOrder;
+  edRuleNoObs.checked = d.rules.forbidObstacleContact;
+  edRuleBank.checked = d.rules.requireBankShot;
+  edRuleRail.checked = d.rules.requireCueRailFirst;
+  editorHintInput.value = d.hint;
+  editorMetaModal.classList.remove('hidden');
+});
+btnCloseEditorMeta.addEventListener('click', () => editorMetaModal.classList.add('hidden'));
+btnEditorMetaSave.addEventListener('click', () => {
+  const maxS = Math.max(1, Math.min(12, Number(editorMaxShotsInput.value) || 2));
+  const parS = Math.max(1, Math.min(maxS, Number(editorParShotsInput.value) || 1));
+  game.updateEditorMeta({
+    title: editorTitleInput.value.trim() || '自创残局',
+    maxShots: maxS,
+    parShots: parS,
+    hint: editorHintInput.value.trim(),
+    rules: {
+      strictOrder: edRuleOrder.checked,
+      forbidObstacleContact: edRuleNoObs.checked,
+      requireBankShot: edRuleBank.checked,
+      requireCueRailFirst: edRuleRail.checked,
+    },
+  });
+  editorMetaModal.classList.add('hidden');
+  showToast('✅ 残局名称与规则已更新', 'good');
+});
+editorTemplateRow.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button[data-tpl]') as HTMLButtonElement | null;
+  if (!btn?.dataset.tpl) return;
+  game.applyEditorTemplate(btn.dataset.tpl);
+  editorMetaModal.classList.add('hidden');
+  showToast(`📋 已加载模板：${btn.textContent}`, 'info');
+});
+btnEditorTest.addEventListener('click', () => {
+  game.sound.unlock();
+  game.testPlayEditorDraft();
+});
+btnEditorShare.addEventListener('click', () => {
+  const draft = game.getEditorDraftSnapshot();
+  if (draft) openPuzzleExportModal(draft);
+});
+btnEditorExit.addEventListener('click', () => {
+  game.exitPuzzleEditor();
+});
+
+// Share Code Export / Import Modal Handlers
+btnClosePuzzleCode.addEventListener('click', () => puzzleCodeModal.classList.add('hidden'));
+puzzleCodeModal.addEventListener('click', (e) => {
+  if (e.target === puzzleCodeModal) puzzleCodeModal.classList.add('hidden');
+});
+btnCopyPuzzleText.addEventListener('click', () => {
+  if (!activeExportPuzzleDef || !activeExportShareCode) return;
+  const msg = buildShareMessage(activeExportPuzzleDef, activeExportShareCode);
+  void copyTextWithFallback(msg, '📋 已复制完整分享文案与分享码，可直接发给微信/QQ 好友！');
+});
+btnCopyPuzzleLink.addEventListener('click', () => {
+  if (!activeExportShareCode) return;
+  const baseUrl =
+    window.location.protocol === 'http:' || window.location.protocol === 'https:'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://shiiin0miya.github.io/Pro-Billiards/play.html';
+  const shareUrl = `${baseUrl}?puzzle=${encodeURIComponent(activeExportShareCode)}`;
+  void copyTextWithFallback(shareUrl, '🔗 已复制网页直达挑战链接！');
+});
+btnSavePuzzleWorkshop.addEventListener('click', () => {
+  if (!activeExportPuzzleDef) return;
+  saveCustomPuzzle(activeExportPuzzleDef);
+  showToast(`💾 「${activeExportPuzzleDef.title}」已保存到你的「🛠️ 残局工坊」！`, 'good');
+  if (!puzzleModal.classList.contains('hidden')) renderPuzzleModal();
+});
+puzzleImportInput.addEventListener('input', refreshImportPreview);
+btnImportPlay.addEventListener('click', () => {
+  if (!pendingImportedPuzzle) return;
+  puzzleCodeModal.classList.add('hidden');
+  puzzleModal.classList.add('hidden');
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.startCustomPuzzle(pendingImportedPuzzle, false);
+});
+btnImportSavePlay.addEventListener('click', () => {
+  if (!pendingImportedPuzzle) return;
+  saveCustomPuzzle(pendingImportedPuzzle);
+  puzzleCodeModal.classList.add('hidden');
+  puzzleModal.classList.add('hidden');
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.startCustomPuzzle(pendingImportedPuzzle, false);
+  showToast(`💾 已存入残局工坊并开始挑战《${pendingImportedPuzzle.title}》！`, 'good');
+});
+btnImportToEditor.addEventListener('click', () => {
+  if (!pendingImportedPuzzle) return;
+  puzzleCodeModal.classList.add('hidden');
+  puzzleModal.classList.add('hidden');
+  puzzleHintCard.classList.add('hidden');
+  game.sound.unlock();
+  game.openPuzzleEditor(pendingImportedPuzzle);
+});
+
+// Auto-detect `?puzzle=PB1-...` URL parameter on Web launch!
+try {
+  const urlPuzzle = new URLSearchParams(window.location.search).get('puzzle');
+  if (urlPuzzle && urlPuzzle.trim()) {
+    window.setTimeout(() => {
+      openPuzzleImportModal(urlPuzzle.trim());
+    }, 350);
+  }
+} catch {}
+
 btnGameoverPuzzleSelect.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
   openPuzzleModal();
@@ -4589,11 +4972,36 @@ btnPuzzleDemoExit.addEventListener('click', () => {
 puzzleFilterTabs.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
   if (!btn?.dataset.cat) return;
-  activePuzzleCategory = btn.dataset.cat as PuzzleCategory | 'all';
+  activePuzzleCategory = btn.dataset.cat as PuzzleCategory | 'all' | 'custom';
   renderPuzzleModal();
 });
 
 puzzleGrid.addEventListener('click', (e) => {
+  const cpBtn = (e.target as HTMLElement).closest('button[data-cp-act]') as HTMLButtonElement | null;
+  if (cpBtn?.dataset.cpAct && cpBtn.dataset.uid) {
+    const uid = cpBtn.dataset.uid;
+    const found = loadCustomPuzzles().find((x) => x.uid === uid);
+    if (!found) return;
+    if (cpBtn.dataset.cpAct === 'play') {
+      puzzleModal.classList.add('hidden');
+      puzzleHintCard.classList.add('hidden');
+      game.sound.unlock();
+      game.startCustomPuzzle(found, false);
+    } else if (cpBtn.dataset.cpAct === 'edit') {
+      puzzleModal.classList.add('hidden');
+      puzzleHintCard.classList.add('hidden');
+      game.sound.unlock();
+      game.openPuzzleEditor(found);
+    } else if (cpBtn.dataset.cpAct === 'share') {
+      openPuzzleExportModal(found);
+    } else if (cpBtn.dataset.cpAct === 'delete') {
+      deleteCustomPuzzle(uid);
+      renderPuzzleModal();
+      showToast(`🗑 已删除残局《${found.title}》`, 'info');
+    }
+    return;
+  }
+
   const card = (e.target as HTMLElement).closest('button[data-level]') as HTMLButtonElement | null;
   if (!card?.dataset.level) return;
   const lvlId = Number(card.dataset.level);
