@@ -1227,16 +1227,18 @@ function initThemeStudio(): void {
 
 /* ==================== 6. CONTROLS TABS, MOBILE PLAY GUARD & FOOTER EMAIL COPY ==================== */
 function isMobileBrowser(): boolean {
+  const inlineCheck = (window as unknown as { __pbIsMobileWeb?: () => boolean }).__pbIsMobileWeb;
+  if (typeof inlineCheck === 'function') return inlineCheck();
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
   if (cap?.isNativePlatform?.()) return false;
   const ua = navigator.userAgent || '';
-  if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|MQQBrowser|UCBrowser/i.test(ua)) {
+  if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|MQQBrowser|UCBrowser|Quark|Baidu/i.test(ua)) {
     return true;
   }
   const hasTouch =
     (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
     navigator.maxTouchPoints > 0;
-  if (hasTouch && Math.min(window.innerWidth, window.innerHeight) <= 920) {
+  if (hasTouch && Math.min(window.screen.width, window.screen.height) <= 920) {
     return true;
   }
   return window.innerWidth <= 540 && window.innerHeight > window.innerWidth;
@@ -1324,6 +1326,17 @@ function initInteractiveUI(): void {
     });
   });
 
+  // If redirected back from play.html on a mobile browser, show the PC-play modal immediately
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mobilePlayHint') === '1') {
+      openMobilePlayModal();
+      params.delete('mobilePlayHint');
+      const nextQs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}${window.location.hash}`);
+    }
+  } catch {}
+
   const copyBtn = document.getElementById('btn-copy-email') as HTMLButtonElement | null;
   copyBtn?.addEventListener('click', async () => {
     const email = copyBtn.dataset.email || 'crescentx@gmail.com';
@@ -1338,11 +1351,24 @@ function initInteractiveUI(): void {
 }
 
 /* ==================== BOOT ==================== */
-document.addEventListener('DOMContentLoaded', () => {
-  initHero3D();
-  initScrollEffects();
-  initCinemaStage();
-  initPhysicsLab();
-  initThemeStudio();
-  initInteractiveUI();
-});
+function bootOfficialSite(): void {
+  const safe = (fn: () => void) => {
+    try {
+      fn();
+    } catch (err) {
+      console.error('[Pro Billiards Site]', err);
+    }
+  };
+  safe(initInteractiveUI);
+  safe(initHero3D);
+  safe(initScrollEffects);
+  safe(initCinemaStage);
+  safe(initPhysicsLab);
+  safe(initThemeStudio);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootOfficialSite);
+} else {
+  bootOfficialSite();
+}

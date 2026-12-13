@@ -14,6 +14,51 @@
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
         window.location.replace('./play.html');
       }
+      // Synchronous mobile browser detection + capture-phase guard so mobile taps NEVER jump to play.html
+      (function () {
+        function isMobileWeb() {
+          if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+            return false;
+          }
+          var ua = navigator.userAgent || '';
+          if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|MQQBrowser|UCBrowser|Quark|Baidu/i.test(ua)) {
+            return true;
+          }
+          if (navigator.userAgentData && navigator.userAgentData.mobile) {
+            return true;
+          }
+          var hasTouch =
+            (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+            (navigator.maxTouchPoints || 0) > 0;
+          if (hasTouch && Math.min(window.screen.width, window.screen.height) <= 920) {
+            return true;
+          }
+          return window.innerWidth <= 540 && window.innerHeight > window.innerWidth;
+        }
+        window.__pbIsMobileWeb = isMobileWeb;
+        window.__pbOpenMobilePlayModal = function () {
+          var modal = document.getElementById('mobile-play-modal');
+          if (modal) {
+            modal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+          }
+        };
+        document.addEventListener(
+          'click',
+          function (e) {
+            if (!isMobileWeb()) return;
+            var target = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!target) return;
+            var href = target.getAttribute('href') || '';
+            if (href.indexOf('play.html') !== -1) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              window.__pbOpenMobilePlayModal();
+            }
+          },
+          true
+        );
+      })();
     </script>
   </head>
   <body>

@@ -8,6 +8,25 @@
     />
     <title>Pro Billiards · 专业赛事台球</title>
     <link rel="icon" type="image/png" href="./favicon.png" />
+    <!-- Hard guard: mobile web browsers cannot enter play.html directly (Native Android Capacitor APK is unaffected) -->
+    <script>
+      (function () {
+        if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+          return;
+        }
+        var ua = navigator.userAgent || '';
+        var isMobile =
+          /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|MQQBrowser|UCBrowser|Quark|Baidu/i.test(ua) ||
+          Boolean(navigator.userAgentData && navigator.userAgentData.mobile) ||
+          (((typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+            (navigator.maxTouchPoints || 0) > 0) &&
+            Math.min(window.screen.width, window.screen.height) <= 920) ||
+          (window.innerWidth <= 540 && window.innerHeight > window.innerWidth);
+        if (isMobile) {
+          window.location.replace('./index.html?mobilePlayHint=1');
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app">
