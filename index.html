@@ -142,7 +142,7 @@
               <div class="metric-label">擂台车轮战抢序 · 举牌打分与开局竞猜</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.24s">
-              <div class="metric-num"><span class="count-up" data-target="12">0</span><span class="metric-unit">款限定</span></div>
+              <div class="metric-num"><span class="count-up" data-target="36">0</span><span class="metric-unit">款限定</span></div>
               <div class="metric-label">3D 实景精品商店 · 加密防篡改奖励币</div>
             </div>
           </div>
@@ -162,6 +162,13 @@
                 <button class="c-dot" data-beat="2" aria-label="机械回球系统"></button>
                 <button class="c-dot" data-beat="3" aria-label="局域网联机与观战"></button>
               </div>
+            </div>
+
+            <div class="cinema-mobile-tabs" id="cinema-mobile-tabs" role="tablist" aria-label="核心突破章节切换">
+              <button type="button" class="cinema-mobile-tab active" data-beat="0">01 物理内核</button>
+              <button type="button" class="cinema-mobile-tab" data-beat="1">02 弧线残局</button>
+              <button type="button" class="cinema-mobile-tab" data-beat="2">03 机械回球</button>
+              <button type="button" class="cinema-mobile-tab" data-beat="3">04 联机擂台</button>
             </div>
 
             <div class="cinema-copy-panel">
@@ -888,6 +895,38 @@
         </div>
       </div>
     </footer>
+
+    <!-- ==================== MOBILE BROWSER PC-PLAY PROMPT MODAL ==================== -->
+    <div
+      class="mobile-play-modal hidden"
+      id="mobile-play-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mobile-play-title"
+    >
+      <div class="mobile-play-backdrop" id="mobile-play-backdrop"></div>
+      <div class="mobile-play-sheet">
+        <button type="button" class="mobile-play-close" id="btn-x-mobile-play" aria-label="关闭提示">✕</button>
+        <div class="mobile-play-icon" aria-hidden="true">💻</div>
+        <h3 id="mobile-play-title">请使用电脑浏览器在线试玩</h3>
+        <p class="mobile-play-desc">
+          网页在线试玩版专为<strong>电脑大屏与键鼠精准操作</strong>优化，手机浏览器横屏视野与触控体验受限。
+          建议在电脑端打开本页畅玩，或在手机上直接安装 <strong>Android 原生客户端</strong>（支持自动横屏全屏、触觉震动与免服务器局域网开黑）。
+        </p>
+        <div class="mobile-play-actions">
+          <a
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.2.3/Billiards-v1.2.3.apk"
+            class="cta-btn cta-gold full-width"
+          >
+            <span>↓ 下载 Android 客户端 (v1.2.3)</span>
+          </a>
+          <button type="button" class="cta-btn cta-secondary full-width" id="btn-copy-play-url">
+            <span>📋 复制试玩链接（发到电脑打开）</span>
+          </button>
+          <button type="button" class="mobile-play-dismiss" id="btn-close-mobile-play">我知道了</button>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/src/site/site.ts"></script>
   </body>

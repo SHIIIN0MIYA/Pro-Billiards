@@ -114,11 +114,20 @@ function initHero3D(): void {
   const dust = new THREE.Points(pGeo, pMat);
   scene.add(dust);
 
+  let baseCamZ = 6.2;
   const resize = () => {
     const w = Math.max(1, canvas.clientWidth);
     const h = Math.max(1, canvas.clientHeight);
     renderer.setSize(w, h, false);
-    camera.aspect = w / h;
+    const aspect = w / h;
+    camera.aspect = aspect;
+    // Pull back and bring balls inward on narrow portrait phones so they stay framed instead of clipped
+    const isPortrait = aspect < 0.85;
+    baseCamZ = isPortrait ? 8.4 : 6.2;
+    eightBall.position.x = isPortrait ? 1.32 : 2.35;
+    cueBall.position.x = isPortrait ? -1.38 : -2.45;
+    nineBall.position.x = isPortrait ? -1.05 : -1.55;
+    oneBall.position.x = isPortrait ? 1.05 : 1.55;
     camera.updateProjectionMatrix();
   };
   resize();
@@ -167,7 +176,7 @@ function initHero3D(): void {
 
     stage.rotation.y = smoothMx * 0.14 + scrollFrac * 0.25;
     stage.rotation.x = -smoothMy * 0.08;
-    camera.position.z = 6.2 - scrollFrac * 1.35;
+    camera.position.z = baseCamZ - scrollFrac * 1.35;
 
     dust.rotation.y = t * 0.025;
     dust.position.y = -scrollFrac * 0.9;
@@ -249,18 +258,20 @@ function initScrollEffects(): void {
   );
   document.querySelectorAll('.reveal').forEach((el) => revealObs.observe(el));
 
-  // Mouse-following spotlight glow on every .spotlight-card
+  // Mouse-following spotlight glow on every .spotlight-card (desktop mouse only)
   document.querySelectorAll<HTMLElement>('.spotlight-card').forEach((card) => {
     card.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
       const rect = card.getBoundingClientRect();
       card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
       card.style.setProperty('--my', `${e.clientY - rect.top}px`);
     });
   });
 
-  // Subtle Apple magnetic pull on hero CTA buttons
+  // Subtle Apple magnetic pull on hero CTA buttons (desktop mouse only)
   document.querySelectorAll<HTMLElement>('.magnetic').forEach((btn) => {
     btn.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
       const r = btn.getBoundingClientRect();
       const dx = (e.clientX - (r.left + r.width * 0.5)) * 0.12;
       const dy = (e.clientY - (r.top + r.height * 0.5)) * 0.12;
@@ -279,6 +290,7 @@ function initCinemaStage(): void {
   const hudTag = document.getElementById('cinema-hud-tag');
   const chapters = Array.from(document.querySelectorAll<HTMLElement>('.cinema-chapter'));
   const dots = Array.from(document.querySelectorAll<HTMLButtonElement>('.c-dot'));
+  const mobileTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.cinema-mobile-tab'));
   if (!wrapper || !canvas) return;
 
   const ctx = canvas.getContext('2d');
@@ -299,21 +311,55 @@ function initCinemaStage(): void {
     if (hudTag) hudTag.textContent = labels[activeBeat];
     chapters.forEach((ch, idx) => ch.classList.toggle('active', idx === activeBeat));
     dots.forEach((d, idx) => d.classList.toggle('active', idx === activeBeat));
+    mobileTabs.forEach((tab, idx) => tab.classList.toggle('active', idx === activeBeat));
   };
 
-  dots.forEach((dot) => {
-    dot.addEventListener('click', () => {
-      const idx = Number(dot.dataset.beat || '0');
+  const isCompactCinema = () =>
+    window.innerWidth <= 720 || (window.innerWidth <= 1024 && window.innerHeight <= 560);
+
+  const bindBeatTrigger = (btn: HTMLButtonElement) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.beat || '0');
       setActiveBeat(idx);
       manualOverrideUntil = performance.now() + 1800;
-      if (window.innerWidth > 720) {
+      if (!isCompactCinema()) {
         const rect = wrapper.getBoundingClientRect();
         const top = window.scrollY + rect.top;
         const maxScroll = Math.max(1, wrapper.offsetHeight - window.innerHeight);
         window.scrollTo({ top: top + (idx / 3.4) * maxScroll, behavior: 'smooth' });
       }
     });
-  });
+  };
+  dots.forEach(bindBeatTrigger);
+  mobileTabs.forEach(bindBeatTrigger);
+
+  // Horizontal touch swipe on the cinema canvas for mobile browsers
+  let touchStartX = 0;
+  let touchStartY = 0;
+  const shell = canvas.parentElement;
+  shell?.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+  shell?.addEventListener(
+    'touchend',
+    (e) => {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        const next = dx < 0 ? (activeBeat + 1) % 4 : (activeBeat + 3) % 4;
+        setActiveBeat(next);
+        manualOverrideUntil = performance.now() + 1800;
+      }
+    },
+    { passive: true }
+  );
 
   const resize = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -362,7 +408,7 @@ function initCinemaStage(): void {
     if (rect.bottom < -120 || rect.top > window.innerHeight + 120) return;
 
     const t = nowMs * 0.001;
-    if (window.innerWidth > 720 && nowMs > manualOverrideUntil) {
+    if (!isCompactCinema() && nowMs > manualOverrideUntil) {
       const scrollable = Math.max(1, wrapper.offsetHeight - window.innerHeight);
       const frac = Math.min(0.999, Math.max(0, -rect.top / scrollable));
       const beat = Math.min(3, Math.floor(frac * 4));
@@ -462,9 +508,16 @@ function initCinemaStage(): void {
       drawBall2D(curObjX, curObjY, 13, '#eab308', '9');
 
       // Telemetry pills
+      const compact = w < 460;
       ctx.fillStyle = 'rgba(56, 189, 248, 0.9)';
-      ctx.font = '700 11px monospace';
-      ctx.fillText('SUBSTEP: 480Hz  |  8-BALL / 9-BALL / SNOOKER  |  JUMP & MASSE', padX, padY + th + 34);
+      ctx.font = compact ? '700 9.5px monospace' : '700 11px monospace';
+      ctx.fillText(
+        compact
+          ? '480Hz  |  8/9-BALL & SNOOKER  |  JUMP & MASSE'
+          : 'SUBSTEP: 480Hz  |  8-BALL / 9-BALL / SNOOKER  |  JUMP & MASSE',
+        padX,
+        padY + th + (compact ? 22 : 34)
+      );
     } else if (activeBeat === 1) {
       // Beat 1: Elevated Masse Curve bypassing obstacle ball!
       const padX = w * 0.08;
@@ -518,10 +571,17 @@ function initCinemaStage(): void {
       ctx.stroke();
 
       // Elevation angle gauge in corner
+      const compact = w < 460;
       const elevAngle = 35 + Math.sin(t * 1.4) * 22;
       ctx.fillStyle = '#e9d5ff';
-      ctx.font = '700 12px monospace';
-      ctx.fillText(`ELEVATION: ${elevAngle.toFixed(0)}°  |  MASSE SWERVE ACTIVE  |  EXACT STOP RING`, padX + 14, padY + th - 14);
+      ctx.font = compact ? '700 9.5px monospace' : '700 12px monospace';
+      ctx.fillText(
+        compact
+          ? `ELEVATION: ${elevAngle.toFixed(0)}°  |  MASSE SWERVE  |  STOP RING`
+          : `ELEVATION: ${elevAngle.toFixed(0)}°  |  MASSE SWERVE ACTIVE  |  EXACT STOP RING`,
+        padX + (compact ? 10 : 14),
+        padY + th - (compact ? 10 : 14)
+      );
     } else if (activeBeat === 2) {
       // Beat 2: Under-Table Electromechanical Ball Return Cutaway Schematic
       const left = w * 0.08;
@@ -614,20 +674,30 @@ function initCinemaStage(): void {
       }
 
       // Servo motor status LED
+      const compact = w < 460;
       ctx.fillStyle = Math.sin(t * 8) > 0 ? '#22d3ee' : '#0284c7';
       ctx.fillRect(beltR - 42, midY + 26, 26, 6);
       ctx.fillStyle = '#93c5fd';
-      ctx.font = '700 11px monospace';
-      ctx.fillText('SERVO MOTOR: ACTIVE  |  TRANSIT: ~15s  |  HOLLOW ACRYLIC PORTAL', left, h - 54);
+      ctx.font = compact ? '700 9.5px monospace' : '700 11px monospace';
+      ctx.fillText(
+        compact
+          ? 'SERVO: ACTIVE  |  ~15s  |  HOLLOW PORTAL'
+          : 'SERVO MOTOR: ACTIVE  |  TRANSIT: ~15s  |  HOLLOW ACRYLIC PORTAL',
+        left,
+        h - (compact ? 40 : 54)
+      );
     } else {
       // Beat 3: Serverless LAN Topology + Floating 😃 Avatars
+      const compact = w < 460;
+      const sc = Math.min(1, w / 520);
       const cx = w * 0.5;
-      const cy = h * 0.5;
+      const cy = h * 0.49;
 
       // Radar pulse rings from Host table
+      const maxRad = 200 * sc;
       for (let r = 0; r < 3; r++) {
-        const rad = ((t * 52 + r * 68) % 200) + 32;
-        const alpha = Math.max(0, 1 - rad / 230) * 0.45;
+        const rad = ((t * 52 * sc + r * (maxRad / 3)) % maxRad) + 26 * sc;
+        const alpha = Math.max(0, 1 - rad / (maxRad + 30 * sc)) * 0.45;
         ctx.beginPath();
         ctx.arc(cx, cy, rad, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(56, 189, 248, ${alpha.toFixed(2)})`;
@@ -636,44 +706,68 @@ function initCinemaStage(): void {
       }
 
       // Miniature center pool table
+      const tw = 176 * sc;
+      const th = 96 * sc;
       ctx.fillStyle = '#1b5fa8';
       ctx.strokeStyle = '#60a5fa';
       ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.roundRect(cx - 88, cy - 48, 176, 96, 10); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(cx - tw * 0.5, cy - th * 0.5, tw, th, 10 * sc); ctx.fill(); ctx.stroke();
 
       // Draw floating 3D-style 😃 avatars (2 players + 2 roaming spectators)
       const drawSmileyNode = (x: number, y: number, ringColor: string, label: string) => {
-        ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2);
-        ctx.strokeStyle = ringColor; ctx.lineWidth = 2.5; ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2);
+        const ringR = 22 * sc;
+        const faceR = 16 * sc;
+        ctx.beginPath(); ctx.arc(x, y, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = ringColor; ctx.lineWidth = 2.2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, faceR, 0, Math.PI * 2);
         ctx.fillStyle = '#facc15'; ctx.fill();
         // Eyes & grin
         ctx.fillStyle = '#1f160c';
-        ctx.beginPath(); ctx.arc(x - 5, y - 4, 2.3, 0, Math.PI * 2); ctx.arc(x + 5, y - 4, 2.3, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(x, y + 1, 7.5, 0.1 * Math.PI, 0.9 * Math.PI); ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x - 5 * sc, y - 4 * sc, 2.3 * sc, 0, Math.PI * 2);
+        ctx.arc(x + 5 * sc, y - 4 * sc, 2.3 * sc, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y + 1 * sc, 7.5 * sc, 0.1 * Math.PI, 0.9 * Math.PI); ctx.fill();
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = '700 11px sans-serif';
+        ctx.font = compact ? '700 9.5px sans-serif' : '700 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(label, x, y - 28);
+        const labelX = Math.max(48, Math.min(w - 48, x));
+        ctx.fillText(label, labelX, y - ringR - 5);
       };
 
       // Player 1 poised behind cue stick
-      drawSmileyNode(cx - 126, cy + Math.sin(t * 2) * 4, '#facc15', '选手 1 · 房主 (WS :8765)');
+      drawSmileyNode(
+        cx - 122 * sc,
+        cy + Math.sin(t * 2) * 4,
+        '#facc15',
+        compact ? '选手 1 · 房主' : '选手 1 · 房主 (WS :8765)'
+      );
       // Player 2 seated / ready
-      drawSmileyNode(cx + 128, cy - 58, '#4ade80', '选手 2 · 局域网直连');
+      drawSmileyNode(
+        cx + 124 * sc,
+        cy - 54 * sc,
+        '#4ade80',
+        compact ? '选手 2 · 直连' : '选手 2 · 局域网直连'
+      );
       // Roaming Spectator 1 & 2 orbiting freely around table
-      const s1x = cx + Math.cos(t * 0.7) * 145;
-      const s1y = cy + Math.sin(t * 0.7) * 105;
-      drawSmileyNode(s1x, s1y, '#38bdf8', '观战 · 自由漫游');
+      const s1x = cx + Math.cos(t * 0.7) * 140 * sc;
+      const s1y = cy + Math.sin(t * 0.7) * 92 * sc;
+      drawSmileyNode(s1x, s1y, '#38bdf8', compact ? '观战 · 漫游' : '观战 · 自由漫游');
 
-      const s2x = cx + Math.cos(-t * 0.55 + 2.4) * 155;
-      const s2y = cy + Math.sin(-t * 0.55 + 2.4) * 95;
-      drawSmileyNode(s2x, s2y, '#38bdf8', '观战 · 自由漫游');
+      const s2x = cx + Math.cos(-t * 0.55 + 2.4) * 148 * sc;
+      const s2y = cy + Math.sin(-t * 0.55 + 2.4) * 86 * sc;
+      drawSmileyNode(s2x, s2y, '#38bdf8', compact ? '观战 · 漫游' : '观战 · 自由漫游');
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#bae6fd';
-      ctx.font = '700 11px monospace';
-      ctx.fillText('ZERO SERVER  |  UDP :41234 DISCOVERY  |  WS :8765 SYNC  |  15Hz AVATAR POSE', w * 0.08, h - 54);
+      ctx.font = compact ? '700 9.5px monospace' : '700 11px monospace';
+      ctx.fillText(
+        compact
+          ? 'ZERO SERVER  |  UDP :41234  |  WS :8765'
+          : 'ZERO SERVER  |  UDP :41234 DISCOVERY  |  WS :8765 SYNC  |  15Hz AVATAR POSE',
+        w * 0.08,
+        h - (compact ? 40 : 54)
+      );
     }
   };
   requestAnimationFrame(drawFrame);
@@ -1131,15 +1225,102 @@ function initThemeStudio(): void {
   render();
 }
 
-/* ==================== 6. CONTROLS TABS & FOOTER EMAIL COPY ==================== */
+/* ==================== 6. CONTROLS TABS, MOBILE PLAY GUARD & FOOTER EMAIL COPY ==================== */
+function isMobileBrowser(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap?.isNativePlatform?.()) return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger|MQQBrowser|UCBrowser/i.test(ua)) {
+    return true;
+  }
+  const hasTouch =
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+    navigator.maxTouchPoints > 0;
+  if (hasTouch && Math.min(window.innerWidth, window.innerHeight) <= 920) {
+    return true;
+  }
+  return window.innerWidth <= 540 && window.innerHeight > window.innerWidth;
+}
+
 function initInteractiveUI(): void {
   const tabs = document.querySelectorAll<HTMLButtonElement>('#controls-tabs button');
   const panes = document.querySelectorAll<HTMLElement>('.controls-pane');
+  const activateTab = (id: string) => {
+    tabs.forEach((t) => t.classList.toggle('active', t.dataset.tab === id));
+    panes.forEach((p) => p.classList.toggle('active', p.dataset.pane === id));
+  };
   tabs.forEach((tab) => {
     tab.addEventListener('click', () => {
-      const id = tab.dataset.tab;
-      tabs.forEach((t) => t.classList.toggle('active', t === tab));
-      panes.forEach((p) => p.classList.toggle('active', p.dataset.pane === id));
+      if (tab.dataset.tab) activateTab(tab.dataset.tab);
+    });
+  });
+
+  // Default to mobile controls tab when viewing the official site on a mobile browser
+  if (isMobileBrowser()) {
+    activateTab('mobile');
+  }
+
+  // Mobile browser guard: prompt users to play online on a PC browser when tapping any play link
+  const mobileModal = document.getElementById('mobile-play-modal');
+  const mobileBackdrop = document.getElementById('mobile-play-backdrop');
+  const btnCloseMobile = document.getElementById('btn-close-mobile-play');
+  const btnXMobile = document.getElementById('btn-x-mobile-play');
+  const btnCopyPlayUrl = document.getElementById('btn-copy-play-url');
+  let copyTimer = 0;
+
+  const openMobilePlayModal = () => {
+    if (!mobileModal) return;
+    mobileModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  };
+  const closeMobilePlayModal = () => {
+    if (!mobileModal) return;
+    mobileModal.classList.add('hidden');
+    document.body.style.overflow = '';
+  };
+
+  mobileBackdrop?.addEventListener('click', closeMobilePlayModal);
+  btnCloseMobile?.addEventListener('click', closeMobilePlayModal);
+  btnXMobile?.addEventListener('click', closeMobilePlayModal);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && mobileModal && !mobileModal.classList.contains('hidden')) {
+      closeMobilePlayModal();
+    }
+  });
+
+  btnCopyPlayUrl?.addEventListener('click', async () => {
+    const playUrl = new URL('./play.html', window.location.href).href;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(playUrl);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = playUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {}
+    }
+    const labelSpan = btnCopyPlayUrl.querySelector('span');
+    if (labelSpan) {
+      labelSpan.textContent = copied ? '✓ 已复制，请粘贴到电脑浏览器打开' : playUrl;
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => {
+        labelSpan.textContent = '📋 复制试玩链接（发到电脑打开）';
+      }, 2800);
+    }
+  });
+
+  document.querySelectorAll<HTMLAnchorElement>('a[href="./play.html"], a[href$="/play.html"]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      if (!isMobileBrowser()) return;
+      e.preventDefault();
+      openMobilePlayModal();
     });
   });
 
