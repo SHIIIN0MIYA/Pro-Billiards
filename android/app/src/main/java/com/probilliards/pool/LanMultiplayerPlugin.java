@@ -46,10 +46,8 @@ public class LanMultiplayerPlugin extends Plugin {
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
-    private ServerSocket wsServerSocket;
-    private volatile boolean serverRunning = false;
-    private volatile boolean broadcasting = false;
-    private volatile boolean scanning = false;
+    private volatile ServerSocket wsServerSocket;
+    private volatile int scanGeneration;
 
     private String hostRoomName = "Pro 3D Billiards";
     private String hostNick = "房主";
@@ -58,7 +56,7 @@ public class LanMultiplayerPlugin extends Plugin {
 
     private final List<WsClientSession> clients = new CopyOnWriteArrayList<>();
     private final Map<String, JSObject> discoveredRooms = new ConcurrentHashMap<>();
-    private DatagramSocket discoveryListenSocket;
+    private volatile DatagramSocket discoveryListenSocket;
     private WifiManager.MulticastLock multicastLock;
 
     @PluginMethod
@@ -81,30 +79,27 @@ public class LanMultiplayerPlugin extends Plugin {
             wsServerSocket = new ServerSocket();
             wsServerSocket.setReuseAddress(true);
             wsServerSocket.bind(new InetSocketAddress(wsPort));
-            serverRunning = true;
-            broadcasting = true;
         } catch (IOException e) {
             // Fallback to OS-assigned free port
             try {
                 wsServerSocket = new ServerSocket(0);
                 wsPort = wsServerSocket.getLocalPort();
-                serverRunning = true;
-                broadcasting = true;
             } catch (IOException ex) {
                 call.reject("无法启动本地联机服务: " + ex.getMessage());
                 return;
             }
         }
 
-        // Accept WebSocket clients on background thread
+        // Each worker owns one server. A quick re-create must not revive the old workers.
+        final ServerSocket server = wsServerSocket;
         executor.execute(() -> {
-            while (serverRunning && wsServerSocket != null && !wsServerSocket.isClosed()) {
+            while (server == wsServerSocket && !server.isClosed()) {
                 try {
-                    Socket sock = wsServerSocket.accept();
+                    Socket sock = server.accept();
                     sock.setTcpNoDelay(true);
-                    executor.execute(() -> handleClientSocket(sock));
+                    executor.execute(() -> handleClientSocket(sock, server));
                 } catch (IOException ignored) {
-                    if (!serverRunning) break;
+                    if (server.isClosed()) break;
                 }
             }
         });
@@ -115,10 +110,10 @@ public class LanMultiplayerPlugin extends Plugin {
             try {
                 bcastSocket = new DatagramSocket();
                 bcastSocket.setBroadcast(true);
-                while (broadcasting) {
+                while (server == wsServerSocket && !server.isClosed()) {
                     try {
                         String ip = detectLocalIpv4();
-                        if (ip != null && !ip.isEmpty()) {
+                        if (server == wsServerSocket && !clients.isEmpty() && ip != null && !ip.isEmpty()) {
                             JSONObject beacon = new JSONObject();
                             beacon.put("app", "pro-3d-billiards");
                             beacon.put("hostName", hostNick);
@@ -164,7 +159,8 @@ public class LanMultiplayerPlugin extends Plugin {
     public void startDiscovery(PluginCall call) {
         stopDiscoveryInternal();
         discoveredRooms.clear();
-        scanning = true;
+        emitRoomsUpdate();
+        final int scan = scanGeneration;
 
         try {
             WifiManager wm = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -176,18 +172,23 @@ public class LanMultiplayerPlugin extends Plugin {
         } catch (Exception ignored) {}
 
         executor.execute(() -> {
-            try {
-                discoveryListenSocket = new DatagramSocket(null);
-                discoveryListenSocket.setReuseAddress(true);
-                discoveryListenSocket.setBroadcast(true);
-                discoveryListenSocket.bind(new InetSocketAddress(DISCOVERY_PORT));
-                discoveryListenSocket.setSoTimeout(1500);
+            try (DatagramSocket listener = new DatagramSocket(null)) {
+                listener.setReuseAddress(true);
+                listener.setBroadcast(true);
+                listener.bind(new InetSocketAddress(DISCOVERY_PORT));
+                listener.setSoTimeout(750);
+                synchronized (this) {
+                    if (scan != scanGeneration) return;
+                    discoveryListenSocket = listener;
+                }
 
                 byte[] buf = new byte[2048];
-                while (scanning && discoveryListenSocket != null && !discoveryListenSocket.isClosed()) {
+                while (scan == scanGeneration && !listener.isClosed()) {
                     try {
                         DatagramPacket pkt = new DatagramPacket(buf, buf.length);
-                        discoveryListenSocket.receive(pkt);
+                        listener.receive(pkt);
+                        if (scan != scanGeneration) return;
+                        pruneStaleRooms();
                         String jsonStr = new String(pkt.getData(), 0, pkt.getLength(), StandardCharsets.UTF_8);
                         JSONObject obj = new JSONObject(jsonStr);
                         if (!"pro-3d-billiards".equals(obj.optString("app"))) continue;
@@ -206,18 +207,22 @@ public class LanMultiplayerPlugin extends Plugin {
                         room.put("players", obj.optInt("players", 1));
                         room.put("lastSeen", System.currentTimeMillis());
 
-                        discoveredRooms.put(key, room);
-                        emitRoomsUpdate();
+                        synchronized (this) {
+                            if (scan != scanGeneration) return;
+                            if (obj.optBoolean("closed")) {
+                                JSObject previous = discoveredRooms.get(key);
+                                if (previous == null || !previous.optString("roomCode").equals(obj.optString("roomCode"))) continue;
+                                discoveredRooms.remove(key);
+                            } else {
+                                discoveredRooms.put(key, room);
+                            }
+                            emitRoomsUpdate();
+                        }
                     } catch (java.net.SocketTimeoutException timeout) {
                         pruneStaleRooms();
                     } catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {
-            } finally {
-                if (discoveryListenSocket != null) {
-                    discoveryListenSocket.close();
-                    discoveryListenSocket = null;
-                }
             }
         });
 
@@ -235,7 +240,7 @@ public class LanMultiplayerPlugin extends Plugin {
         boolean changed = false;
         for (Map.Entry<String, JSObject> e : discoveredRooms.entrySet()) {
             long seen = e.getValue().optLong("lastSeen", 0);
-            if (now - seen > 5000) {
+            if (now - seen > 3500) {
                 discoveredRooms.remove(e.getKey());
                 changed = true;
             }
@@ -261,23 +266,34 @@ public class LanMultiplayerPlugin extends Plugin {
         } catch (Exception ignored) {}
     }
 
-    private void stopHostInternal() {
-        serverRunning = false;
-        broadcasting = false;
+    private synchronized void stopHostInternal() {
+        ServerSocket server = wsServerSocket;
+        wsServerSocket = null;
+        if (server == null) return;
+        try { server.close(); } catch (IOException ignored) {}
+        final String code = roomCode;
+        final int port = wsPort;
+        executor.execute(() -> {
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.setBroadcast(true);
+                String ip = detectLocalIpv4();
+                JSONObject closed = new JSONObject().put("app", "pro-3d-billiards")
+                    .put("closed", true).put("ip", ip).put("port", port).put("roomCode", code);
+                byte[] data = closed.toString().getBytes(StandardCharsets.UTF_8);
+                sendUdpPacket(socket, data, "255.255.255.255");
+                sendUdpPacket(socket, data, ip.substring(0, ip.lastIndexOf('.') + 1) + "255");
+            } catch (Exception ignored) {}
+        });
+
         for (WsClientSession c : clients) {
+            c.sendText("{\"type\":\"room-closed\"}");
             c.close();
         }
         clients.clear();
-        if (wsServerSocket != null) {
-            try {
-                wsServerSocket.close();
-            } catch (IOException ignored) {}
-            wsServerSocket = null;
-        }
     }
 
-    private void stopDiscoveryInternal() {
-        scanning = false;
+    private synchronized void stopDiscoveryInternal() {
+        scanGeneration++;
         if (discoveryListenSocket != null) {
             discoveryListenSocket.close();
             discoveryListenSocket = null;
@@ -298,7 +314,7 @@ public class LanMultiplayerPlugin extends Plugin {
         super.handleOnDestroy();
     }
 
-    private void handleClientSocket(Socket socket) {
+    private void handleClientSocket(Socket socket, ServerSocket server) {
         WsClientSession session = null;
         try {
             BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
@@ -335,18 +351,33 @@ public class LanMultiplayerPlugin extends Plugin {
             out.flush();
 
             session = new WsClientSession(socket, out);
-            clients.add(session);
+            synchronized (this) {
+                if (server != wsServerSocket) return;
+                clients.add(session);
+            }
 
             // 2. Relay WebSocket frames to all OTHER connected peers cleanly (supports 2 players + unlimited spectators!)
-            while (serverRunning && !socket.isClosed()) {
+            while (server == wsServerSocket && !socket.isClosed()) {
                 String msg = readWsTextFrame(in, out);
-                if (msg == null) break;
+                if (msg == null || server != wsServerSocket) break;
                 // Capture clientId from hello/join packets so disconnect notifications identify the exact peer
                 if (session.clientId == null && msg.contains("\"clientId\"")) {
                     try {
                         JSONObject j = new JSONObject(msg);
+                        String requestedRoom = j.optString("roomCode", "");
+                        if (!requestedRoom.isEmpty() && !requestedRoom.equals(roomCode)) {
+                            session.sendText("{\"type\":\"room-closed\"}");
+                            return;
+                        }
                         String cid = j.optString("clientId", "");
-                        if (!cid.isEmpty()) session.clientId = cid;
+                        if (!cid.isEmpty()) {
+                            session.clientId = cid;
+                            // Guests emit heartbeats every 2s. Detect Wi-Fi loss even without a TCP close.
+                            if (j.optBoolean("heartbeatEnabled")) socket.setSoTimeout(9000);
+                            for (WsClientSession old : clients) {
+                                if (old != session && cid.equals(old.clientId)) old.close();
+                            }
+                        }
                     } catch (Exception ignored) {}
                 }
                 for (WsClientSession peer : clients) {
@@ -370,10 +401,8 @@ public class LanMultiplayerPlugin extends Plugin {
                         }
                     }
                 }
-                if (!hasNewerSession) {
-                    String leftJson = session.clientId != null
-                            ? "{\"type\":\"peer-left\",\"clientId\":\"" + session.clientId.replace("\"", "") + "\"}"
-                            : "{\"type\":\"peer-left\"}";
+                if (server == wsServerSocket && session.clientId != null && !hasNewerSession) {
+                    String leftJson = "{\"type\":\"peer-left\",\"clientId\":" + JSONObject.quote(session.clientId) + "}";
                     for (WsClientSession peer : clients) {
                         peer.sendText(leftJson);
                     }
@@ -465,7 +494,7 @@ public class LanMultiplayerPlugin extends Plugin {
         } else {
             frame.write(127);
             for (int i = 7; i >= 0; i--) {
-                frame.write((len >> (8 * i)) & 0xFF);
+                frame.write((int) ((long) len >> (8 * i)) & 0xFF);
             }
         }
         frame.write(payload);

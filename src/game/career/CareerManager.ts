@@ -118,6 +118,14 @@ export const CUE_UNLOCK_REQUIREMENT: Record<CueSkin, { achievementId?: string; s
   'magma-ember': { shopItemId: 'cue:magma-ember', label: '精品商店兑换 (360🪙)' },
   'nebula-aurora': { shopItemId: 'cue:nebula-aurora', label: '精品商店兑换 (480🪙)' },
   'imperial-jade': { shopItemId: 'cue:imperial-jade', label: '精品商店兑换 (620🪙)' },
+  'jade-bamboo': { shopItemId: 'cue:jade-bamboo', label: '精品商店兑换 (280🪙)' },
+  'redline-engine': { shopItemId: 'cue:redline-engine', label: '精品商店兑换 (340🪙)' },
+  'opal-butterfly': { shopItemId: 'cue:opal-butterfly', label: '精品商店兑换 (400🪙)' },
+  'seraph-plume': { shopItemId: 'cue:seraph-plume', label: '精品商店兑换 (480🪙)' },
+  'panda-dumpling': { shopItemId: 'cue:panda-dumpling', label: '精品商店兑换 (280🪙)' },
+  'maple-lacquer': { shopItemId: 'cue:maple-lacquer', label: '精品商店兑换 (340🪙)' },
+  'reactor-core': { shopItemId: 'cue:reactor-core', label: '精品商店兑换 (400🪙)' },
+  'solar-scepter': { shopItemId: 'cue:solar-scepter', label: '精品商店兑换 (480🪙)' },
 };
 
 export const ARENA_UNLOCK_REQUIREMENT: Record<ArenaTheme, { achievementId?: string; label: string }> = {

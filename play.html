@@ -14,6 +14,15 @@
       <!-- 3D WebGL Viewport (Live 3D Orbiting Table behind Home Menu + Full Gameplay) -->
       <div id="canvas-container"></div>
 
+      <section id="lan-intro" class="lan-intro hidden" aria-label="本局装备展示">
+        <div class="intro-caption">
+          <div class="intro-title"><span id="intro-award"></span></div>
+          <div id="intro-item"></div>
+          <div class="intro-owner"><b id="intro-owner"></b><span id="intro-level"></span></div>
+        </div>
+        <div class="intro-fade"></div>
+      </section>
+
       <!-- ==================== GORGEOUS 3D LANDING HOME SCREEN ==================== -->
       <section id="home-overlay" class="home-overlay">
         <div class="home-topbar">
@@ -50,7 +59,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.2.1</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.2.3</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -570,7 +579,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机</h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.2.3 · 开场动画</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -632,6 +641,7 @@
 
           <!-- Interactive Room Lobby Roster (Shared by Host & Joined Guests to Choose Player vs Spectator!) -->
           <div id="lan-room-lobby" class="lan-room-lobby hidden">
+            <div id="lan-intro-compat" class="lan-intro-compat hidden" role="status"></div>
             <div class="lan-lobby-grid">
               <div class="lan-lobby-col-left">
                 <div class="roster-grid">
@@ -725,6 +735,7 @@
                     <button data-cp="eight-only">黑 8 指袋</button>
                     <button data-cp="all">全程指袋</button>
                   </div>
+                  <div class="call-pocket-help" id="lan-call-pocket-help"></div>
                 </div>
 
                 <!-- Quick 3D Avatar Emoji & Halo Picker inside LAN Lobby -->
@@ -797,6 +808,10 @@
               />
               <strong class="bgm-vol-val" id="bgm-volume-val">30%</strong>
             </div>
+            <label class="bgm-volume-row applause-toggle">
+              联机开场掌声
+              <input type="checkbox" id="opening-applause" checked />
+            </label>
           </div>
 
           <div class="setting-group" id="setting-rule-group">
@@ -874,6 +889,10 @@
           <div class="setting-group">
             <label>台呢材质与桌底氛围光（含商店限定主题桌）</label>
             <div class="segmented skin-wrap-grid" id="felt-selector"></div>
+            <div class="gear-mastery">
+              <span id="felt-mastery-text"></span>
+              <input class="hidden" id="felt-mastery-input" type="range" min="0" max="100" step="1" aria-label="调试当前台呢熟练度" />
+            </div>
           </div>
 
           <div class="setting-group">
@@ -884,6 +903,17 @@
           <div class="setting-group">
             <label>球杆款式（含商店限定 3D 纹饰球杆）</label>
             <div class="segmented skin-wrap-grid" id="cue-selector"></div>
+            <div class="gear-mastery">
+              <span id="cue-mastery-text"></span>
+              <input class="hidden" id="cue-mastery-input" type="range" min="0" max="100" step="1" aria-label="调试当前球杆熟练度" />
+            </div>
+          </div>
+
+          <div class="setting-group mastery-guide">
+            <label>联机开场评选</label>
+            <div>台呢与球杆分别计分，熟练度占 70%，同类商品价格占 30%。真人选手和观战者都可入选。</div>
+            <div>每款单独累计。本人合法出杆 +1，有效进球再 +1，最高 100。</div>
+            <div class="hidden" id="mastery-sandbox-tip">调试中可拖动滑块，退出后还原。</div>
           </div>
 
           <div class="setting-group">
@@ -902,6 +932,7 @@
               <button data-cp="eight-only">仅黑 8 指袋</button>
               <button data-cp="all">全程指袋</button>
             </div>
+            <div class="call-pocket-help" id="call-pocket-help"></div>
           </div>
 
           <div class="setting-group">
@@ -1194,7 +1225,7 @@
           <div class="modal-header">
             <h2>🛒 锦标赛精品商店 · 3D 实景展台</h2>
             <div class="shop-header-right">
-              <button type="button" class="shop-test-btn hidden" id="btn-shop-unlock-all" title="测试模式一键解锁全部 12 款限定皮肤">✨ 一键全解锁</button>
+              <button type="button" class="shop-test-btn hidden" id="btn-shop-unlock-all" title="测试模式一键解锁全部限定皮肤">✨ 一键全解锁</button>
               <button type="button" class="shop-test-exit-btn hidden" id="btn-shop-exit-test" title="退出测试模式并还原原状态">🧪 退出还原</button>
               <span class="shop-wallet-pill">🪙 <strong id="shop-wallet-balance">0</strong></span>
               <button class="close-btn" id="btn-close-shop">✕</button>
@@ -1223,12 +1254,12 @@
               </div>
             </div>
 
-            <!-- Right: Category Tabs + 4-Item Grid -->
+            <!-- Right: Category tabs and item grid -->
             <div class="shop-catalog-col">
               <div class="shop-tabs" id="shop-tabs">
-                <button type="button" data-cat="cue" class="active">🎱 球杆 (4)</button>
-                <button type="button" data-cat="felt">🟩 球桌 (4)</button>
-                <button type="button" data-cat="danmaku">💬 弹幕 (4)</button>
+                <button type="button" data-cat="cue" class="active">🎱 球杆 <span class="shop-count"></span></button>
+                <button type="button" data-cat="felt">🟩 球桌 <span class="shop-count"></span></button>
+                <button type="button" data-cat="danmaku">💬 弹幕 <span class="shop-count"></span></button>
               </div>
               <div class="shop-item-grid" id="shop-item-grid"></div>
             </div>

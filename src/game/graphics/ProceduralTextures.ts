@@ -1,3 +1,4 @@
+import { drawCollectionCue, drawCollectionFelt } from './CollectionArtwork';
 import * as THREE from 'three';
 import {
   AvatarEmoji,
@@ -282,7 +283,7 @@ export function createFeltTextures(theme: FeltTheme, isSnooker = false): {
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Bespoke high-contrast tournament artwork for the 4 Premium Shop Felt Themes!
+  // Bespoke high-contrast tournament artwork for the Premium Shop Felt Themes!
   if (palette.pattern) {
     drawPremiumFeltArtwork(ctx, width, height, palette.pattern, isSnooker);
   } else {
@@ -1751,6 +1752,8 @@ function drawPremiumFeltArtwork(
     ctx.font = '700 16px "Segoe UI", Arial, sans-serif';
     ctx.fillText('BLACK GOLD EDITION', 0, 22);
     ctx.restore();
+  } else {
+    drawCollectionFelt(ctx, pattern, w, h);
   }
 
   ctx.restore();
@@ -1759,7 +1762,7 @@ function drawPremiumFeltArtwork(
 const cuePatternTexCache = new Map<CuePatternKind, THREE.CanvasTexture>();
 
 /**
- * Generates bespoke high-detail procedural wraparound textures for the 4 Premium Shop Cue Skins!
+ * Generates bespoke high-detail procedural wraparound textures for the Premium Shop Cue Skins!
  */
 export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTexture {
   const cached = cuePatternTexCache.get(pattern);
@@ -1772,6 +1775,7 @@ export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTe
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
+  let repeats = 2;
   if (pattern === 'frost-dragon') {
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#072f4a');
@@ -1870,7 +1874,7 @@ export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTe
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-  } else {
+  } else if (pattern === 'imperial-jade') {
     // 'imperial-jade': translucent emerald-jade marble veining + 24K gold filigree bands!
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#043927');
@@ -1908,13 +1912,16 @@ export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTe
         ctx.fill();
       }
     }
+  } else {
+    drawCollectionCue(ctx, pattern);
+    repeats = 1;
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
+  tex.repeat.set(repeats, repeats);
   tex.needsUpdate = true;
   cuePatternTexCache.set(pattern, tex);
   return tex;

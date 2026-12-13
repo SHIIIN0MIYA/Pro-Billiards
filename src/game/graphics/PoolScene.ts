@@ -2007,17 +2007,22 @@ export class PoolScene {
     this.scene.add(mechGroup);
   }
 
+  private savedCloth: { theme: FeltTheme; map: THREE.Texture; bumpMap: THREE.Texture } | null = null;
+
   public setFeltTheme(theme: FeltTheme): void {
-    this.currentFeltTheme = theme;
     const tex = createFeltTextures(theme, this.isSnookerMode);
-    const palette = FELT_THEMES[theme];
     const mat = this.feltMesh.material as THREE.MeshStandardMaterial;
     mat.map?.dispose();
     mat.bumpMap?.dispose();
     mat.map = tex.map;
     mat.bumpMap = tex.bumpMap;
     mat.needsUpdate = true;
+    this.tintTable(theme);
+  }
 
+  private tintTable(theme: FeltTheme): void {
+    this.currentFeltTheme = theme;
+    const palette = FELT_THEMES[theme];
     for (const cm of this.cushionClothMaterials) {
       cm.color.set(palette.railCloth);
       cm.needsUpdate = true;
@@ -2528,6 +2533,62 @@ export class PoolScene {
       }
     }
     return bestId;
+  }
+
+  // One continuous dolly from the arena to the patterned forearm and butt.
+  // Uniform time per control point slows the camera naturally for the close-up.
+  private readonly showcasePath = new THREE.CatmullRomCurve3([
+    [-1.94, 1.53, 2.35], [-1.14, 1.95, 1.94], [-0.18, 2.09, 1.34],
+    [0.57, 1.45, 1.25], [0.64, 0.55, 0.98], [0.16, 0.212, 0.514],
+    [-0.15, 0.179, 0.473], [-0.47, 0.195, 0.508], [-0.78, 0.24, 0.58],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  private readonly showcaseLook = new THREE.CatmullRomCurve3([
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], [0.04, 0.02, 0.09],
+    [0.13, 0.07, 0.26], [-0.05, 0.116, 0.32], [-0.17, 0.118, 0.32],
+    [-0.6, 0.119, 0.32], [-0.65, 0.12, 0.32],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+
+  public beginShowcase(felt: FeltTheme, cue: CueSkin): void {
+    // Keep the original GPU textures alive for an instant switch underneath the blackout.
+    if (felt !== this.currentFeltTheme) {
+      const mat = this.feltMesh.material as THREE.MeshStandardMaterial;
+      const tex = createFeltTextures(felt, this.isSnookerMode);
+      this.savedCloth = { theme: this.currentFeltTheme, map: mat.map!, bumpMap: mat.bumpMap! };
+      mat.map = tex.map;
+      mat.bumpMap = tex.bumpMap;
+      this.tintTable(felt);
+    }
+    this.setCueSkin(cue);
+    this.crowd.triggerCheer(5.9);
+  }
+
+  public poseShowcase(seconds: number): void {
+    const t = Math.min(1, seconds / 6.1);
+    const lift = THREE.MathUtils.smootherstep(seconds, 2, 3.45);
+    this.showcasePath.getPoint(t, this.camera.position);
+    this.camera.lookAt(this.showcaseLook.getPoint(t));
+    this.aimGroup.visible = false;
+    this.cuePowerScaleGroup.visible = false;
+    for (const avatar of this.spectatorAvatars.values()) avatar.group.visible = false;
+    this.cuePivot.visible = seconds > 2;
+    this.cuePivot.position.set(0.76, 0.125 * lift, 0.32 + (1 - lift) * 1.65);
+    this.cuePivot.rotation.set(0, 0, 0);
+    this.cueStickGroup.position.set(0, 0, 0);
+    this.cueStickGroup.rotation.set((seconds - 2) * 1.45, 0, 0);
+  }
+
+  public endShowcase(cue: CueSkin): void {
+    if (this.savedCloth) {
+      const mat = this.feltMesh.material as THREE.MeshStandardMaterial;
+      mat.map?.dispose();
+      mat.bumpMap?.dispose();
+      mat.map = this.savedCloth.map;
+      mat.bumpMap = this.savedCloth.bumpMap;
+      this.tintTable(this.savedCloth.theme);
+      this.savedCloth = null;
+    }
+    this.setCueSkin(cue);
+    this.cueStickGroup.rotation.x = 0;
   }
 
   public setCueSkin(skinId: CueSkin): void {

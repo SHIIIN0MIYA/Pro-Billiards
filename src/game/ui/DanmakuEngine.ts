@@ -1,3 +1,4 @@
+import { getShopItemsByCategory } from '../shop/ShopCatalog';
 /**
  * Right-to-left Sliding Danmaku (Bullet-Chat) Engine with Extensible Skin Registry!
  * - Renders sleek, low-occlusion translucent pills across 4 non-overlapping upper lanes (top 11%–31%)
@@ -15,7 +16,15 @@ export type BuiltinDanmakuSkinId =
   | 'sakura-petal'
   | 'thunder-bolt'
   | 'phoenix-flame'
-  | 'aurora-prism';
+  | 'aurora-prism'
+  | 'bamboo-breeze'
+  | 'nitro-boost'
+  | 'glow-butterfly'
+  | 'halo-wings'
+  | 'panda-pop'
+  | 'maple-fall'
+  | 'hazard-signal'
+  | 'oracle-eye';
 
 export type DanmakuSkinId = BuiltinDanmakuSkinId | (string & {});
 
@@ -89,59 +98,31 @@ const skinRegistry = new Map<string, DanmakuSkinDef>([
       className: 'ink-scroll',
     },
   ],
-  [
-    'sakura-petal',
-    {
-      id: 'sakura-petal',
-      name: '落樱绯语',
-      badge: '🌸',
-      desc: '绯樱渐变半透玻璃弹幕，柔和粉金镶边',
-      className: 'sakura-petal',
-      shopItemId: 'danmaku:sakura-petal',
-    },
-  ],
-  [
-    'thunder-bolt',
-    {
-      id: 'thunder-bolt',
-      name: '雷霆电弧',
-      badge: '⚡',
-      desc: '深靛脉冲电流描边与冰蓝闪电前缀',
-      className: 'thunder-bolt',
-      shopItemId: 'danmaku:thunder-bolt',
-    },
-  ],
-  [
-    'phoenix-flame',
-    {
-      id: 'phoenix-flame',
-      name: '炽焰流星',
-      badge: '🔥',
-      desc: '炽红熔金流火拖尾渐变，流星般划过球馆',
-      className: 'phoenix-flame',
-      shopItemId: 'danmaku:phoenix-flame',
-    },
-  ],
-  [
-    'aurora-prism',
-    {
-      id: 'aurora-prism',
-      name: '极光幻彩',
-      badge: '🌈',
-      desc: '流动极光渐变边框与棱镜透亮尊享胶囊',
-      className: 'aurora-prism',
-      shopItemId: 'danmaku:aurora-prism',
-    },
-  ],
 ]);
 
+for (const item of getShopItemsByCategory('danmaku')) {
+  skinRegistry.set(item.skinId, {
+    id: item.skinId,
+    name: item.name,
+    badge: item.icon,
+    desc: item.desc,
+    className: item.skinId,
+    shopItemId: item.id,
+  });
+}
+
 let activeSkinId: DanmakuSkinId = 'classic-glass';
-try {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved && skinRegistry.has(saved)) {
-    activeSkinId = saved;
-  }
-} catch {}
+
+// Wait for the wallet before applying a saved premium skin.
+export function restoreOwnedDanmakuSkin(owned: readonly string[]): void {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    const skin = saved && skinRegistry.get(saved);
+    if (skin && (!skin.shopItemId || owned.includes(skin.shopItemId))) {
+      activeSkinId = skin.id;
+    }
+  } catch {}
+}
 
 /**
  * Reserved extensible Skin API: register new event/achievement/shop danmaku skins at runtime!

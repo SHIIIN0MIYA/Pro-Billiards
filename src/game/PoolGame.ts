@@ -61,8 +61,9 @@ import {
   PracticeDrillId,
 } from './practice/PracticeDrills';
 import { getLocalDateKey, SecureWallet, WalletSummary } from './wallet/SecureWallet';
+import { Equipment, EquipmentKind, EquipmentMastery, EquipmentShowcase, INTRO, localShowcase } from './career/EquipmentMastery';
 import { getShopItemById } from './shop/ShopCatalog';
-import { DanmakuSkinId, getActiveDanmakuSkinId, setActiveDanmakuSkin } from './ui/DanmakuEngine';
+import { DanmakuSkinId, getActiveDanmakuSkinId, restoreOwnedDanmakuSkin, setActiveDanmakuSkin } from './ui/DanmakuEngine';
 import {
   applyBakedTimelineToBalls,
   BakedPotEvent,
@@ -161,6 +162,7 @@ export interface HudSnapshot {
   muted: boolean;
   bgmTrack: BgmTrack;
   bgmVolume: number;
+  openingApplause: boolean;
   spinX: number;
   spinY: number;
   elevationDeg: number;
@@ -197,6 +199,7 @@ export interface HudSnapshot {
   walletBalance: number;
   walletSummary: WalletSummary;
   testModeActive: boolean;
+  equipment: Equipment;
   lastMatchCoinReward: { delta: number; balance: number; reason: string; isTestMode?: boolean } | null;
   isDailyChallenge: boolean;
   dailyChallengeDateKey: string | null;
@@ -251,6 +254,9 @@ export interface CoinGainEvent {
 }
 
 export interface GameCallbacks {
+  selectShowcase: (rack: number) => EquipmentShowcase | undefined;
+  onShowcase: (awards: EquipmentShowcase | null, seconds: number) => void;
+  onEquipmentChanged: (equipment: Equipment) => void;
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string, variant?: 'info' | 'good' | 'foul' | 'win') => void;
   onCoinGain?: (event: CoinGainEvent) => void;
@@ -425,9 +431,11 @@ export class PoolGame {
   private pendingRemoteSync: Extract<LanMessage, { type: 'state-sync' }> | null = null;
   private remoteTargetAngle = 0;
   private lastBihSentAt = 0;
-  private peerGraceTimer = 0;
-  private peerDisconnectedClientId: string | null = null;
-  private lastGraceSecondShown = -1;
+  private readonly mastery = new EquipmentMastery();
+  private shotEquipment: Equipment | null = null;
+  private intro: { awards: EquipmentShowcase; start: number | null; restored: boolean; announce?: () => void } | null = null;
+  private lanAway = false;
+  private lanBallInHand = false;
   private remotePlayerFreePoses = new Map<
     number,
     { x: number; y: number; z: number; yaw: number; pitch: number; freeroam: boolean }
@@ -652,6 +660,7 @@ export class PoolGame {
         const isTouchMobile = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
         this.graphicsQuality = isTouchMobile ? 'balanced' : 'ultra';
       }
+      this.sound.openingApplause = localStorage.getItem('pro3dbilliards_opening_applause') !== 'off';
       const savedBgmTrack = localStorage.getItem('pro3dbilliards_bgm_track') as BgmTrack | null;
       if (
         savedBgmTrack === 'jazz-lounge' ||
@@ -681,6 +690,7 @@ export class PoolGame {
 
   private restoreOwnedShopSkins(): void {
     const owned = this.walletSummary.ownedSkins ?? [];
+    restoreOwnedDanmakuSkin(owned);
     try {
       const savedFelt = localStorage.getItem('pro3dbilliards_felt_theme') as FeltTheme | null;
       if (savedFelt && FELT_THEMES[savedFelt]) {
@@ -778,12 +788,12 @@ export class PoolGame {
     this.emitHud();
   }
 
-  public setRuleVariant(variant: RuleVariant, restartIfInGame = false): void {
+  public setRuleVariant(variant: RuleVariant, restartIfInGame = false, autoGreen = true): void {
     this.ruleVariant = variant;
     try {
       localStorage.setItem('pro3dbilliards_rule_variant', variant);
     } catch {}
-    this.applyVisualModeForRule(variant, true);
+    this.applyVisualModeForRule(variant, autoGreen);
     if (this.inMenu) {
       this.rules.ruleVariant = variant;
       this.physics.setupRack(variant);
@@ -814,7 +824,7 @@ export class PoolGame {
 
   public resolvePushOutDecision(action: 'shoot' | 'pass', fromRemote = false): void {
     if (!this.rules.awaitingPushOutDecision) return;
-    if (!fromRemote && this.rules.mode === 'lan' && this.rules.currentPlayer !== this.localPlayerIndex) {
+    if (!fromRemote && this.rules.mode === 'lan' && !this.isCurrentPlayerAI() && this.rules.currentPlayer !== this.localPlayerIndex) {
       return;
     }
     const deciderName = this.rules.getPlayerName(this.rules.currentPlayer);
@@ -831,7 +841,7 @@ export class PoolGame {
         : `↩ ${deciderName} 选择把球权交还给 ${nextName}！`;
     this.callbacks.onToast(msg, 'info');
 
-    if (this.rules.mode === 'ai' && nextPlayer === 1) {
+    if (this.isCurrentPlayerAI()) {
       this.beginAITurn(false, false);
     } else if (this.rules.mode === 'lan' && nextPlayer !== this.localPlayerIndex) {
       this.phase = 'remote-turn';
@@ -1271,7 +1281,77 @@ export class PoolGame {
     return true;
   }
 
+  public get equipment(): Equipment {
+    return this.mastery.profile(this.feltTheme, this.cueSkin);
+  }
+
+  public setTestMastery(kind: EquipmentKind, value: number): void {
+    if (!this.isTestMode()) return;
+    this.mastery.adjust(kind, this.equipment[kind], value);
+    this.callbacks.onEquipmentChanged(this.equipment);
+    this.emitHud();
+  }
+
+  public get showingIntro(): boolean { return this.intro !== null; }
+
+  private startIntro(awards?: EquipmentShowcase): void {
+    this.stopIntro();
+    if (!awards || !Object.prototype.hasOwnProperty.call(FELT_THEMES, awards.felt?.id) ||
+        !Object.prototype.hasOwnProperty.call(CUE_SKINS, awards.cue?.id)) {
+      awards = localShowcase(this.equipment, this.playerNickname);
+    }
+    this.scene.beginShowcase(awards.felt.id, awards.cue.id);
+    this.intro = { awards, start: null, restored: false };
+    this.callbacks.onShowcase(awards, 0);
+  }
+
+  private announceBreak(message: string, variant: 'good' | 'info'): void {
+    const announce = () => this.callbacks.onToast(message, variant);
+    if (this.intro) this.intro.announce = announce;
+    else announce();
+  }
+
+  private stopIntro(): void {
+    if (!this.intro) return;
+    if (!this.intro.restored) this.scene.endShowcase(this.cueSkin);
+    this.intro = null;
+    this.sound.stopShowcaseCheer();
+    this.callbacks.onShowcase(null, 0);
+  }
+
+  private updateIntro(now: number): void {
+    const intro = this.intro;
+    if (!intro) return;
+    // Time from the first rendered frame. WebView startup and texture uploads can delay it.
+    if (intro.start === null) {
+      intro.start = now;
+      this.sound.playShowcaseCheer();
+    }
+    const t = Math.max(0, (now - intro.start) / 1000);
+    if (t >= INTRO.end) {
+      this.stopIntro();
+      this.emitHud();
+      intro.announce?.();
+      return;
+    }
+    if (t >= INTRO.black && !intro.restored) {
+      this.scene.endShowcase(this.cueSkin);
+      intro.restored = true;
+    }
+    this.callbacks.onShowcase(intro.awards, t);
+    if (!intro.restored) this.scene.poseShowcase(t);
+  }
+
+  public setLanAway(away: boolean): void {
+    if (away) this.stopIntro();
+    this.lanAway = away;
+    this.spaceCharging = false;
+    this.joyForward = this.joyRight = this.joyVertical = 0;
+    this.emitHud();
+  }
+
   public setExternalReconnectNotice(text: string | null): void {
+    if (text === this.reconnectNotice) return;
     this.reconnectNotice = text;
     this.emitHud();
   }
@@ -1297,6 +1377,8 @@ export class PoolGame {
   }
 
   public returnToMenu(): void {
+    this.stopIntro();
+    this.shotEquipment = null;
     if (this.isReplaying) {
       this.exitInstantReplay();
     }
@@ -1312,8 +1394,8 @@ export class PoolGame {
     this.slowMoLabel = null;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
-    this.peerGraceTimer = 0;
-    this.peerDisconnectedClientId = null;
+    this.lanAway = false;
+    this.lanBallInHand = false;
     this.reconnectNotice = null;
     this.matchScores = [0, 0];
     this.rackNumber = 1;
@@ -1375,6 +1457,7 @@ export class PoolGame {
   }
 
   public dispose(): void {
+    this.stopIntro();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -1432,8 +1515,8 @@ export class PoolGame {
     this.joyForward = this.joyRight = this.joyVertical = 0;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
-    this.peerGraceTimer = 0;
-    this.peerDisconnectedClientId = null;
+    this.lanAway = false;
+    this.lanBallInHand = false;
     this.reconnectNotice = null;
     this.matchScores = [0, 0];
     this.rackNumber = 1;
@@ -1730,8 +1813,9 @@ export class PoolGame {
     this.scene.setCuePullBack(0);
     this.scene.syncBalls(this.physics.balls, 0);
 
+    this.startIntro(this.callbacks.selectShowcase(1));
     if (this.playerIsAI[0]) {
-      this.callbacks.onToast(
+      this.announceBreak(
         this.lanSeat === 'spectator'
           ? `👀 VIP 观战席就位！${opts.p0.name} vs ${opts.p1.name} 开球（每杆结束后可举牌打分 · 2×加速）`
           : `👑 擂台赛开战！擂主 ${opts.p0.name} 先手开球`,
@@ -1740,7 +1824,7 @@ export class PoolGame {
       this.beginAITurn(false, false);
     } else {
       this.phase = 'aiming';
-      this.callbacks.onToast(`👑 擂台赛开战！${opts.p0.name} 对阵 ${opts.p1.name} · 请你开球！`, 'good');
+      this.announceBreak(`👑 擂台赛开战！${opts.p0.name} 对阵 ${opts.p1.name} · 请你开球！`, 'good');
     }
     this.emitHud();
   }
@@ -1756,7 +1840,7 @@ export class PoolGame {
   }
 
   private isCurrentPlayerAI(): boolean {
-    if (this.rules.mode !== 'ai') return false;
+    if (this.rules.mode !== 'ai' && !(this.rules.mode === 'lan' && this.lanClient?.role === 'host')) return false;
     return this.playerIsAI[this.rules.currentPlayer === 1 ? 1 : 0];
   }
 
@@ -2091,8 +2175,8 @@ export class PoolGame {
     this.joyForward = this.joyRight = this.joyVertical = 0;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
-    this.peerGraceTimer = 0;
-    this.peerDisconnectedClientId = null;
+    this.lanAway = false;
+    this.lanBallInHand = false;
     this.reconnectNotice = null;
     this.matchScores = [0, 0];
     this.rackNumber = level.id;
@@ -2690,14 +2774,23 @@ export class PoolGame {
   /**
    * Starts the next rack in a Bo3 / Bo5 series while preserving cumulative match score & avatars!
    */
-  public startNextRack(forcedBreaker?: number, fromRemote = false): void {
+  public startNextRack(forcedBreaker?: number, fromRemote = false, showcase?: EquipmentShowcase): void {
+    if (this.intro) return;
+    if (!fromRemote && this.lanClient?.role === 'guest') {
+      this.lanClient.send({ type: 'request-rack' });
+      return;
+    }
     this.lastMatchCoinReward = null;
     const nextRack = this.rackNumber + 1;
     const breaker = forcedBreaker ?? (nextRack - 1) % 2;
+    if (!fromRemote && (this.rules.mode === 'lan' || this.arenaModeActive)) {
+      showcase = this.callbacks.selectShowcase(nextRack);
+    }
 
     if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
       this.lanClient.send({
         type: 'next-rack',
+        showcase,
         rackNumber: nextRack,
         breaker,
         matchScores: [this.matchScores[0], this.matchScores[1]],
@@ -2706,6 +2799,7 @@ export class PoolGame {
 
     if (this.isReplaying) this.exitInstantReplay();
     this.persistCurrentRackReplay();
+    this.lanBallInHand = false;
     this.rackNumber = nextRack;
     this.rackWinner = null;
     this.matchWinner = null;
@@ -2752,16 +2846,17 @@ export class PoolGame {
     this.scene.setCuePullBack(0);
     this.scene.syncBalls(this.physics.balls, 0);
 
+    if (this.rules.mode === 'lan' || this.arenaModeActive) this.startIntro(showcase);
     const breakerName = this.rules.getPlayerName(breaker);
     if (this.isCurrentPlayerAI()) {
-      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'info');
+      this.announceBreak(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'info');
       this.beginAITurn(false, false);
     } else if (this.rules.mode === 'lan' && breaker !== this.localPlayerIndex) {
       this.phase = 'remote-turn';
-      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· 等待 ${breakerName} 开球…`, 'info');
+      this.announceBreak(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· 等待 ${breakerName} 开球…`, 'info');
     } else {
       this.phase = 'aiming';
-      this.callbacks.onToast(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'good');
+      this.announceBreak(`第 ${this.rackNumber} 局开始（${this.matchScores[0]}:${this.matchScores[1]}）· ${breakerName} 开球！`, 'good');
       this.broadcastAimIfLan();
     }
     this.emitHud();
@@ -2786,10 +2881,15 @@ export class PoolGame {
       callPocketMode?: CallPocketMode;
       ruleVariant?: RuleVariant;
       matchId?: string;
+      showcase?: EquipmentShowcase;
+      joiningMidgame?: boolean;
+      aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
       judgeLimitPerMatch?: number;
     }
   ): void {
+    this.stopIntro();
     this.lanClient = client;
+    this.aiRequestId++;
     this.inMenu = false;
     this.lastMatchCoinReward = null;
     this.resetMatchJudgeState(opts?.judgeLimitPerMatch);
@@ -2808,7 +2908,9 @@ export class PoolGame {
     this.arenaModeActive = false;
     this.spectateFastForward = false;
     this.arenaAiSpectators = [];
-    this.playerIsAI = [false, false];
+    const [ai0, ai1] = client.role === 'host' && opts?.aiSeats ? opts.aiSeats : [];
+    this.playerIsAI = [Boolean(ai0), Boolean(ai1)];
+    this.playerAiDifficulty = [ai0 ?? 'normal', ai1 ?? 'normal'];
     this.activeCoachZone = null;
     this.scene.setPositionCoachZone(null);
     this.scene.setSelectedEditBall(null);
@@ -2820,8 +2922,8 @@ export class PoolGame {
     this.joyForward = this.joyRight = this.joyVertical = 0;
     this.lanWaitingForSync = false;
     this.pendingRemoteSync = null;
-    this.peerGraceTimer = 0;
-    this.peerDisconnectedClientId = null;
+    this.lanAway = false;
+    this.lanBallInHand = false;
     this.reconnectNotice = null;
     if (this.isReplaying) this.exitInstantReplay();
     this.persistCurrentRackReplay();
@@ -2891,7 +2993,9 @@ export class PoolGame {
         : seat === 'player0'
           ? `联机开始${fmtText}！你先开球（对手：${p1Name}）`
           : `联机开始${fmtText}！等待 ${p0Name} 开球…`;
-    this.callbacks.onToast(welcomeMsg, 'good');
+    if (!opts?.joiningMidgame) this.startIntro(opts?.showcase);
+    if (this.isCurrentPlayerAI()) this.beginAITurn(false, false);
+    this.announceBreak(welcomeMsg, 'good');
     this.emitHud();
   }
 
@@ -2900,6 +3004,10 @@ export class PoolGame {
     client: LanClient
   ): void {
     if (msg.targetClientId && msg.targetClientId !== client.clientId) return;
+    // A resync before the first strike should not cancel a still-playing opening.
+    if (!msg.isBreakShot || msg.shotInProgress || msg.matchId !== this.currentMatchId || msg.rackNumber !== this.rackNumber) {
+      this.stopIntro();
+    }
 
     const mySeat: LanSeatRole =
       msg.p0ClientId === client.clientId
@@ -2910,11 +3018,16 @@ export class PoolGame {
 
     if (this.inMenu) {
       this.startLanMatch(mySeat, msg.p0Name, msg.p1Name, client, msg.p0ClientId, msg.p1ClientId, {
+        joiningMidgame: true,
         p0Avatar: msg.p0Avatar,
         p1Avatar: msg.p1Avatar,
         p0Halo: msg.p0Halo,
         p1Halo: msg.p1Halo,
         matchFormat: msg.matchFormat,
+        ruleVariant: msg.ruleVariant,
+        callPocketMode: msg.callPocketMode,
+        matchId: msg.matchId,
+        judgeLimitPerMatch: msg.judgeLimitPerMatch,
       });
     } else {
       this.lanClient = client;
@@ -2926,6 +3039,10 @@ export class PoolGame {
       if (msg.p1Halo) this.playerHalos[1] = msg.p1Halo;
     }
 
+    this.lanWaitingForSync = false;
+    this.pendingRemoteSync = null;
+    if (msg.matchId) this.currentMatchId = msg.matchId;
+    if (msg.turnCount) this.rules.turnCount = msg.turnCount;
     if (msg.matchFormat) this.matchFormat = msg.matchFormat;
     if (msg.callPocketMode) this.callPocketMode = msg.callPocketMode;
     if (msg.ruleVariant) {
@@ -2964,11 +3081,17 @@ export class PoolGame {
     this.behindHeadString = Boolean(msg.behindHeadString);
     this.inSnookerD = Boolean(msg.inSnookerD);
     this.reconnectNotice = null;
-    this.peerGraceTimer = 0;
-    this.peerDisconnectedClientId = null;
+    this.lanBallInHand = Boolean(msg.ballInHand);
+    this.rules.winner = this.rackWinner = msg.winner ?? null;
+    this.matchWinner = msg.matchWinner ?? null;
+    this.winReason = msg.winReason ?? null;
 
     const isMyTurn = this.localPlayerIndex === this.rules.currentPlayer;
-    if (msg.awaitingPushOutDecision) {
+    if (this.rackWinner !== null) {
+      this.phase = 'game-over';
+    } else if (msg.shotInProgress) {
+      this.phase = 'remote-turn';
+    } else if (msg.awaitingPushOutDecision) {
       this.phase = isMyTurn ? 'push-out-decision' : 'remote-turn';
     } else if (msg.ballInHand) {
       this.phase = isMyTurn ? 'ball-in-hand' : 'remote-turn';
@@ -2993,6 +3116,13 @@ export class PoolGame {
   ): Extract<LanMessage, { type: 'midgame-sync' }> {
     return {
       type: 'midgame-sync',
+      shotInProgress: this.phase === 'shooting' || this.lanWaitingForSync,
+      matchId: this.currentMatchId,
+      judgeLimitPerMatch: this.judgeLimitPerMatch,
+      turnCount: this.rules.turnCount,
+      winner: this.rackWinner,
+      matchWinner: this.matchWinner,
+      winReason: this.winReason,
       targetClientId,
       p0ClientId: this.lanP0ClientId,
       p1ClientId: this.lanP1ClientId,
@@ -3025,7 +3155,7 @@ export class PoolGame {
       pushOutActive: this.rules.pushOutActive,
       awaitingPushOutDecision: this.rules.awaitingPushOutDecision,
       pushOutShooter: this.rules.pushOutShooter,
-      ballInHand: this.phase === 'ball-in-hand',
+      ballInHand: this.lanBallInHand || this.phase === 'ball-in-hand',
       behindHeadString: this.behindHeadString,
       inSnookerD: this.inSnookerD,
       snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
@@ -3248,7 +3378,14 @@ export class PoolGame {
       this.startNewMatch(this.rules.mode, this.ai.difficulty);
       return;
     }
-    this.lanClient.send({ type: 'rematch' });
+    if (this.intro) return;
+    if (this.lanClient.role === 'guest') {
+      this.lanClient.send({ type: 'request-rematch' });
+      return;
+    }
+    const showcase = this.callbacks.selectShowcase(1);
+    const matchId = 'lan_' + Date.now();
+    this.lanClient.send({ type: 'rematch', showcase, matchId });
     this.startLanMatch(
       this.lanSeat,
       this.rules.getPlayerName(0),
@@ -3257,6 +3394,8 @@ export class PoolGame {
       this.lanP0ClientId,
       this.lanP1ClientId,
       {
+        showcase, matchId,
+        aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
         p0Avatar: this.playerAvatars[0],
         p1Avatar: this.playerAvatars[1],
         p0Halo: this.playerHalos[0],
@@ -3405,6 +3544,7 @@ export class PoolGame {
         break;
       }
       case 'bih-confirm': {
+        this.lanBallInHand = false;
         if (this.phase !== 'remote-turn') return;
         this.physics.placeCueBall(msg.x, msg.z);
         break;
@@ -3435,6 +3575,7 @@ export class PoolGame {
         break;
       }
       case 'strike': {
+        this.stopIntro();
         if (this.isReplaying) this.exitInstantReplay();
         this.physics.placeCueBall(msg.cueX, msg.cueZ);
         this.scene.aimAngle = Math.atan2(msg.dirZ, msg.dirX);
@@ -3509,30 +3650,10 @@ export class PoolGame {
         }
         break;
       }
-      case 'reconnect-request': {
-        const isP0 = msg.clientId === this.lanP0ClientId;
-        const isP1 = msg.clientId === this.lanP1ClientId;
-        if (isP0 && msg.avatarEmoji) this.playerAvatars[0] = msg.avatarEmoji;
-        if (isP0 && msg.haloColor) this.playerHalos[0] = msg.haloColor;
-        if (isP1 && msg.avatarEmoji) this.playerAvatars[1] = msg.avatarEmoji;
-        if (isP1 && msg.haloColor) this.playerHalos[1] = msg.haloColor;
-
-        if (this.peerDisconnectedClientId === msg.clientId || isP0 || isP1) {
-          this.peerGraceTimer = 0;
-          this.peerDisconnectedClientId = null;
-          this.reconnectNotice = null;
-          this.callbacks.onToast(`✅ ${msg.name || '对手'} 已重连，无缝恢复球局！`, 'good');
-          this.emitHud();
-        }
-        if (this.lanClient && this.lanClient.role === 'host') {
-          this.lanClient.send(this.createMidgameSyncPacket(msg.clientId));
-        }
-        break;
-      }
       case 'next-rack': {
         this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
         this.rackNumber = Math.max(1, msg.rackNumber - 1);
-        this.startNextRack(msg.breaker, true);
+        this.startNextRack(msg.breaker, true, msg.showcase);
         break;
       }
       case 'emote': {
@@ -3581,6 +3702,8 @@ export class PoolGame {
             this.lanP0ClientId,
             this.lanP1ClientId,
             {
+              showcase: msg.showcase, matchId: msg.matchId,
+              aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
               p0Avatar: this.playerAvatars[0],
               p1Avatar: this.playerAvatars[1],
               p0Halo: this.playerHalos[0],
@@ -3591,35 +3714,24 @@ export class PoolGame {
               judgeLimitPerMatch: this.judgeLimitPerMatch,
             }
           );
-          this.callbacks.onToast('新一轮联机对战已开始！', 'info');
+
         }
         break;
       }
       case 'peer-left': {
-        if (msg.clientId) {
-          this.scene.removeSpectatorAvatar(msg.clientId);
-          // Only trigger grace wait if one of the two active players dropped! Spectators come and go freely!
-          const isActivePlayer =
-            msg.clientId === this.lanP0ClientId || msg.clientId === this.lanP1ClientId;
-          if (!isActivePlayer) {
-            this.callbacks.onToast('一位观战好友离开了房间', 'info');
-            return;
-          }
-          if (!this.inMenu && this.phase !== 'game-over') {
-            this.peerGraceTimer = 20;
-            this.peerDisconnectedClientId = msg.clientId;
-            this.lastGraceSecondShown = 20;
-            this.reconnectNotice = '⏳ 对手网络波动，等待重新连接 (20s)…';
-            this.callbacks.onToast('对手暂时离线，已保留座位等待 20 秒自动重连…', 'info');
-            this.emitHud();
-            return;
-          }
-        }
-        this.callbacks.onToast('参赛选手已离开房间', 'foul');
-        this.returnToMenu();
+        if (msg.clientId) this.scene.removeSpectatorAvatar(msg.clientId);
+        if (msg.clientId) this.recoverInterruptedShot(msg.clientId);
         break;
       }
     }
+  }
+
+  // The host already simulated this shot. Finish it if the shooter lost the socket before sending the result.
+  public recoverInterruptedShot(clientId: string): void {
+    const shooter = this.rules.currentPlayer === 0 ? this.lanP0ClientId : this.lanP1ClientId;
+    if (this.lanClient?.role !== 'host' || clientId !== shooter || !this.lanWaitingForSync || this.pendingRemoteSync) return;
+    this.lanWaitingForSync = false;
+    if (this.phase !== 'shooting') this.handleShotFinished();
   }
 
   private applyRemoteStateSync(msg: Extract<LanMessage, { type: 'state-sync' }>): void {
@@ -3716,6 +3828,15 @@ export class PoolGame {
     const variant = msg.foul ? 'foul' : msg.pottedOwnCount > 0 ? 'good' : 'info';
     this.callbacks.onToast(msg.message, variant);
 
+    this.lanBallInHand = msg.ballInHand;
+    if (this.isCurrentPlayerAI()) {
+      if (msg.awaitingPushOutDecision) {
+        this.resolvePushOutDecision(this.ai.decidePushOutResponse(this.physics, this.rules));
+      } else {
+        this.beginAITurn(msg.ballInHand, msg.behindHeadString);
+      }
+      return;
+    }
     if (msg.awaitingPushOutDecision) {
       this.phase = isMyTurn ? 'push-out-decision' : 'remote-turn';
     } else if (msg.ballInHand) {
@@ -3787,6 +3908,8 @@ export class PoolGame {
         unlockedAchievements: [...this.careerStats.unlockedAchievements],
       },
     };
+    this.shotEquipment = null;
+    this.mastery.setSandbox(true);
     this.walletSummary = SecureWallet.enterTestMode();
     this.sound.playPotChime(5);
     this.callbacks.onToast('🧪 已进入测试体验模式：无限奖励币 + 全皮肤畅玩，退出后将完整还原原状态！', 'win');
@@ -3801,7 +3924,9 @@ export class PoolGame {
     if (!SecureWallet.isTestMode()) return false;
     const snap = this.preTestSnapshot;
     this.preTestSnapshot = null;
+    this.shotEquipment = null;
     this.walletSummary = await SecureWallet.exitTestMode();
+    this.mastery.setSandbox(false);
     if (snap) {
       this.feltTheme = snap.feltTheme;
       this.preSnookerFelt = snap.preSnookerFelt;
@@ -3818,6 +3943,7 @@ export class PoolGame {
     } else {
       this.restoreOwnedShopSkins();
     }
+    this.callbacks.onEquipmentChanged(this.equipment);
     this.callbacks.onToast(
       `✅ 已退出测试模式，余额（${this.walletSummary.balance} 🪙）与原皮肤装扮已完整还原！`,
       'good'
@@ -3848,6 +3974,7 @@ export class PoolGame {
       } catch {}
     }
     this.scene.setFeltTheme(theme);
+    this.callbacks.onEquipmentChanged(this.equipment);
     this.emitHud();
     return true;
   }
@@ -3870,6 +3997,7 @@ export class PoolGame {
       } catch {}
     }
     this.scene.setCueSkin(skin);
+    this.callbacks.onEquipmentChanged(this.equipment);
     this.emitHud();
     return true;
   }
@@ -4008,6 +4136,15 @@ export class PoolGame {
     this.emitHud();
   }
 
+  public setOpeningApplause(enabled: boolean): void {
+    this.sound.openingApplause = enabled;
+    if (enabled) void this.sound.prepareOpeningApplause();
+    try {
+      localStorage.setItem('pro3dbilliards_opening_applause', enabled ? 'on' : 'off');
+    } catch {}
+    this.emitHud();
+  }
+
   public setBgmTrack(track: BgmTrack): void {
     this.sound.setBgmTrack(track);
     try {
@@ -4115,6 +4252,8 @@ export class PoolGame {
   }
 
   public isHumanTurn(): boolean {
+    if (this.intro) return false;
+    if (this.rules.mode === 'lan' && (this.lanAway || this.reconnectNotice)) return false;
     if (
       this.inMenu ||
       this.isReplaying ||
@@ -4278,6 +4417,7 @@ export class PoolGame {
     }
     this.physics.placeCueBall(cue.x, cue.z);
     if (this.rules.mode === 'lan' && this.lanClient) {
+      this.lanBallInHand = false;
       this.lanClient.send({ type: 'bih-confirm', x: cue.x, z: cue.z });
     }
     this.phase = 'aiming';
@@ -4349,6 +4489,7 @@ export class PoolGame {
       });
     }
 
+    this.shotEquipment = !fromRemote && this.isHumanTurn() ? this.equipment : null;
     this.shotStartCueX = cue.x;
     this.shotStartCueZ = cue.z;
 
@@ -4401,6 +4542,7 @@ export class PoolGame {
     hapticImpact(power01 > 0.65 ? 'heavy' : power01 > 0.25 ? 'medium' : 'light');
 
     this.physics.strikeCueBall(dirX, dirZ, power01, spinX, spinY, elevationDeg);
+    this.lanBallInHand = false;
     this.phase = 'shooting';
     this.power = 0;
     this.spaceCharging = false;
@@ -4428,6 +4570,8 @@ export class PoolGame {
       ];
     }
 
+    const used = this.shotEquipment;
+    this.shotEquipment = null;
     // Dedicated Puzzle Mode evaluation!
     if (this.rules.mode === 'puzzle' && this.activePuzzle) {
       this.handlePuzzleShotFinished();
@@ -4443,6 +4587,11 @@ export class PoolGame {
       this.lowestBallBeforeShot
     );
     this.calledPocket = null;
+
+    if (used && !outcome.foul && !this.inMenu) {
+      this.mastery.record(used.felt, used.cue, outcome.pottedOwnCount > 0);
+      this.callbacks.onEquipmentChanged(this.equipment);
+    }
 
     if (outcome.respotBallIds && outcome.respotBallIds.length > 0) {
       for (const id of outcome.respotBallIds) {
@@ -4547,6 +4696,7 @@ export class PoolGame {
     const cue = this.physics.getCueBall();
     const needsBallInHand =
       outcome.winner === null && (outcome.ballInHand || cue.pocketed || cue.pocketing);
+    this.lanBallInHand = Boolean(needsBallInHand);
     if (needsBallInHand) {
       this.behindHeadString = outcome.behindHeadString;
       this.inSnookerD = Boolean(outcome.inSnookerD) || this.rules.ruleVariant === 'snooker';
@@ -5053,10 +5203,13 @@ export class PoolGame {
     this.aiPendingDecision = decision;
     if (decision.declarePushOut) {
       this.rules.declarePushOut();
+      this.lanClient?.send({ type: 'push-out-declare' });
       this.callbacks.onToast('🤖 AI 声明了 Push Out 推杆！', 'info');
     }
     if (decision.placeCue) {
+      this.lanBallInHand = false;
       this.physics.placeCueBall(decision.placeCue.x, decision.placeCue.z);
+      this.lanClient?.send({ type: 'bih-confirm', x: decision.placeCue.x, z: decision.placeCue.z });
     }
     this.aiStage = 'wait';
     this.aiTimer = Math.max(0.08, this.aiTimer);
@@ -5066,6 +5219,7 @@ export class PoolGame {
     this.spinY = decision.spinY;
     if (this.needsCallPocket()) {
       this.calledPocket = decision.targetPocket ?? 1;
+      this.lanClient?.send({ type: 'call-pocket', pocketIndex: this.calledPocket });
     } else {
       this.calledPocket = null;
     }
@@ -5074,7 +5228,7 @@ export class PoolGame {
 
   private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
     const activeIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
-    if (this.arenaModeActive) {
+    if (this.arenaModeActive || this.rules.mode === 'lan') {
       this.ai.difficulty = this.playerAiDifficulty[activeIdx];
     }
     this.phase = 'ai-thinking';
@@ -5129,7 +5283,7 @@ export class PoolGame {
   }
 
   private updateAI(dt: number): void {
-    if (this.phase !== 'ai-thinking') return;
+    if (this.phase !== 'ai-thinking' || this.inMenu || this.reconnectNotice || this.lanAway) return;
     if (this.aiStage === 'thinking' || !this.aiPendingDecision) {
       // Count down minimum natural pause while background Web Worker computes smoothly at 60fps!
       this.aiTimer = Math.max(0, this.aiTimer - dt);
@@ -5210,8 +5364,10 @@ export class PoolGame {
     this.lastTimestamp = timestamp;
 
     const aiDt = this.spectateFastForward && this.arenaModeActive ? dt * 2.2 : dt;
-    this.updateKeyboard(dt);
-    this.updateAI(aiDt);
+    if (!this.intro) {
+      this.updateKeyboard(dt);
+      this.updateAI(aiDt);
+    }
     this.updatePuzzleDemo(dt);
 
     // Tick timed avatar mood reactions (🤩 / 😱 / 🥳)
@@ -5221,24 +5377,6 @@ export class PoolGame {
         if (this.playerMoodTimers[i].timer === 0) {
           this.playerMoodTimers[i].mood = 'base';
         }
-      }
-    }
-
-    // Tick LAN 20-second disconnect grace countdown so backgrounded peers can seamlessly reconnect!
-    if (this.peerGraceTimer > 0 && !this.inMenu) {
-      this.peerGraceTimer = Math.max(0, this.peerGraceTimer - dt);
-      const sec = Math.ceil(this.peerGraceTimer);
-      if (sec !== this.lastGraceSecondShown && sec > 0) {
-        this.lastGraceSecondShown = sec;
-        this.reconnectNotice = `⏳ 对手网络波动，等待重新连接 (${sec}s)…`;
-        this.emitHud();
-      }
-      if (this.peerGraceTimer <= 0) {
-        this.peerDisconnectedClientId = null;
-        this.reconnectNotice = null;
-        this.callbacks.onToast('对手超时未重连，已结束当前联机房间', 'foul');
-        this.returnToMenu();
-        return;
       }
     }
 
@@ -5477,6 +5615,7 @@ export class PoolGame {
       this.emitHud();
     }
 
+    this.updateIntro(timestamp);
     this.scene.render();
   };
 
@@ -5679,7 +5818,7 @@ export class PoolGame {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (this.inMenu) return;
+    if (this.inMenu || this.intro) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
     this.keysHeld.add(e.code);
@@ -5820,7 +5959,7 @@ export class PoolGame {
     const eightAlive = Boolean(balls[8] && !balls[8].pocketed && !balls[8].pocketing);
 
     return {
-      inMenu: this.inMenu,
+      inMenu: this.inMenu || this.lanAway,
       ruleVariant: this.rules.ruleVariant,
       mode: this.rules.mode,
       difficulty: this.ai.difficulty,
@@ -5888,6 +6027,7 @@ export class PoolGame {
       muted: this.sound.muted,
       bgmTrack: this.sound.bgm.track,
       bgmVolume: this.sound.bgm.volume,
+      openingApplause: this.sound.openingApplause,
       spinX: this.spinX,
       spinY: this.spinY,
       elevationDeg: this.elevationDeg,
@@ -5931,6 +6071,7 @@ export class PoolGame {
       walletBalance: this.walletSummary.balance,
       walletSummary: this.walletSummary,
       testModeActive: SecureWallet.isTestMode(),
+      equipment: this.equipment,
       lastMatchCoinReward: this.lastMatchCoinReward,
       isDailyChallenge: this.isDailyChallenge,
       dailyChallengeDateKey: this.dailyChallengeDateKey,

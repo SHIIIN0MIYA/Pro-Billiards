@@ -24,6 +24,7 @@ export class ShopPreview3D {
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
+  private viewportSize = new THREE.Vector2();
   private rootGroup: THREE.Group;
   private cueGroup: THREE.Group;
   private tableGroup: THREE.Group;
@@ -168,7 +169,7 @@ export class ShopPreview3D {
     // Scaled up slightly & centered at x=0 so the forearm/rings fill the 3D showroom cleanly!
     const scale = 1.75;
     const addCyl = (rF: number, rB: number, len: number, xStart: number, mat: THREE.Material) => {
-      const geo = new THREE.CylinderGeometry(rF * scale * 1.45, rB * scale * 1.45, len * scale, 28);
+      const geo = new THREE.CylinderGeometry(rF * scale * 1.85, rB * scale * 1.85, len * scale, 28);
       geo.rotateZ(-Math.PI / 2);
       const m = new THREE.Mesh(geo, mat);
       m.position.x = (xStart - len * 0.5 + 0.76) * scale;
@@ -471,6 +472,8 @@ export class ShopPreview3D {
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(180, Math.round(rect.width));
     const h = Math.max(120, Math.round(rect.height));
+    const size = this.renderer.getSize(this.viewportSize);
+    if (size.x === w && size.y === h && this.camera.aspect === w / h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -488,11 +491,29 @@ export class ShopPreview3D {
       this.yaw += dt * (this.activeItem?.category === 'cue' ? 0.55 : 0.34);
     }
 
-    const dist = this.activeItem?.category === 'cue' ? 2.45 : 2.35;
-    const horiz = Math.cos(this.pitch) * dist;
-    const vert = Math.sin(this.pitch) * dist;
-    this.camera.position.set(Math.sin(this.yaw) * horiz, Math.max(0.28, vert), Math.cos(this.yaw) * horiz);
-    this.camera.lookAt(0, this.activeItem?.category === 'cue' ? 0.04 : -0.02, 0);
+    const cue = this.cueGroup.visible;
+    const pitch = Math.max(0.12, this.pitch);
+    const sinYaw = Math.sin(this.yaw);
+    const cosYaw = Math.cos(this.yaw);
+    // Fit the tilted cue ends or all four table corners as the camera orbits.
+    const halfHeight = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 0.93;
+    const halfWidth = halfHeight * this.camera.aspect;
+    let dist = cue ? 2.45 : 2.35;
+    for (const side of [-1, 1]) {
+      const x = side * (cue ? 1.34 : 1.14);
+      const y = cue ? side * 0.35 : 0;
+      for (const z of cue ? [0] : [-0.65, 0.65]) {
+        const along = x * sinYaw + z * cosYaw;
+        const depth = along * Math.cos(pitch) + y * Math.sin(pitch);
+        const right = Math.abs(x * cosYaw - z * sinYaw) + 0.05;
+        const up = Math.abs(y * Math.cos(pitch) - along * Math.sin(pitch)) + (cue ? 0.09 : 0.14);
+        dist = Math.max(dist, depth + right / halfWidth, depth + up / halfHeight);
+      }
+    }
+    const horiz = Math.cos(pitch) * dist;
+    const centerY = cue ? 0 : -0.05;
+    this.camera.position.set(sinYaw * horiz, centerY + Math.sin(pitch) * dist, cosYaw * horiz);
+    this.camera.lookAt(0, centerY, 0);
 
     // Gentle floating levitation for cue showcase
     if (this.cueGroup.visible) {

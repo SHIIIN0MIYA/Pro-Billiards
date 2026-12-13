@@ -25,6 +25,7 @@ export class SoundEngine {
 
   public set muted(val: boolean) {
     this._muted = val;
+    if (val) this.stopShowcaseCheer();
     this.bgm.setGlobalMuted(val);
   }
 
@@ -74,6 +75,7 @@ export class SoundEngine {
     this.bgm.setAppSuspended(suspended);
     if (!this.ctx) return;
     if (suspended) {
+      this.stopShowcaseCheer();
       if (this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
@@ -113,7 +115,53 @@ export class SoundEngine {
     this.bgm.setVolume(vol01);
   }
 
+  private cheerBuffer: AudioBuffer | null = null;
+  private cheer: AudioBufferSourceNode | null = null;
+  private loadingApplause = false;
+  private applauseEnabled = true;
+
+  public get openingApplause(): boolean {
+    return this.applauseEnabled;
+  }
+
+  public set openingApplause(enabled: boolean) {
+    this.applauseEnabled = enabled;
+    if (!enabled) this.stopShowcaseCheer();
+  }
+
+  // CC0 hall recording by eXpl0it3r, trimmed, equalized and faded before packaging.
+  // https://opengameart.org/content/applause-in-a-large-hall-or-church
+  public async prepareOpeningApplause(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || !this.applauseEnabled || this.cheerBuffer || this.loadingApplause) return;
+    this.loadingApplause = true;
+    try {
+      const response = await fetch(new URL('./opening-applause.mp3', import.meta.url));
+      if (response.ok) this.cheerBuffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // Keep the intro silent if decoding fails. Retry on the next lobby visit.
+    } finally {
+      this.loadingApplause = false;
+    }
+  }
+
+  public playShowcaseCheer(): void {
+    this.stopShowcaseCheer();
+    if (!this.ctx || this._muted || this.appSuspended || !this.applauseEnabled || !this.cheerBuffer) return;
+    this.cheer = this.ctx.createBufferSource();
+    this.cheer.buffer = this.cheerBuffer;
+    this.cheer.connect(this.ctx.destination);
+    this.cheer.start();
+  }
+
+  public stopShowcaseCheer(): void {
+    this.cheer?.stop();
+    this.cheer?.disconnect();
+    this.cheer = null;
+  }
+
   public dispose(): void {
+    this.stopShowcaseCheer();
     if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
       document.removeEventListener('pause', this.onNativePause);

@@ -4161,6 +4161,18 @@ body,
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+.setting-group .applause-toggle {
+  display: flex;
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.applause-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: #38bdf8;
+}
+
 .bgm-vol-label {
   font-size: 11.5px;
   color: var(--text-muted);
@@ -5802,7 +5814,7 @@ body,
   box-shadow: 0 0 14px rgba(250, 204, 21, 0.32);
 }
 
-/* Multi-row sleek selector grid for 7 Felts / 8 Cues / 8 Danmaku inside Settings */
+/* Multi-row skin selector grid inside Settings */
 .skin-wrap-grid {
   display: grid !important;
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)) !important;
@@ -5881,6 +5893,282 @@ body,
   border-right-color: rgba(255, 255, 255, 0.35);
 }
 
+/* Matching ornaments animate independently of the message's slide. */
+.danmaku-skin-bamboo-breeze {
+  background: linear-gradient(110deg, #073b30eb, #24755dbd);
+  border: 1px solid #a5ecc5;
+  border-radius: 15px 3px;
+  box-shadow: inset 3px 0 #b5f7bf, 0 0 10px #62d29842;
+  color: #f0fff4;
+}
+.danmaku-skin-bamboo-breeze .danmaku-sender { color: #c6ffb5; }
+.danmaku-skin-bamboo-breeze::before,
+.danmaku-skin-bamboo-breeze::after {
+  content: '';
+  position: absolute;
+  right: -5px;
+  top: 5px;
+  width: 13px;
+  height: 5px;
+  border-radius: 100% 0;
+  background: linear-gradient(160deg, #cdffc4 47%, #51c88b 50%);
+  animation: bambooDrift 2.2s ease-in-out infinite;
+}
+.danmaku-skin-bamboo-breeze::after {
+  animation-delay: -1.1s;
+  right: -12px;
+}
+@keyframes bambooDrift {
+  0% { transform: translate(0, -4px) rotate(-20deg); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translate(18px, 16px) rotate(115deg); opacity: 0; }
+}
+
+.danmaku-skin-nitro-boost {
+  border-radius: 10px 2px;
+  border: 1px solid #ff6670;
+  border-left: 4px solid #ff394b;
+  background: linear-gradient(111deg, #af1429ed 0 8px, #181e2ef0 9px 68%, #74132edb);
+  box-shadow: inset -5px 0 #ff3445, 0 2px 6px #15050980;
+  color: white;
+}
+.danmaku-skin-nitro-boost .danmaku-sender { color: #ffbdad; }
+.danmaku-skin-nitro-boost::before,
+.danmaku-skin-nitro-boost::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+}
+.danmaku-skin-nitro-boost::before {
+  width: 30px;
+  height: 2px;
+  background: #ecffff;
+  box-shadow: 1px -8px #ff364e, -7px 8px #ff364e;
+}
+.danmaku-skin-nitro-boost::after {
+  width: 48px;
+  height: 12px;
+  background: linear-gradient(90deg, white, #41e4ff 30%, #246aff 75%, transparent);
+  clip-path: polygon(0 0, 72% 20%, 45% 37%, 100% 50%, 58% 68%, 76% 76%, 0 100%);
+  transform-origin: left;
+  animation: nitroJet 0.24s ease-in-out alternate infinite;
+}
+@keyframes nitroJet {
+  to { transform: scaleX(0.68); opacity: 0.75; }
+}
+
+.danmaku-skin-glow-butterfly {
+  border: 1px solid #e1c0ff;
+  background: linear-gradient(120deg, #163579d9, #572396cc, #8b3376d1);
+  box-shadow: 0 0 12px #c17bff82, inset 0 2px 4px #edceff47;
+  color: #fff6ff;
+}
+.danmaku-skin-glow-butterfly .danmaku-sender { color: #a7f7ff; }
+.danmaku-skin-glow-butterfly::before {
+  content: '🦋';
+  position: absolute;
+  left: -13px;
+  font-size: 19px;
+  filter: drop-shadow(0 0 3px #91dfff);
+  animation: butterflyFlutter 0.48s ease-in-out alternate infinite;
+}
+@keyframes butterflyFlutter {
+  to { transform: translateY(-3px) scaleX(0.42) rotate(-14deg); }
+}
+.danmaku-skin-glow-butterfly::after {
+  content: '';
+  position: absolute;
+  right: -9px;
+  width: 3px;
+  height: 3px;
+  background: #ffe8fc;
+  border-radius: 50%;
+  box-shadow: 4px 7px #74dfff, 11px -6px #e3baff, 21px 3px #ffdcff, 31px -2px #90cfff;
+  animation: glowDust 1.25s ease-in-out infinite alternate;
+}
+@keyframes glowDust {
+  to { transform: translate(7px, -2px); opacity: 0.3; }
+}
+
+.danmaku-skin-halo-wings {
+  background: linear-gradient(180deg, #486485e8, #1a314be6);
+  border: 1px solid #ffe6a8;
+  box-shadow: inset 0 0 5px #ffe8a656, 0 0 9px #ffe0a152;
+  color: #fffdf2;
+}
+.danmaku-skin-halo-wings .danmaku-sender { color: #ffe090; }
+.danmaku-skin-halo-wings::before,
+.danmaku-skin-halo-wings::after {
+  content: '';
+  position: absolute;
+  right: calc(100% - 3px);
+  width: 23px;
+  height: 18px;
+  background: linear-gradient(140deg, white 20%, #ffe2a5 60%, #be8536);
+  clip-path: polygon(100% 32%, 0 0, 18% 36%, 54% 50%, 21% 45%, 39% 67%, 68% 74%, 45% 76%, 69% 94%, 100% 100%);
+}
+.danmaku-skin-halo-wings::after {
+  left: calc(100% - 3px);
+  transform: scaleX(-1);
+}
+.danmaku-skin-halo-wings .danmaku-text::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 13px);
+  top: -5px;
+  width: 26px;
+  height: 4px;
+  border-radius: 50%;
+  border: 1.5px solid #ffe7a7;
+  box-shadow: 0 0 6px #ffcf64, 20px 1px 2px -3px #fff5cf, -19px 4px 2px -3px #fff5cf;
+  animation: haloFloat 1.7s ease-in-out alternate infinite;
+}
+@keyframes haloFloat {
+  to { transform: translateY(-3px); opacity: 0.68; }
+}
+
+.danmaku-skin-panda-pop {
+  color: #132e30;
+  background: linear-gradient(135deg, #fffef4fa 50%, #b6f1ceef);
+  border: 2px solid #142129;
+  border-radius: 15px;
+  box-shadow: 0 2px 0 #4fa787;
+}
+.danmaku-skin-panda-pop .danmaku-sender {
+  color: #10523f;
+  border-color: #468c71;
+}
+.danmaku-skin-panda-pop .danmaku-text { text-shadow: none; }
+.danmaku-skin-panda-pop::before,
+.danmaku-skin-panda-pop::after {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 3px;
+  width: 12px;
+  height: 8px;
+  border-radius: 10px 10px 0 0;
+  background: #131e24;
+  transform-origin: bottom;
+  animation: pandaEars 1.8s ease-out infinite;
+}
+.danmaku-skin-panda-pop::after { left: auto; right: 3px; }
+.danmaku-skin-panda-pop .danmaku-text::before {
+  content: '🐾';
+  position: absolute;
+  left: calc(100% + 6px);
+  font-size: 16px;
+  filter: brightness(2) grayscale(1);
+  animation: pawSteps 1.1s ease-in-out infinite alternate;
+}
+@keyframes pandaEars {
+  0%, 25%, 100% { transform: scaleY(1); }
+  10% { transform: scaleY(0.5); }
+  18% { transform: scaleY(1.25); }
+}
+@keyframes pawSteps {
+  to { transform: translate(6px, -4px) rotate(22deg); opacity: 0.55; }
+}
+
+.danmaku-skin-maple-fall {
+  color: #fff6de;
+  background: linear-gradient(115deg, #772517e6, #a5491cdb, #661c18df);
+  border: 1px solid #ffc56a;
+  border-radius: 4px 16px;
+  box-shadow: inset 0 2px 4px #ffde7a47, 0 0 9px #ff640d50;
+}
+.danmaku-skin-maple-fall .danmaku-sender { color: #ffe39d; }
+.danmaku-skin-maple-fall::before,
+.danmaku-skin-maple-fall::after {
+  content: '🍁';
+  position: absolute;
+  right: -8px;
+  top: 0;
+  animation: mapleDrift 3s ease-in-out infinite;
+}
+.danmaku-skin-maple-fall::after {
+  animation-delay: -1.5s;
+  font-size: 10px;
+  filter: hue-rotate(20deg);
+}
+@keyframes mapleDrift {
+  0% { transform: translate(-2px, -7px) rotate(-50deg); opacity: 0; }
+  30% { opacity: 1; }
+  55% { transform: translate(18px, 5px) rotate(65deg); }
+  100% { transform: translate(27px, 14px) rotate(160deg); opacity: 0; }
+}
+
+.danmaku-skin-hazard-signal {
+  color: #f4ffe5;
+  padding-left: 29px;
+  background: repeating-linear-gradient(-55deg, #eabc32 0 4px, #121e1d 4px 8px) right / 9px 100% no-repeat,
+    linear-gradient(100deg, #182722f2, #313f2aea);
+  border: 1px solid #a1d23a;
+  border-radius: 3px;
+  padding-right: 15px;
+}
+.danmaku-skin-hazard-signal .danmaku-sender { color: #bfff65; }
+.danmaku-skin-hazard-signal::before {
+  position: absolute;
+  left: 6px;
+  content: '☢︎';
+  color: #ffda4a;
+  font-size: 17px;
+  animation: hazardPulse 1.6s ease-in-out alternate infinite;
+}
+.danmaku-skin-hazard-signal::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 41%, #a3ff4024 49%, #adff7585 50%, transparent 51%);
+  background-size: 220% 100%;
+  animation: scanPanel 2.8s linear infinite;
+}
+@keyframes hazardPulse {
+  to { opacity: 0.52; }
+}
+@keyframes scanPanel {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+.danmaku-skin-oracle-eye {
+  background: linear-gradient(180deg, #1759a3e6, #091c4cef 56%, #124274e6);
+  color: #fff8dd;
+  border: 1px solid #ffd170;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px #164168, 0 0 9px #ffca495c;
+}
+.danmaku-skin-oracle-eye .danmaku-sender { color: #ffdc75; }
+.danmaku-skin-oracle-eye::before,
+.danmaku-skin-oracle-eye::after {
+  content: '';
+  position: absolute;
+  right: 100%;
+  width: 25px;
+  height: 21px;
+  background: repeating-linear-gradient(72deg, #ffc244 0 4px, #126681 4px 6px);
+  clip-path: polygon(0 0, 100% 27%, 100% 98%, 46% 73%, 57% 65%, 24% 51%);
+}
+.danmaku-skin-oracle-eye::after {
+  left: 100%;
+  transform: scaleX(-1);
+}
+.danmaku-skin-oracle-eye .danmaku-text::before {
+  content: '';
+  position: absolute;
+  inset: -1px 5px;
+  background: linear-gradient(100deg, transparent 34%, #fffbdc 50%, transparent 66%) 0 0 / 220% 100%;
+  clip-path: polygon(0 0, 100% 0, 100% 2px, 0 2px, 0 calc(100% - 2px), 100% calc(100% - 2px), 100% 100%, 0 100%);
+  animation: scanPanel 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .danmaku-item::before,
+  .danmaku-item::after,
+  .danmaku-text::before { animation: none; }
+}
+
 /* ==================== 3D BOUTIQUE SHOP MODAL ==================== */
 .shop-modal-card {
   width: min(95vw, 860px);
@@ -5955,6 +6243,7 @@ body,
 .shop-danmaku-overlay .danmaku-item {
   animation-name: shopDanmakuSlide !important;
   animation-duration: 5.2s !important;
+  animation-delay: -2.2s, 0s;
 }
 .shop-danmaku-overlay .danmaku-skin-thunder-bolt {
   animation-name: shopDanmakuSlide, thunderPulse !important;
@@ -6060,6 +6349,7 @@ body,
   min-width: 0;
 }
 .shop-tabs {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
@@ -6085,6 +6375,11 @@ body,
 
 .shop-item-grid {
   display: grid;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 3px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
   flex: 1;
@@ -6162,6 +6457,22 @@ body,
   color: #94a3b8;
 }
 
+@media (min-width: 740px) and (min-height: 541px) {
+  .shop-catalog-col { min-height: 0; }
+  .shop-item-grid { max-height: min(390px, 90dvh - 148px); }
+}
+
+@media (max-width: 559px), (max-width: 739px) and (min-height: 541px) {
+  .shop-layout { grid-template-columns: 1fr; }
+  .shop-stage-box { max-height: 28dvh; }
+  .shop-item-grid { flex: auto; max-height: 33dvh; }
+  .shop-modal-card .modal-header { flex-wrap: wrap; }
+  .shop-detail-bar { flex-wrap: wrap; }
+  .shop-detail-info { flex-basis: 160px; }
+  .shop-header-right { flex-wrap: wrap; }
+  .shop-tabs button { font-size: 11px; padding-inline: 2px; }
+}
+
 /* Mobile Landscape 1-Screen Shop Cockpit */
 @media (max-height: 540px) and (min-width: 560px) {
   .shop-modal-card {
@@ -6194,7 +6505,7 @@ body,
   .shop-stage-box {
     flex: 1;
     aspect-ratio: auto;
-    min-height: 150px;
+    min-height: 0;
   }
   .shop-detail-bar {
     padding: 6px 9px;
@@ -6567,3 +6878,53 @@ body,
     font-size: 11px;
   }
 }
+
+/* LAN broadcast opening */
+.lan-build { font-size: 0.68em; font-weight: 600; color: #8fdbff; white-space: nowrap; }
+.lan-intro-compat { color: #ffda77; font-size: 12px; margin-bottom: 8px; }
+.lan-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 170;
+  touch-action: none;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(to top, #020408 0 4.5%, transparent 4.6% 95.4%, #020408 95.5%),
+    radial-gradient(ellipse at 48% 45%, transparent 36%, #01030b70 100%);
+}
+.lan-intro::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 4.5%;
+  background: radial-gradient(ellipse 64% 43% at 0 100%, #020711fa, #02071194 50%, transparent 100%);
+}
+.intro-caption {
+  position: absolute;
+  left: max(6vw, env(safe-area-inset-left));
+  bottom: 10%;
+  padding: 0 1.8vw;
+  border-left: 0.66vh solid #ffda77;
+  text-shadow: 0 2px 12px #000;
+  font-weight: 800;
+  line-height: 1.14;
+}
+.intro-title {
+  color: #ffe092;
+  font-size: clamp(11px, 3vh, 22px);
+  letter-spacing: 0.24em;
+}
+#intro-item {
+  font-size: clamp(22px, 6.8vh, 64px);
+  margin: 1vh 0 1.5vh;
+}
+.intro-owner { display: flex; align-items: center; gap: 1em; font-size: clamp(12px, 3.25vh, 26px); }
+#intro-owner { max-width: 36vw; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#intro-level { font-size: 0.85em; color: #ffe4a2; font-variant-numeric: tabular-nums; }
+.intro-fade { position: absolute; inset: 0; background: black; }
+.lan-intro:not(.hidden) ~ #game-hud,
+.lan-intro:not(.hidden) ~ #toast-container { visibility: hidden; }
+.gear-mastery { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; color: #91ddff; font-size: 12px; }
+.gear-mastery input { min-width: 90px; flex: 1; accent-color: #38bdf8; margin: 0; }
+.mastery-guide, .call-pocket-help { font-size: 12px; color: #b7c7df; line-height: 1.55; }
+.call-pocket-help { margin-top: 6px; }
+#mastery-sandbox-tip { color: #ffda77; }

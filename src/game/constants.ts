@@ -152,7 +152,15 @@ export type FeltTheme =
   | 'sakura-zen'
   | 'ocean-wave'
   | 'starlight-cosmos'
-  | 'obsidian-dragon';
+  | 'obsidian-dragon'
+  | 'mist-bamboo'
+  | 'apex-circuit'
+  | 'lunar-butterfly'
+  | 'sky-chapel'
+  | 'panda-court'
+  | 'maple-garden'
+  | 'zone-zero'
+  | 'pharaoh-temple';
 
 export type CueSkin =
   | 'classic-maple'
@@ -162,10 +170,18 @@ export type CueSkin =
   | 'frost-dragon'
   | 'magma-ember'
   | 'nebula-aurora'
-  | 'imperial-jade';
+  | 'imperial-jade'
+  | 'jade-bamboo'
+  | 'redline-engine'
+  | 'opal-butterfly'
+  | 'seraph-plume'
+  | 'panda-dumpling'
+  | 'maple-lacquer'
+  | 'reactor-core'
+  | 'solar-scepter';
 
-export type CuePatternKind = 'frost-dragon' | 'magma-ember' | 'nebula-aurora' | 'imperial-jade';
-export type FeltPatternKind = 'sakura-zen' | 'ocean-wave' | 'starlight-cosmos' | 'obsidian-dragon';
+export type CuePatternKind = Exclude<CueSkin, 'classic-maple' | 'carbon-pro' | 'royal-master' | 'obsidian-violet'>;
+export type FeltPatternKind = Exclude<FeltTheme, 'tournament-blue' | 'classic-emerald' | 'royal-burgundy'>;
 
 export const CUE_SKINS: Record<
   CueSkin,
@@ -288,6 +304,119 @@ export const CUE_SKINS: Record<
     emissiveGlow: 0.45,
     shopItemId: 'cue:imperial-jade',
   },
+  'jade-bamboo': {
+    name: '🎋 翠竹君子',
+    tip: '#237d70',
+    ferrule: '#faf6dd',
+    shaft: '#f7eaca',
+    collar: '#a1efc5',
+    forearm: '#32845c',
+    accent: '#87ebbd',
+    wrap: '#104638',
+    butt: '#1a694d',
+    emissiveGlow: 0.26,
+    pattern: 'jade-bamboo',
+    shopItemId: 'cue:jade-bamboo',
+  },
+  'redline-engine': {
+    name: '🏎️ 极速引擎',
+    tip: '#e93a38',
+    ferrule: '#c3ced9',
+    shaft: '#58616e',
+    collar: '#dce5f2',
+    forearm: '#e81f30',
+    accent: '#ff343b',
+    wrap: '#161c26',
+    butt: '#b70919',
+    emissiveGlow: 0.5,
+    carbonShaft: true,
+    pattern: 'redline-engine',
+    shopItemId: 'cue:redline-engine',
+  },
+  'opal-butterfly': {
+    name: '🦋 幻蝶琉璃',
+    tip: '#a172e2',
+    ferrule: '#fff1fa',
+    shaft: '#c9bded',
+    collar: '#ffbeaa',
+    forearm: '#8056dd',
+    accent: '#ffafe0',
+    wrap: '#342150',
+    butt: '#6451dc',
+    emissiveGlow: 0.48,
+    pattern: 'opal-butterfly',
+    shopItemId: 'cue:opal-butterfly',
+  },
+  'seraph-plume': {
+    name: '🪽 天使之羽',
+    tip: '#6b91a5',
+    ferrule: '#fff9dc',
+    shaft: '#f4eedf',
+    collar: '#ffcc66',
+    forearm: '#fff4db',
+    accent: '#ffdb81',
+    wrap: '#94acbf',
+    butt: '#f5e4ba',
+    emissiveGlow: 0.42,
+    pattern: 'seraph-plume',
+    shopItemId: 'cue:seraph-plume',
+  },
+  'panda-dumpling': {
+    name: '🐼 团子熊猫',
+    tip: '#387961',
+    ferrule: '#fff7e9',
+    shaft: '#f7efd9',
+    collar: '#83e3a7',
+    forearm: '#f9efd8',
+    accent: '#7eedab',
+    wrap: '#172523',
+    butt: '#161f24',
+    emissiveGlow: 0.24,
+    pattern: 'panda-dumpling',
+    shopItemId: 'cue:panda-dumpling',
+  },
+  'maple-lacquer': {
+    name: '🍁 赤枫朱漆',
+    tip: '#90372b',
+    ferrule: '#ffebcd',
+    shaft: '#d98f5b',
+    collar: '#e9af50',
+    forearm: '#ad211a',
+    accent: '#ffb43e',
+    wrap: '#42251e',
+    butt: '#74180f',
+    emissiveGlow: 0.31,
+    pattern: 'maple-lacquer',
+    shopItemId: 'cue:maple-lacquer',
+  },
+  'reactor-core': {
+    name: '☢️ 反应核心',
+    tip: '#9ae33a',
+    ferrule: '#a2afb4',
+    shaft: '#646e71',
+    collar: '#a2ada8',
+    forearm: '#525d63',
+    accent: '#afff2d',
+    wrap: '#181f21',
+    butt: '#2f393c',
+    emissiveGlow: 0.8,
+    pattern: 'reactor-core',
+    shopItemId: 'cue:reactor-core',
+  },
+  'solar-scepter': {
+    name: '☀️ 太阳神权杖',
+    tip: '#157b9c',
+    ferrule: '#ffedab',
+    shaft: '#edcb86',
+    collar: '#ffc94b',
+    forearm: '#11397e',
+    accent: '#ffd75b',
+    wrap: '#171721',
+    butt: '#0e2657',
+    emissiveGlow: 0.46,
+    pattern: 'solar-scepter',
+    shopItemId: 'cue:solar-scepter',
+  },
 };
 
 export const FELT_THEMES: Record<
@@ -366,6 +495,86 @@ export const FELT_THEMES: Record<
     underglow: '#facc15',
     pattern: 'obsidian-dragon',
     shopItemId: 'felt:obsidian-dragon',
+  },
+  'mist-bamboo': {
+    name: '🎋 烟雨竹林',
+    base: '#215f53',
+    edge: '#0d352c',
+    railCloth: '#17483e',
+    accent: '#74e8b0',
+    underglow: '#43d99e',
+    pattern: 'mist-bamboo',
+    shopItemId: 'felt:mist-bamboo',
+  },
+  'apex-circuit': {
+    name: '🏁 巅峰赛道',
+    base: '#414955',
+    edge: '#202632',
+    railCloth: '#2a303b',
+    accent: '#ff6666',
+    underglow: '#ff353e',
+    pattern: 'apex-circuit',
+    shopItemId: 'felt:apex-circuit',
+  },
+  'lunar-butterfly': {
+    name: '🦋 幽蝶幻境',
+    base: '#392763',
+    edge: '#231447',
+    railCloth: '#281b52',
+    accent: '#cd97ff',
+    underglow: '#ad70ff',
+    pattern: 'lunar-butterfly',
+    shopItemId: 'felt:lunar-butterfly',
+  },
+  'sky-chapel': {
+    name: '🪽 云端圣殿',
+    base: '#45627c',
+    edge: '#253b55',
+    railCloth: '#304c67',
+    accent: '#ffdd91',
+    underglow: '#fff1c9',
+    pattern: 'sky-chapel',
+    shopItemId: 'felt:sky-chapel',
+  },
+  'panda-court': {
+    name: '🐼 熊猫小院',
+    base: '#428878',
+    edge: '#1c514b',
+    railCloth: '#32695f',
+    accent: '#a8f8d2',
+    underglow: '#68f2b2',
+    pattern: 'panda-court',
+    shopItemId: 'felt:panda-court',
+  },
+  'maple-garden': {
+    name: '🍁 秋枫庭院',
+    base: '#773334',
+    edge: '#431d29',
+    railCloth: '#5d2529',
+    accent: '#ffb45e',
+    underglow: '#ff793d',
+    pattern: 'maple-garden',
+    shopItemId: 'felt:maple-garden',
+  },
+  'zone-zero': {
+    name: '☢️ 禁区零号',
+    base: '#394c41',
+    edge: '#192c27',
+    railCloth: '#283934',
+    accent: '#d4fc63',
+    underglow: '#86fb24',
+    pattern: 'zone-zero',
+    shopItemId: 'felt:zone-zero',
+  },
+  'pharaoh-temple': {
+    name: '🏺 法老神殿',
+    base: '#174577',
+    edge: '#0b2145',
+    railCloth: '#0d3458',
+    accent: '#ffd16d',
+    underglow: '#eba632',
+    pattern: 'pharaoh-temple',
+    shopItemId: 'felt:pharaoh-temple',
   },
 };
 

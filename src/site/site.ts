@@ -1,7 +1,8 @@
+import { drawCollectionFelt } from '../game/graphics/CollectionArtwork';
 import './site.css';
 import * as THREE from 'three';
 import { CUE_SKINS, CueSkin, FELT_THEMES, FeltTheme } from '../game/constants';
-import { createArenaEnvMap, createBallTexture } from '../game/graphics/ProceduralTextures';
+import { createArenaEnvMap, createBallTexture, createCuePatternTexture } from '../game/graphics/ProceduralTextures';
 
 /* ==================== 1. REAL-TIME 3D STUDIO HERO ==================== */
 function initHero3D(): void {
@@ -985,7 +986,7 @@ function initThemeStudio(): void {
     ctx.fillStyle = fg;
     ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 10); ctx.fill();
 
-    // Subtle bespoke artwork overlay for the 4 v1.2.0 Shop Premium Table Felts
+    // Subtle bespoke artwork overlay for premium table felts
     if (felt.pattern) {
       ctx.save();
       ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 10); ctx.clip();
@@ -1037,6 +1038,9 @@ function initThemeStudio(): void {
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(midX, midY, 44, 0, Math.PI * 2); ctx.stroke();
         ctx.beginPath(); ctx.arc(midX, midY, 32, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        ctx.translate(tx, ty);
+        drawCollectionFelt(ctx, felt.pattern, tw, th);
       }
       ctx.restore();
     }
@@ -1101,8 +1105,19 @@ function initThemeStudio(): void {
         ctx.shadowBlur = 10;
       }
       ctx.fillRect(sx, cy - thick * 0.5, len, thick);
+      if (cue.pattern && (color === cue.forearm || color === cue.butt)) {
+        const strip = createCuePatternTexture(cue.pattern).image;
+        ctx.save();
+        ctx.translate(sx, cy + thick / 2);
+        ctx.rotate(-Math.PI / 2);
+        ctx.shadowColor = 'transparent';
+        ctx.drawImage(strip, 0, 0, strip.width / 2, strip.height, 0, 0, thick, len);
+        ctx.restore();
+        ctx.globalAlpha = 0.28;
+      }
       ctx.fillStyle = sg;
       ctx.fillRect(sx, cy - thick * 0.5, len, thick);
+      ctx.globalAlpha = 1;
       sx += len;
     }
     ctx.restore();
