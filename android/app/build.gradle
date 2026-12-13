@@ -25,8 +25,7 @@ android {
     }
     applicationVariants.all { variant ->
         variant.outputs.all {
-            // Keep the local debug install path stable across app updates.
-            outputFileName = variant.buildType.name == "debug" ? "Billiards-v1.2.1.apk" : "Billiards-v${variant.versionName}.apk"
+            outputFileName = "Billiards-v${variant.versionName}.apk"
         }
     }
 }
