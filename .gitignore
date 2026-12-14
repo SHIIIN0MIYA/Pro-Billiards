@@ -17,6 +17,9 @@ dist/
 .DS_Store
 Thumbs.db
 
+# Raw high-bitrate demo video masters (web-optimized version lives in site-assets/video/)
+demo-video/
+
 # Android build outputs, caches, signing keys & Capacitor generated assets
 *.apk
 *.aab

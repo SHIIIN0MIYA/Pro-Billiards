@@ -1350,6 +1350,80 @@ function initInteractiveUI(): void {
   });
 }
 
+/* ==================== 6. OFFICIAL GAMEPLAY DEMO FILM PLAYER ==================== */
+function initDemoFilm(): void {
+  const video = document.getElementById('demo-video-player') as HTMLVideoElement | null;
+  const overlay = document.getElementById('demo-play-overlay') as HTMLButtonElement | null;
+  const chapterBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('#demo-chapters .demo-ch-btn'));
+  const activeLabel = document.getElementById('demo-active-chapter');
+  const liveDot = document.getElementById('demo-live-dot');
+  if (!video) return;
+
+  const setActiveChapter = (t: number) => {
+    let matched = chapterBtns[0];
+    for (const btn of chapterBtns) {
+      const start = Number(btn.dataset.start || 0);
+      const end = Number(btn.dataset.end || 9999);
+      if (t >= start && t < end) {
+        matched = btn;
+        break;
+      }
+      if (t >= start) matched = btn;
+    }
+    for (const btn of chapterBtns) {
+      btn.classList.toggle('active', btn === matched);
+    }
+    if (matched && activeLabel) {
+      const title = matched.querySelector('.demo-ch-title')?.textContent || '';
+      const timeText = matched.querySelector('.demo-ch-time')?.textContent || '0:00';
+      activeLabel.textContent = `当前章节：${title}（${timeText}）`;
+    }
+  };
+
+  overlay?.addEventListener('click', () => {
+    overlay.classList.add('is-hidden');
+    void video.play().catch(() => {});
+  });
+
+  video.addEventListener('play', () => {
+    overlay?.classList.add('is-hidden');
+    liveDot?.classList.add('playing');
+  });
+
+  video.addEventListener('pause', () => {
+    liveDot?.classList.remove('playing');
+  });
+
+  video.addEventListener('ended', () => {
+    liveDot?.classList.remove('playing');
+    overlay?.classList.remove('is-hidden');
+  });
+
+  video.addEventListener('timeupdate', () => {
+    setActiveChapter(video.currentTime);
+  });
+
+  chapterBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetSec = Number(btn.dataset.start || 0);
+      const jumpAndPlay = () => {
+        try {
+          video.currentTime = targetSec;
+        } catch {}
+        setActiveChapter(targetSec);
+        overlay?.classList.add('is-hidden');
+        void video.play().catch(() => {});
+      };
+      if (video.readyState >= 1) {
+        jumpAndPlay();
+      } else {
+        video.addEventListener('loadedmetadata', jumpAndPlay, { once: true });
+        video.load();
+      }
+    });
+  });
+}
+
 /* ==================== BOOT ==================== */
 function bootOfficialSite(): void {
   const safe = (fn: () => void) => {
@@ -1360,6 +1434,7 @@ function bootOfficialSite(): void {
     }
   };
   safe(initInteractiveUI);
+  safe(initDemoFilm);
   safe(initHero3D);
   safe(initScrollEffects);
   safe(initCinemaStage);

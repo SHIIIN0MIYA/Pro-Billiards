@@ -346,7 +346,8 @@
     - `联机开场掌声`：`2.5s / 4s / 5.8s（默认）`（独立调节，且关闭开场掌声开关时即时中止当前掌声）
   - 混音参数统一持久化保存至本地（`pro3dbilliards_audience_mix_v1`）。
 - **4 条观众实录音效升级**：更新 `cheer.mp3`、`boo-light.mp3`、`boo-strong.mp3`、`laugh.mp3` 为更饱满的长时长高码率实录版本，充分支撑 4–6 秒长档播放体验。
-- **版本与上线**：版本号升级至 **`v1.3.1`**（Android `versionCode 14`），同步更新官网下载信息与构建 `Billiards-v1.3.1.apk`，推送主分支并发布 GitHub Release `v1.3.1` 与官网部署。
+- **版本与上线**：版本号升级至 **`v1.3.1`**（Android `versionCode 14`），同步更新官网下载信息与构建 `Billiards-v1.3.1.apk`，推送主分支并发布 GitHub Release `v1.3.1` 与官网部署（`c24cd01`）。
+- **官网全功能实机演示影院上线**：将 3 分 30 秒 1080p 真机原声演示视频转为 Web 流式优化版（`+faststart`，35.3 MB，存放于独立 `site-assets/video/` 仅在 GitHub Pages 部署时拷贝，完全不增加 Android APK 体积），并在官网新增带 9 幕交互式章节直达跳转与同步高亮的实机影院专区。
 
 ---
 

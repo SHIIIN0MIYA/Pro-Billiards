@@ -77,6 +77,7 @@
         </a>
 
         <nav class="nav-links" aria-label="主导航">
+          <a href="#demo-film">实机演示</a>
           <a href="#cinema">核心突破</a>
           <a href="#lab">交互实验室</a>
           <a href="#bento">场馆与细节</a>
@@ -140,6 +141,10 @@
           </div>
 
           <div class="hero-micro-links reveal-hero" style="--d: 0.64s">
+            <a href="#demo-film" class="hero-film-link">
+              🎬 观看 3:30 实机演示 →
+            </a>
+            <span class="micro-sep">·</span>
             <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases" target="_blank" rel="noopener">
               查看全部 Release 版本 →
             </a>
@@ -147,15 +152,117 @@
             <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards" target="_blank" rel="noopener">
               GitHub 开源仓库 →
             </a>
-            <span class="micro-sep">·</span>
-            <span>支持浏览器即点即玩，无需安装</span>
           </div>
         </div>
 
-        <a href="#manifesto" class="scroll-cue" aria-label="向下滚动探索">
-          <span>向下滚动探索</span>
+        <a href="#demo-film" class="scroll-cue" aria-label="向下滚动观看实机演示">
+          <span>观看实机演示</span>
           <div class="scroll-mouse"><div class="scroll-wheel"></div></div>
         </a>
+      </section>
+
+      <!-- ==================== 1.5 OFFICIAL GAMEPLAY DEMO FILM ==================== -->
+      <section class="demo-film-section" id="demo-film">
+        <div class="container">
+          <div class="section-header reveal">
+            <p class="section-eyebrow">OFFICIAL GAMEPLAY FILM · v1.3.1</p>
+            <h2 class="section-title">3 分 30 秒，一次看遍真实赛场。</h2>
+            <p class="section-subtitle">
+              1080p 真机实录原声呈现：从三大赛制秒切、桌底机械回球、6 首离线 BGM 与 5 路观众混音台，到联机电影开场仪式、点开举牌即时冻结出杆与黑八绝杀。
+            </p>
+          </div>
+
+          <div class="demo-theater spotlight-card reveal">
+            <div class="demo-video-frame" id="demo-video-frame">
+              <video
+                id="demo-video-player"
+                class="demo-video-el"
+                controls
+                playsinline
+                preload="metadata"
+                poster="./video/demo-poster.jpg"
+              >
+                <source src="./video/Pro-Billiards-v1.3.1-Demo.mp4" type="video/mp4" />
+                <source
+                  src="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Pro-Billiards-v1.3.1-Demo.mp4"
+                  type="video/mp4"
+                />
+                您的浏览器暂不支持 HTML5 视频播放。
+              </video>
+
+              <button
+                type="button"
+                class="demo-play-overlay"
+                id="demo-play-overlay"
+                aria-label="播放 Pro Billiards v1.3.1 完整演示视频"
+              >
+                <span class="demo-play-ring">
+                  <span class="demo-play-triangle" aria-hidden="true">▶</span>
+                </span>
+                <span class="demo-play-caption">
+                  <strong>观看 Pro Billiards v1.3.1 完整实机演示</strong>
+                  <span>1080p 高清原声 · 03:30 · 支持点击下方章节直达</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="demo-meta-bar">
+              <div class="demo-now-chapter">
+                <span class="demo-live-dot" id="demo-live-dot"></span>
+                <span id="demo-active-chapter">当前章节：序幕 · 三种赛制（0:00）</span>
+              </div>
+              <div class="demo-meta-actions">
+                <span class="demo-spec-pill">1080p · 03:30 · 原声实录</span>
+                <a
+                  href="./video/Pro-Billiards-v1.3.1-Demo.mp4"
+                  download="Pro-Billiards-v1.3.1-Demo.mp4"
+                  class="demo-dl-link"
+                >
+                  ↓ 下载演示视频
+                </a>
+              </div>
+            </div>
+
+            <div class="demo-chapters" id="demo-chapters" role="list" aria-label="演示视频章节导航">
+              <button type="button" class="demo-ch-btn active" data-start="0" data-end="15">
+                <span class="demo-ch-time">0:00</span>
+                <span class="demo-ch-title">序幕 · 三种赛制</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="15" data-end="45">
+                <span class="demo-ch-time">0:15</span>
+                <span class="demo-ch-title">瞄准与控球</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="45" data-end="75">
+                <span class="demo-ch-time">0:45</span>
+                <span class="demo-ch-title">桌底机械回球</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="75" data-end="102">
+                <span class="demo-ch-time">1:15</span>
+                <span class="demo-ch-title">音乐与观众反应</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="102" data-end="127">
+                <span class="demo-ch-time">1:42</span>
+                <span class="demo-ch-title">斯诺克与回放接管</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="127" data-end="147">
+                <span class="demo-ch-time">2:07</span>
+                <span class="demo-ch-title">跳球与残局工坊</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="147" data-end="167">
+                <span class="demo-ch-time">2:27</span>
+                <span class="demo-ch-title">商店与装备熟练度</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="167" data-end="200">
+                <span class="demo-ch-time">2:47</span>
+                <span class="demo-ch-title">擂台赛与举牌互动</span>
+              </button>
+              <button type="button" class="demo-ch-btn" data-start="200" data-end="210">
+                <span class="demo-ch-time">3:20</span>
+                <span class="demo-ch-title">尾声 · 黑八绝杀</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== 2. APPLE KINETIC SCROLL MANIFESTO ==================== -->

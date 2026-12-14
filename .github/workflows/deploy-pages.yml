@@ -32,6 +32,8 @@ jobs:
         run: npm ci
       - name: Build website & playable app
         run: npm run build
+      - name: Copy website demo video for GitHub Pages
+        run: mkdir -p dist/video && cp -r site-assets/video/. dist/video/
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
