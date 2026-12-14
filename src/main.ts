@@ -170,6 +170,7 @@ const btnSettingsReplays = document.getElementById('btn-settings-replays')!;
 const bgmVolumeSlider = document.getElementById('bgm-volume-slider') as HTMLInputElement;
 const bgmVolumeVal = document.getElementById('bgm-volume-val')!;
 const openingApplause = document.getElementById('opening-applause') as HTMLInputElement;
+const judgeSounds = document.getElementById('judge-sounds') as HTMLInputElement;
 const turnStatus = document.getElementById('turn-status')!;
 const reconnectBanner = document.getElementById('reconnect-banner')!;
 const reconnectText = document.getElementById('reconnect-text')!;
@@ -736,6 +737,7 @@ function updateHud(snap: HudSnapshot): void {
   syncSegmented('aim-selector', 'aim', snap.aimGuideMode);
   syncSegmented('bgm-track-selector', 'bgm', snap.bgmTrack);
   openingApplause.checked = snap.openingApplause;
+  judgeSounds.checked = snap.judgeSounds;
   const bgmPct = Math.round(snap.bgmVolume * 100);
   if (document.activeElement !== bgmVolumeSlider) {
     bgmVolumeSlider.value = String(bgmPct);
@@ -1214,26 +1216,40 @@ function updateHud(snap: HudSnapshot): void {
   if (snap.isSpectator) {
     btnSpecFollow.classList.toggle('active', snap.spectatorViewMode === 'follow');
     btnSpecFree.classList.toggle('active', snap.spectatorViewMode === 'freeroam');
-    btnSpecJudge.classList.toggle('hot', snap.canJudgeNow && snap.spectatorJudgeHot);
+    btnSpecJudge.classList.toggle('hot', snap.canJudgeNow && snap.spectatorJudgeHot && !snap.localJudgePickerOpen);
+    btnSpecJudge.classList.toggle('active', snap.localJudgePickerOpen);
     btnSpecJudge.classList.toggle('disabled-soft', !snap.canJudgeNow);
     btnSpecJudge.textContent = `🪧 举牌 (${snap.localJudgesRemaining}/${snap.judgeLimitPerMatch})`;
-    btnSpecJudge.title = snap.canJudgeNow
-      ? `本杆已停稳，点击举牌打分（剩余 ${snap.localJudgesRemaining} 次）`
-      : snap.judgeBlockedReason || '等待本杆击球结束后举牌';
-    judgeQuotaHint.textContent = snap.canJudgeNow
-      ? `剩余 ${snap.localJudgesRemaining}/${snap.judgeLimitPerMatch} 次`
-      : `⏳ ${snap.judgeBlockedReason || '等待出杆结束'}`;
+    btnSpecJudge.title = snap.localJudgePickerOpen
+      ? `已冻结选手出杆，请选择分数或再次点击取消（剩余 ${snap.judgeFreezeRemainingSec.toFixed(1)}s）`
+      : snap.canJudgeNow
+        ? `本杆已停稳，点击举牌打分并冻结选手出杆（剩余 ${snap.localJudgesRemaining} 次）`
+        : snap.judgeBlockedReason || '等待本杆击球结束后举牌';
+    judgeQuotaHint.textContent =
+      snap.localJudgePickerOpen && snap.phase !== 'game-over'
+        ? `🧊 已冻结出杆 · 剩余 ${snap.judgeFreezeRemainingSec.toFixed(1)}s`
+        : snap.canJudgeNow
+          ? `剩余 ${snap.localJudgesRemaining}/${snap.judgeLimitPerMatch} 次`
+          : `⏳ ${snap.judgeBlockedReason || '等待出杆结束'}`;
     judgeScoreBtns.querySelectorAll<HTMLButtonElement>('button[data-score]').forEach((b) => {
       b.disabled = !snap.canJudgeNow;
     });
-    if (!snap.canJudgeNow) {
+    if (!snap.canJudgeNow || !snap.localJudgePickerOpen) {
       judgeScorePopover.classList.add('hidden');
+      if (!snap.canJudgeNow && snap.localJudgePickerOpen) {
+        game.setLocalJudgePickerOpen(false);
+      }
+    } else {
+      judgeScorePopover.classList.remove('hidden');
     }
     btnSpecFast.classList.toggle('hidden', !snap.isAiVsAiMatch);
     btnSpecFast.classList.toggle('active', snap.spectateFastForward);
     btnSpecFast.textContent = snap.spectateFastForward ? '⏩ 2.2×' : '⏩ 加速';
   } else {
     judgeScorePopover.classList.add('hidden');
+    if (snap.localJudgePickerOpen) {
+      game.setLocalJudgePickerOpen(false);
+    }
   }
 
   // Broadcast Audience Judge Average Banner
@@ -1586,6 +1602,10 @@ const game = new PoolGame(container, {
   onArenaMatchFinished: (matchId, winnerIndex) => handleUnifiedArenaMatchFinished(matchId, winnerIndex),
 });
 
+game.sound.bgm.onSongChange = title => {
+  document.getElementById('bgm-now-playing')!.textContent = title;
+};
+
 for (const { kind, input } of masteryControls) {
   input.addEventListener('input', () => game.setTestMastery(kind, input.valueAsNumber));
 }
@@ -1881,6 +1901,7 @@ function showRoomControls(inRoom: boolean): void {
 }
 
 function leaveLanRoom(message?: string): void {
+  closeJudgeScorePopover(true);
   roomAction++;
   roomBusy = false;
   if (hostBetCountdownTimer !== null) window.clearInterval(hostBetCountdownTimer);
@@ -1998,8 +2019,12 @@ const lanClient = new LanClient({
     }
     if (msg.type === 'seat-away' || msg.type === 'seat-back') {
       if (!lanMatchStarted || !roomMembers.some(m => m.clientId === msg.clientId)) return;
-      if (msg.type === 'seat-away') markAway(msg.clientId);
-      else resumeSeat(msg.clientId);
+      if (msg.type === 'seat-away') {
+        markAway(msg.clientId);
+        game.clearRemoteJudgePicker(msg.clientId);
+      } else {
+        resumeSeat(msg.clientId);
+      }
       return;
     }
     if (msg.type === 'hello' || msg.type === 'reconnect-request') {
@@ -3519,23 +3544,39 @@ function applyBetSettlementPacket(msg: Extract<LanMessage, { type: 'bet-settle' 
 }
 
 // ==================== SPECTATOR JUDGE CARDS & UNIFIED ARENA FINISH ====================
+function closeJudgeScorePopover(notifyGame = true): void {
+  judgeScorePopover.classList.add('hidden');
+  if (notifyGame) {
+    game.setLocalJudgePickerOpen(false);
+  }
+}
+
 btnSpecJudge.addEventListener('click', (e) => {
   e.stopPropagation();
   const avail = game.getJudgeAvailability();
   if (!avail.canJudge) {
-    judgeScorePopover.classList.add('hidden');
+    closeJudgeScorePopover(true);
     if (avail.reason) showToast(`🪧 ${avail.reason}`, 'info');
     return;
   }
-  judgeScorePopover.classList.toggle('hidden');
+  if (judgeScorePopover.classList.contains('hidden')) {
+    if (game.setLocalJudgePickerOpen(true)) {
+      judgeScorePopover.classList.remove('hidden');
+    }
+  } else {
+    closeJudgeScorePopover(true);
+  }
 });
 judgeScoreBtns.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button[data-score]') as HTMLButtonElement | null;
   if (!btn?.dataset.score || btn.disabled) return;
   const score = Number(btn.dataset.score);
   const tag = btn.dataset.tag || '👏漂亮';
+  // Hide popover without releasing freeze early — submitSpectatorJudge atomically transitions to showcase freeze!
   judgeScorePopover.classList.add('hidden');
-  game.submitSpectatorJudge(score, tag);
+  if (!game.submitSpectatorJudge(score, tag)) {
+    game.setLocalJudgePickerOpen(false);
+  }
 });
 btnSpecFast.addEventListener('click', () => game.toggleSpectateFastForward());
 
@@ -3647,6 +3688,7 @@ canvasEl.addEventListener('pointerdown', (e) => {
   game.sound.unlock();
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
+  closeJudgeScorePopover(true);
 
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvasEl.setPointerCapture(e.pointerId);
@@ -3852,6 +3894,7 @@ powerTrack.addEventListener('pointerdown', (e) => {
   game.sound.unlock();
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
+  closeJudgeScorePopover(true);
   powerDragging = true;
   powerStartY = e.clientY;
   powerTrack.setPointerCapture(e.pointerId);
@@ -3965,6 +4008,7 @@ spinPad.addEventListener('pointercancel', endSpinDrag);
 btnEmoteToggle.addEventListener('click', (e) => {
   e.stopPropagation();
   spinPopover.classList.add('hidden');
+  closeJudgeScorePopover(true);
   emotePicker.classList.toggle('hidden');
 });
 
@@ -4212,6 +4256,7 @@ btnShopAction.addEventListener('click', async () => {
 
 btnMute.addEventListener('click', () => game.toggleMute());
 openingApplause.addEventListener('change', () => game.setOpeningApplause(openingApplause.checked));
+judgeSounds.addEventListener('change', () => game.setJudgeSounds(judgeSounds.checked));
 document.getElementById('bgm-track-selector')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
   if (!btn?.dataset.bgm) return;
@@ -4307,6 +4352,7 @@ bindHoldElev(btnWalkDown, -1);
 btnSettings.addEventListener('click', () => {
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
+  closeJudgeScorePopover(true);
   settingsModal.classList.remove('hidden');
 });
 btnCloseSettings.addEventListener('click', () => settingsModal.classList.add('hidden'));
@@ -4514,6 +4560,7 @@ btnReplayShot.addEventListener('click', () => {
   settingsModal.classList.add('hidden');
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
+  closeJudgeScorePopover(true);
   game.startInstantReplay(true);
 });
 btnGameoverReplay.addEventListener('click', () => {

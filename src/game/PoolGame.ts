@@ -30,7 +30,7 @@ import {
 } from './career/CareerManager';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
 import { SoundEngine } from './audio/SoundEngine';
-import { BGM_TRACK_LABELS, BgmTrack } from './audio/BgmEngine';
+import { BGM_TRACK_LABELS, BgmTrack, restoreBgmTrack } from './audio/BgmEngine';
 import { AimGuideMode, CameraMode, PoolScene } from './graphics/PoolScene';
 import { isRefereeStyle, type RefereeStyle } from './graphics/RefereeStyles';
 import { hapticImpact, initMobileNativeUI } from './native/MobileBridge';
@@ -163,6 +163,7 @@ export interface HudSnapshot {
   bgmTrack: BgmTrack;
   bgmVolume: number;
   openingApplause: boolean;
+  judgeSounds: boolean;
   spinX: number;
   spinY: number;
   elevationDeg: number;
@@ -231,6 +232,7 @@ export interface HudSnapshot {
   judgeFreezeRemainingSec: number;
   judgeFreezeText: string | null;
   judgeHeldPower: boolean;
+  localJudgePickerOpen: boolean;
   // Offline King of the Hill Arena & AI-vs-AI VIP Spectate
   arenaModeActive: boolean;
   spectateFastForward: boolean;
@@ -482,6 +484,8 @@ export class PoolGame {
   private judgeShowcaseText: string | null = null;
   private judgeHeldPower = false;
   private lastJudgeFreezeTenths = -1;
+  private activeJudgePickers = new Map<string, { name: string; remainingSec: number }>();
+  private static readonly JUDGE_PICK_FREEZE_SEC = 10.0;
 
   // Offline King of the Hill Arena & AI-vs-AI VIP Spectate state
   private playerIsAI: [boolean, boolean] = [false, true];
@@ -661,15 +665,8 @@ export class PoolGame {
         this.graphicsQuality = isTouchMobile ? 'balanced' : 'ultra';
       }
       this.sound.openingApplause = localStorage.getItem('pro3dbilliards_opening_applause') !== 'off';
-      const savedBgmTrack = localStorage.getItem('pro3dbilliards_bgm_track') as BgmTrack | null;
-      if (
-        savedBgmTrack === 'jazz-lounge' ||
-        savedBgmTrack === 'lofi-chill' ||
-        savedBgmTrack === 'crucible-focus' ||
-        savedBgmTrack === 'off'
-      ) {
-        this.sound.bgm.track = savedBgmTrack;
-      }
+      this.sound.judgeSounds = localStorage.getItem('pro3dbilliards_judge_sounds') !== 'off';
+      this.sound.bgm.track = restoreBgmTrack(localStorage.getItem('pro3dbilliards_bgm_track'));
       const savedBgmVol = localStorage.getItem('pro3dbilliards_bgm_volume');
       if (savedBgmVol !== null) {
         const parsed = Number(savedBgmVol);
@@ -1343,7 +1340,11 @@ export class PoolGame {
   }
 
   public setLanAway(away: boolean): void {
-    if (away) this.stopIntro();
+    if (away) {
+      this.sound.stopJudgeReaction();
+      this.stopIntro();
+      this.setLocalJudgePickerOpen(false);
+    }
     this.lanAway = away;
     this.spaceCharging = false;
     this.joyForward = this.joyRight = this.joyVertical = 0;
@@ -1378,6 +1379,8 @@ export class PoolGame {
 
   public returnToMenu(): void {
     this.stopIntro();
+    this.setLocalJudgePickerOpen(false);
+    this.activeJudgePickers.clear();
     this.shotEquipment = null;
     if (this.isReplaying) {
       this.exitInstantReplay();
@@ -1666,6 +1669,7 @@ export class PoolGame {
   }
 
   private resetMatchJudgeState(limit?: number): void {
+    this.sound.stopJudgeReaction();
     if (limit !== undefined) {
       this.judgeLimitPerMatch = Math.max(1, Math.min(10, Math.round(limit)));
     }
@@ -1677,6 +1681,7 @@ export class PoolGame {
     this.judgeShowcaseText = null;
     this.judgeHeldPower = false;
     this.lastJudgeFreezeTenths = -1;
+    this.activeJudgePickers.clear();
     this.recentJudgeScores = [];
     this.scene.clearDirectorCloseUp();
   }
@@ -1858,15 +1863,15 @@ export class PoolGame {
       let score = 8.0;
       let tag = '👍稳健';
       // Shot has completely settled -> open Judge Scoreboard window until the next strike begins!
-    this.judgeWindowOpen = true;
-    this.judgedThisShot = false;
+      this.judgeWindowOpen = true;
+      this.judgedThisShot = false;
 
-    if (outcome.winner !== null) {
+      if (outcome.winner !== null) {
         score = 10.0;
         tag = '🔥绝杀';
       } else if (outcome.foul) {
-        score = Math.random() < 0.5 ? 0.0 : 6.0;
-        tag = score === 0 ? '😂抽象' : '🤔失误';
+        score = Math.floor(Math.random() * 3) * 3;
+        tag = score === 0 ? '😂抽象' : score === 3 ? '😬离谱' : '🤔失误';
       } else if (pottedCount >= 2 || (this.rules.streaks[this.rules.currentPlayer] || 0) >= 3) {
         score = 10.0;
         tag = '🔥神仙球';
@@ -3241,8 +3246,126 @@ export class PoolGame {
     return { canJudge: true, remaining, reason: null };
   }
 
+  private getLocalJudgeClientId(): string {
+    return this.lanClient?.clientId || '__local_judge__';
+  }
+
+  private isLocalJudgePickerOpen(): boolean {
+    return this.activeJudgePickers.has(this.getLocalJudgeClientId());
+  }
+
+  private isJudgeFreezeActive(): boolean {
+    return this.judgeShowcaseTimer > 0 || this.activeJudgePickers.size > 0;
+  }
+
+  private getJudgeFreezeRemainingSec(): number {
+    let maxSec = this.judgeShowcaseTimer;
+    for (const picker of this.activeJudgePickers.values()) {
+      if (picker.remainingSec > maxSec) maxSec = picker.remainingSec;
+    }
+    return maxSec;
+  }
+
+  private getJudgeFreezeText(): string | null {
+    if (this.judgeShowcaseTimer > 0 && this.judgeShowcaseText) {
+      return this.judgeShowcaseText;
+    }
+    if (this.activeJudgePickers.size > 0) {
+      const first = this.activeJudgePickers.values().next().value as
+        | { name: string; remainingSec: number }
+        | undefined;
+      if (!first) return '观战者正在举牌打分';
+      if (this.activeJudgePickers.size > 1) {
+        return `${first.name} 等 ${this.activeJudgePickers.size} 人正在举牌打分`;
+      }
+      return `${first.name} 正在举牌打分`;
+    }
+    return null;
+  }
+
   /**
-   * Spectator Judge Scoreboard Card (10.0 / 9.5 / 8.0 / 6.0 / 0.0):
+   * Called when the local spectator opens or closes the Judge Scoreboard picker:
+   * - Opening IMMEDIATELY freezes the active shooter (human + AI, locally & across LAN)
+   *   so the shooter cannot strike while the spectator is choosing a score!
+   * - Closing/cancelling releases the lock immediately (or auto-releases after JUDGE_PICK_FREEZE_SEC).
+   */
+  public setLocalJudgePickerOpen(open: boolean): boolean {
+    const cid = this.getLocalJudgeClientId();
+    const name = this.playerNickname || '观战者';
+    if (open) {
+      const avail = this.getJudgeAvailability();
+      if (!avail.canJudge) {
+        return false;
+      }
+      this.applyIncomingSpectatorJudgeIntent(cid, name, true, true);
+      if (this.rules.mode === 'lan' && this.lanClient && this.phase !== 'game-over') {
+        this.lanClient.send({
+          type: 'spectator-judge-intent',
+          clientId: cid,
+          name,
+          open: true,
+        });
+      }
+      return true;
+    }
+    if (!this.activeJudgePickers.has(cid)) {
+      return false;
+    }
+    this.applyIncomingSpectatorJudgeIntent(cid, name, false, true);
+    if (this.rules.mode === 'lan' && this.lanClient) {
+      this.lanClient.send({
+        type: 'spectator-judge-intent',
+        clientId: cid,
+        name,
+        open: false,
+      });
+    }
+    return true;
+  }
+
+  public clearRemoteJudgePicker(clientId: string): void {
+    if (!clientId || !this.activeJudgePickers.has(clientId)) return;
+    this.applyIncomingSpectatorJudgeIntent(clientId, '', false, false);
+  }
+
+  private applyIncomingSpectatorJudgeIntent(
+    clientId: string,
+    name: string,
+    open: boolean,
+    isLocal: boolean
+  ): void {
+    const wasFrozen = this.isJudgeFreezeActive();
+    const hadPicker = this.activeJudgePickers.has(clientId);
+    if (open) {
+      if (this.inMenu || this.phase === 'shooting') {
+        return;
+      }
+      this.activeJudgePickers.set(clientId, {
+        name: name || '观战者',
+        remainingSec: PoolGame.JUDGE_PICK_FREEZE_SEC,
+      });
+      this.lastJudgeFreezeTenths = Math.ceil(this.getJudgeFreezeRemainingSec() * 10);
+      if (!hadPicker && this.isLocalActiveShooter()) {
+        this.callbacks.onToast(
+          `🪧 ${name || '观战者'} 点开了举牌按钮，正在打分 · 暂不能出杆（可继续调方向与力度）`,
+          'info'
+        );
+      }
+    } else {
+      this.activeJudgePickers.delete(clientId);
+      if (wasFrozen && !this.isJudgeFreezeActive()) {
+        this.lastJudgeFreezeTenths = -1;
+        if (this.isLocalActiveShooter()) {
+          this.callbacks.onToast('✅ 举牌已结束，现在可以出杆！', 'good');
+        }
+      }
+    }
+    void isLocal;
+    this.emitHud();
+  }
+
+  /**
+   * Spectator Judge Scoreboard Card (10.0 / 9.5 / 8.0 / 6.0 / 3.0 / 0.0):
    * - Only allowed AFTER a shot settles and BEFORE the next strike begins!
    * - Consumes 1 of the Host-configured per-match quota!
    * - Preserves exact Free-Roam avatar pose (never snaps back to origin or exits free-roam)!
@@ -3320,11 +3443,7 @@ export class PoolGame {
       this.avatarHalo,
       livePose
     );
-    if (score >= 9.5) {
-      this.sound.playPotChime(6);
-    } else if (score <= 3.0) {
-      this.sound.playFoulTone();
-    }
+    if (!this.inMenu && !this.lanAway && !this.isReplaying) this.sound.playJudgeReaction(score);
 
     const avg =
       this.recentJudgeScores.reduce((acc, j) => acc + j.score, 0) / this.recentJudgeScores.length;
@@ -3333,10 +3452,12 @@ export class PoolGame {
 
     // Freeze table strikes (human + AI) while judge camera pan plays so shots never rush past the showcase,
     // while NEVER interrupting the active shooter's aim direction, spin, or power adjustment!
+    // Atomically hand off from picker-open freeze into showcase freeze with zero unfreeze gap!
+    this.activeJudgePickers.delete(clientId);
     if (this.phase !== 'game-over') {
       this.judgeShowcaseTimer = Math.max(this.judgeShowcaseTimer, showcaseSec);
       this.judgeShowcaseText = `${name} 举牌 ${score.toFixed(1)} ${tag}`;
-      this.lastJudgeFreezeTenths = Math.ceil(this.judgeShowcaseTimer * 10);
+      this.lastJudgeFreezeTenths = Math.ceil(this.getJudgeFreezeRemainingSec() * 10);
     }
 
     if (localShooter) {
@@ -3663,6 +3784,10 @@ export class PoolGame {
         this.callbacks.onEmote(msg.playerIndex, msg.text, sender, msg.danmakuSkin);
         break;
       }
+      case 'spectator-judge-intent': {
+        this.applyIncomingSpectatorJudgeIntent(msg.clientId, msg.name, msg.open, false);
+        break;
+      }
       case 'spectator-judge': {
         this.applyIncomingSpectatorJudge(
           msg.clientId,
@@ -3720,6 +3845,7 @@ export class PoolGame {
       }
       case 'peer-left': {
         if (msg.clientId) this.scene.removeSpectatorAvatar(msg.clientId);
+        if (msg.clientId) this.clearRemoteJudgePicker(msg.clientId);
         if (msg.clientId) this.recoverInterruptedShot(msg.clientId);
         break;
       }
@@ -4145,6 +4271,15 @@ export class PoolGame {
     this.emitHud();
   }
 
+  public setJudgeSounds(enabled: boolean): void {
+    this.sound.judgeSounds = enabled;
+    if (!enabled) this.sound.stopJudgeReaction();
+    try {
+      localStorage.setItem('pro3dbilliards_judge_sounds', enabled ? 'on' : 'off');
+    } catch {}
+    this.emitHud();
+  }
+
   public setBgmTrack(track: BgmTrack): void {
     this.sound.setBgmTrack(track);
     try {
@@ -4225,10 +4360,11 @@ export class PoolGame {
   public fireLockedShot(): void {
     if (!this.isHumanTurn() || this.phase !== 'aiming') return;
     if (this.power < 0.04) return;
-    if (this.judgeShowcaseTimer > 0) {
-      const sec = Math.max(0.1, this.judgeShowcaseTimer).toFixed(1);
+    if (this.isJudgeFreezeActive()) {
+      const sec = Math.max(0.1, this.getJudgeFreezeRemainingSec()).toFixed(1);
+      const who = this.getJudgeFreezeText();
       this.callbacks.onToast(
-        `🪧 暂不能出杆，等待举牌完毕（${sec}s）· 可继续调整方向与力度`,
+        `🪧 ${who ? `${who} · ` : ''}暂不能出杆，等待举牌完毕（${sec}s）· 可继续调整方向与力度`,
         'info'
       );
       this.emitHud();
@@ -4326,13 +4462,14 @@ export class PoolGame {
       this.emitHud();
       return;
     }
-    // Table is briefly frozen while a judge card showcase is panning for the audience:
+    // Table is briefly frozen while a spectator has the judge picker open or showcase pan is playing:
     // Preserve the shooter's dialed aim & power cleanly instead of discarding their effort!
-    if (this.judgeShowcaseTimer > 0) {
+    if (this.isJudgeFreezeActive()) {
       this.judgeHeldPower = true;
-      const sec = Math.max(0.1, this.judgeShowcaseTimer).toFixed(1);
+      const sec = Math.max(0.1, this.getJudgeFreezeRemainingSec()).toFixed(1);
+      const who = this.getJudgeFreezeText();
       this.callbacks.onToast(
-        `🪧 暂不能出杆，等待举牌完毕（${sec}s）· 已保留当前方向与力度`,
+        `🪧 ${who ? `${who} · ` : ''}暂不能出杆，等待举牌完毕（${sec}s）· 已保留当前方向与力度`,
         'info'
       );
       this.emitHud();
@@ -4447,6 +4584,7 @@ export class PoolGame {
     this.judgeShowcaseText = null;
     this.judgeHeldPower = false;
     this.lastJudgeFreezeTenths = -1;
+    this.activeJudgePickers.clear();
     this.scene.clearDirectorCloseUp();
     this.potCountThisShot = 0;
     this.slowMoTimer = 0;
@@ -5311,8 +5449,8 @@ export class PoolGame {
       this.aiPullPower = pullPower;
       this.scene.setCuePullBack(pullPower);
       if (this.aiTimer <= 0) {
-        // Hold AI strike until any active judge camera pan completes so the broadcast never feels rushed!
-        if (this.judgeShowcaseTimer > 0) {
+        // Hold AI strike while any spectator has the judge picker open OR a judge showcase pan is playing!
+        if (this.isJudgeFreezeActive()) {
           this.aiTimer = 0.04;
           return;
         }
@@ -5589,18 +5727,48 @@ export class PoolGame {
       this.scene.setPositionCoachZone(null);
     }
 
-    // Tick spectator judge highlight, active judge-pan freeze countdown & director close-up badge visibility
-    if (this.judgeShowcaseTimer > 0 && !this.inMenu) {
-      this.judgeShowcaseTimer = Math.max(0, this.judgeShowcaseTimer - dt);
-      const tenths = Math.ceil(this.judgeShowcaseTimer * 10);
-      if (this.judgeShowcaseTimer === 0) {
+    // Tick spectator judge highlight, active judge picker/showcase freeze countdown & director close-up badge visibility
+    if (this.isJudgeFreezeActive() && !this.inMenu) {
+      let pickerExpired = false;
+      let localPickerExpired = false;
+      const localCid = this.getLocalJudgeClientId();
+      if (this.judgeShowcaseTimer > 0) {
+        this.judgeShowcaseTimer = Math.max(0, this.judgeShowcaseTimer - dt);
+        if (this.judgeShowcaseTimer === 0) {
+          this.judgeShowcaseText = null;
+        }
+      }
+      if (this.activeJudgePickers.size > 0) {
+        for (const [cid, entry] of this.activeJudgePickers) {
+          entry.remainingSec = Math.max(0, entry.remainingSec - dt);
+          if (entry.remainingSec === 0) {
+            this.activeJudgePickers.delete(cid);
+            pickerExpired = true;
+            if (cid === localCid) localPickerExpired = true;
+          }
+        }
+      }
+      if (localPickerExpired) {
+        this.callbacks.onToast('⏱️ 举牌选分已超时，已恢复选手出杆', 'info');
+        if (this.rules.mode === 'lan' && this.lanClient) {
+          this.lanClient.send({
+            type: 'spectator-judge-intent',
+            clientId: localCid,
+            name: this.playerNickname || '观战者',
+            open: false,
+          });
+        }
+      }
+      const remSec = this.getJudgeFreezeRemainingSec();
+      const tenths = Math.ceil(remSec * 10);
+      if (!this.isJudgeFreezeActive()) {
         this.judgeShowcaseText = null;
         this.lastJudgeFreezeTenths = -1;
         if (this.isLocalActiveShooter()) {
           this.callbacks.onToast('✅ 举牌完毕，现在可以出杆！', 'good');
         }
         this.emitHud();
-      } else if (tenths !== this.lastJudgeFreezeTenths && tenths % 2 === 0) {
+      } else if (pickerExpired || (tenths !== this.lastJudgeFreezeTenths && tenths % 2 === 0)) {
         this.lastJudgeFreezeTenths = tenths;
         this.emitHud();
       }
@@ -6028,6 +6196,7 @@ export class PoolGame {
       bgmTrack: this.sound.bgm.track,
       bgmVolume: this.sound.bgm.volume,
       openingApplause: this.sound.openingApplause,
+      judgeSounds: this.sound.judgeSounds,
       spinX: this.spinX,
       spinY: this.spinY,
       elevationDeg: this.elevationDeg,
@@ -6109,10 +6278,11 @@ export class PoolGame {
       localJudgesRemaining: this.getJudgeAvailability().remaining,
       canJudgeNow: this.getJudgeAvailability().canJudge,
       judgeBlockedReason: this.getJudgeAvailability().reason,
-      judgeFreezeActive: this.judgeShowcaseTimer > 0,
-      judgeFreezeRemainingSec: Math.ceil(this.judgeShowcaseTimer * 10) / 10,
-      judgeFreezeText: this.judgeShowcaseText,
+      judgeFreezeActive: this.isJudgeFreezeActive(),
+      judgeFreezeRemainingSec: Math.ceil(this.getJudgeFreezeRemainingSec() * 10) / 10,
+      judgeFreezeText: this.getJudgeFreezeText(),
       judgeHeldPower: this.judgeHeldPower,
+      localJudgePickerOpen: this.isLocalJudgePickerOpen(),
       arenaModeActive: this.arenaModeActive,
       spectateFastForward: this.spectateFastForward,
       isAiVsAiMatch: this.arenaModeActive && this.playerIsAI[0] && this.playerIsAI[1],

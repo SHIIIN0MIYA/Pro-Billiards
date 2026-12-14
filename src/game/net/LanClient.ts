@@ -330,6 +330,12 @@ export type LanMessage =
       }>;
     }
   | {
+      type: 'spectator-judge-intent';
+      clientId: string;
+      name: string;
+      open: boolean;
+    }
+  | {
       type: 'spectator-judge';
       clientId: string;
       name: string;

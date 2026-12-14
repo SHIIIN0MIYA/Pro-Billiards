@@ -1,5 +1,8 @@
 import { BgmEngine, BgmTrack } from './BgmEngine';
 
+const REACTIONS = ['cheer', 'boo-light', 'boo-strong', 'laugh'] as const;
+type Reaction = typeof REACTIONS[number];
+
 /**
  * Procedural Web Audio API sound synthesizer for crisp, dry billiards acoustics:
  * - Clean phenolic ball-ball clacks, leather cue strikes, cushion thuds, pocket drops
@@ -25,7 +28,10 @@ export class SoundEngine {
 
   public set muted(val: boolean) {
     this._muted = val;
-    if (val) this.stopShowcaseCheer();
+    if (val) {
+      this.stopShowcaseCheer();
+      this.stopJudgeReaction();
+    }
     this.bgm.setGlobalMuted(val);
   }
 
@@ -76,6 +82,7 @@ export class SoundEngine {
     if (!this.ctx) return;
     if (suspended) {
       this.stopShowcaseCheer();
+      this.stopJudgeReaction();
       if (this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
@@ -95,13 +102,12 @@ export class SoundEngine {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+      void this.prepareJudgeReactions(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (this.ctx && this.noiseBuffer) {
-      this.bgm.attach(this.ctx, this.noiseBuffer);
-    }
+    this.bgm.attach(this.ctx);
   }
 
   public setBgmTrack(track: BgmTrack): void {
@@ -113,6 +119,61 @@ export class SoundEngine {
 
   public setBgmVolume(vol01: number): void {
     this.bgm.setVolume(vol01);
+  }
+
+  public judgeSounds = true;
+  private readonly reactions = new Map<Reaction, AudioBuffer>();
+  private reaction?: { key: Reaction; source: AudioBufferSourceNode; gain: GainNode; start: number };
+
+  private async prepareJudgeReactions(ctx: AudioContext): Promise<void> {
+    await Promise.all(REACTIONS.map(async key => {
+      try {
+        const response = await fetch('./audio/' + key + '.mp3');
+        if (response.ok) this.reactions.set(key, await ctx.decodeAudioData(await response.arrayBuffer()));
+      } catch {
+        // A missing clip must never delay a score or interrupt the other sounds.
+      }
+    }));
+  }
+
+  public playJudgeReaction(score: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || this.appSuspended || !this.judgeSounds) return;
+    const key = score >= 9 ? 'cheer' : score === 6 ? 'boo-light' :
+      score === 3 ? 'boo-strong' : score === 0 ? 'laugh' : null;
+    if (!key) return;
+    const buffer = this.reactions.get(key);
+    if (!buffer) return;
+    const now = ctx.currentTime;
+    // Several spectators reacting to one shot should sound like one audience.
+    if (this.reaction?.key === key && now - this.reaction.start < 0.85) return;
+    this.stopJudgeReaction();
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.8;
+    source.connect(gain).connect(ctx.destination);
+    this.reaction = { key, source, gain, start: now };
+    this.bgm.duckForReaction(true);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (this.reaction?.source === source) {
+        this.reaction = undefined;
+        this.bgm.duckForReaction(false);
+      }
+    };
+    source.start(now + 0.13);
+  }
+
+  public stopJudgeReaction(): void {
+    if (!this.reaction || !this.ctx) return;
+    const { source, gain } = this.reaction;
+    const now = this.ctx.currentTime;
+    gain.gain.setTargetAtTime(0, now, 0.022);
+    source.stop(now + 0.12);
+    this.reaction = undefined;
+    this.bgm.duckForReaction(false);
   }
 
   private cheerBuffer: AudioBuffer | null = null;
@@ -162,6 +223,7 @@ export class SoundEngine {
 
   public dispose(): void {
     this.stopShowcaseCheer();
+    this.stopJudgeReaction();
     if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
       document.removeEventListener('pause', this.onNativePause);

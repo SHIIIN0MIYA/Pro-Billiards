@@ -4150,6 +4150,18 @@ body,
 }
 
 /* BGM Volume Slider Row inside Settings Modal */
+#bgm-now-playing, .audio-credits {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  margin-top: 6px;
+}
+#bgm-now-playing:not(:empty)::before {
+  content: '♫  ';
+}
+.audio-credits summary { cursor: pointer; }
+.audio-credits a, #bgm-now-playing { color: #7dd3fc; }
+
 .bgm-volume-row {
   display: flex;
   align-items: center;
@@ -4723,8 +4735,12 @@ body,
 }
 .judge-score-btns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
+}
+@media (max-width: 450px) {
+  .judge-score-btns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #bgm-track-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .judge-score-btns button {
   display: flex;

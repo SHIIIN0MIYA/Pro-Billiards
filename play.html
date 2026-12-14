@@ -78,7 +78,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.2.3</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.3.0</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -365,6 +365,7 @@
             <button type="button" data-score="9.5" data-tag="👏漂亮"><strong>9.5</strong><span>👏漂亮</span></button>
             <button type="button" data-score="8" data-tag="👍稳健"><strong>8.0</strong><span>👍稳健</span></button>
             <button type="button" data-score="6" data-tag="🤔一般"><strong>6.0</strong><span>🤔一般</span></button>
+            <button type="button" data-score="3" data-tag="😬离谱"><strong>3.0</strong><span>😬离谱</span></button>
             <button type="button" data-score="0" data-tag="😂抽象"><strong>0.0</strong><span>😂抽象</span></button>
           </div>
         </div>
@@ -598,7 +599,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.2.3 · 开场动画</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.3.0 · 举牌音效</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -807,13 +808,18 @@
 
           <div class="settings-grid-body">
           <div class="setting-group">
-            <label>🎵 背景音乐（台球厅轻音乐 · 可切换）</label>
+            <label>🎵 背景音乐 · 选中单曲可循环播放</label>
             <div class="segmented segmented-4" id="bgm-track-selector">
-              <button data-bgm="jazz-lounge" class="active">🎷 爵士厅</button>
-              <button data-bgm="lofi-chill">🌙 Lo-Fi</button>
-              <button data-bgm="crucible-focus">🎻 专注</button>
+              <button data-bgm="all" class="active">全部轮播</button>
+              <button data-bgm="george-street-shuffle">A 摇摆爵士</button>
+              <button data-bgm="bossa-antigua">B 波萨诺瓦</button>
+              <button data-bgm="backbay-lounge">C 夜场球厅</button>
+              <button data-bgm="chill-wave">D 电子律动</button>
+              <button data-bgm="night-in-venice">E 威尼斯夜</button>
+              <button data-bgm="acid-trumpet">F 弱音小号</button>
               <button data-bgm="off">🔇 关闭</button>
             </div>
+            <div id="bgm-now-playing" aria-live="polite"></div>
             <div class="bgm-volume-row">
               <span class="bgm-vol-label">音乐音量</span>
               <input
@@ -831,6 +837,29 @@
               联机开场掌声
               <input type="checkbox" id="opening-applause" checked />
             </label>
+            <label class="bgm-volume-row applause-toggle">
+              举牌观众声
+              <input type="checkbox" id="judge-sounds" checked />
+            </label>
+            <details class="audio-credits">
+              <summary>音乐与音效署名</summary>
+              <p>配乐由 <a href="https://incompetech.com/" target="_blank" rel="noopener">Kevin MacLeod</a> 创作，按
+                <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 授权。曲目已修剪首尾、调整响度并转码。</p>
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300035" target="_blank" rel="noopener">George Street Shuffle</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069" target="_blank" rel="noopener">Bossa Antigua</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700068" target="_blank" rel="noopener">Backbay Lounge</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600048" target="_blank" rel="noopener">Chill Wave</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900056" target="_blank" rel="noopener">Night in Venice</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100339" target="_blank" rel="noopener">Acid Trumpet</a>
+              <p>观众录音经剪辑、均衡和淡入淡出处理。Freesound 的
+                <a href="https://freesound.org/people/tim.kahn/sounds/336997/" target="_blank" rel="noopener">boo 01.wav · tim.kahn</a>
+                使用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。</p>
+              CC0 录音来自
+              <a href="https://freesound.org/people/AlaskaRobotics/sounds/221567/" target="_blank" rel="noopener">AlaskaRobotics</a> ·
+              <a href="https://freesound.org/people/NeoSpica/sounds/504621/" target="_blank" rel="noopener">NeoSpica</a> ·
+              <a href="https://freesound.org/people/Kinoton/sounds/371562/" target="_blank" rel="noopener">Kinoton</a> ·
+              <a href="https://opengameart.org/content/applause-in-a-large-hall-or-church" target="_blank" rel="noopener">eXpl0it3r</a>
+            </details>
           </div>
 
           <div class="setting-group" id="setting-rule-group">
