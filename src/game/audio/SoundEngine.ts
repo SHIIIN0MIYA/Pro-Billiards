@@ -1,7 +1,16 @@
 import { BgmEngine, BgmTrack } from './BgmEngine';
 
-const REACTIONS = ['cheer', 'boo-light', 'boo-strong', 'laugh'] as const;
-type Reaction = typeof REACTIONS[number];
+export const AUDIENCE_SOUNDS = {
+  cheer:        { label: '9 分以上 · 欢呼', seconds: [2.5, 4, 6], defaultSeconds: 4 },
+  'boo-light':  { label: '6 分 · 轻嘘', seconds: [1.5, 3, 4.7], defaultSeconds: 3 },
+  'boo-strong': { label: '3 分 · 重嘘', seconds: [2.3, 4, 6], defaultSeconds: 4 },
+  laugh:        { label: '0 分 · 笑声', seconds: [2.7, 4, 5.8], defaultSeconds: 5.8 },
+  opening:      { label: '联机开场掌声', seconds: [2.5, 4, 5.8], defaultSeconds: 5.8 },
+};
+export type Reaction = keyof typeof AUDIENCE_SOUNDS;
+export const reactionKeys = Object.keys(AUDIENCE_SOUNDS) as Reaction[];
+type VolumeKey = Reaction | 'master';
+const mixKey = 'pro3dbilliards_audience_mix_v1';
 
 /**
  * Procedural Web Audio API sound synthesizer for crisp, dry billiards acoustics:
@@ -19,6 +28,7 @@ export class SoundEngine {
   private lastCushionTime = 0;
 
   constructor() {
+    this.restoreAudienceMix();
     this.bindLifecycleListeners();
   }
 
@@ -102,7 +112,7 @@ export class SoundEngine {
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
-      void this.prepareJudgeReactions(this.ctx);
+      void this.prepareAudienceSounds(this.ctx);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -122,103 +132,152 @@ export class SoundEngine {
   }
 
   public judgeSounds = true;
+  private readonly volumes = { master: 85, cheer: 75, 'boo-light': 75, 'boo-strong': 75, laugh: 75, opening: 50 };
+  private readonly durations = new Map<Reaction, number>();
   private readonly reactions = new Map<Reaction, AudioBuffer>();
-  private reaction?: { key: Reaction; source: AudioBufferSourceNode; gain: GainNode; start: number };
+  private reaction?: { key: Reaction; source: AudioBufferSourceNode; gain: GainNode; start: number; preview: boolean };
 
-  private async prepareJudgeReactions(ctx: AudioContext): Promise<void> {
-    await Promise.all(REACTIONS.map(async key => {
+  private restoreAudienceMix(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem(mixKey) ?? 'null');
+      if (!saved) return;
+      for (const key of Object.keys(this.volumes) as VolumeKey[]) {
+        const volume = saved.volumes?.[key];
+        if (Number.isFinite(volume)) this.volumes[key] = Math.min(100, Math.max(0, volume));
+      }
+      for (const key of reactionKeys) {
+        const seconds = saved.durations?.[key];
+        if (AUDIENCE_SOUNDS[key].seconds.includes(seconds)) this.durations.set(key, seconds);
+      }
+    } catch { /* Defaults also work without persistent storage. */ }
+  }
+
+  private saveAudienceMix(): void {
+    try {
+      localStorage.setItem(mixKey, JSON.stringify({
+        volumes: this.volumes, durations: Object.fromEntries(this.durations),
+      }));
+    } catch { /* Keep the mix for this session. */ }
+  }
+
+  public audienceVolume(key: VolumeKey): number {
+    return this.volumes[key];
+  }
+
+  public audienceDuration(key: Reaction): number {
+    return this.durations.get(key) ?? AUDIENCE_SOUNDS[key].defaultSeconds;
+  }
+
+  public setAudienceDuration(key: Reaction, seconds: number): void {
+    if (!AUDIENCE_SOUNDS[key].seconds.includes(seconds)) return;
+    this.durations.set(key, seconds);
+    this.saveAudienceMix();
+  }
+
+  private audienceGain(key: Reaction): number {
+    // The opening recording is already attenuated. Preserve its original level at 50%.
+    return key === 'opening' ? this.volumes.opening / 50 : this.volumes[key] * this.volumes.master / 10000;
+  }
+
+  public setAudienceVolume(key: VolumeKey, value: number): void {
+    if (!Number.isFinite(value)) return;
+    this.volumes[key] = Math.max(0, Math.min(100, Math.round(value)));
+    this.saveAudienceMix();
+    const active = this.reaction;
+    if (!active || !this.ctx) return;
+    const gain = this.audienceGain(active.key);
+    if (gain === 0) this.stopReaction();
+    else active.gain.gain.setTargetAtTime(gain, this.ctx.currentTime, 0.025);
+  }
+
+  private async prepareAudienceSounds(ctx: AudioContext): Promise<void> {
+    await Promise.all(reactionKeys.map(async key => {
       try {
-        const response = await fetch('./audio/' + key + '.mp3');
+        const url = key === 'opening' ? new URL('./opening-applause.mp3', import.meta.url) : './audio/' + key + '.mp3';
+        const response = await fetch(url);
         if (response.ok) this.reactions.set(key, await ctx.decodeAudioData(await response.arrayBuffer()));
       } catch {
-        // A missing clip must never delay a score or interrupt the other sounds.
+        // An unavailable clip must never delay the game or the other sounds.
       }
     }));
   }
 
   public playJudgeReaction(score: number): void {
-    const ctx = this.ctx;
-    if (!ctx || this.muted || this.appSuspended || !this.judgeSounds) return;
     const key = score >= 9 ? 'cheer' : score === 6 ? 'boo-light' :
       score === 3 ? 'boo-strong' : score === 0 ? 'laugh' : null;
-    if (!key) return;
+    if (key) this.playReaction(key, false);
+  }
+
+  public previewReaction(key: Reaction): AudioBufferSourceNode | undefined {
+    this.unlock();
+    return this.playReaction(key, true);
+  }
+
+  private playReaction(key: Reaction, preview: boolean): AudioBufferSourceNode | undefined {
+    const ctx = this.ctx;
+    const enabled = key === 'opening' ? this.openingApplause : this.judgeSounds;
+    if (!ctx || !enabled || this.muted || this.appSuspended || !this.audienceGain(key)) return;
     const buffer = this.reactions.get(key);
     if (!buffer) return;
     const now = ctx.currentTime;
-    // Several spectators reacting to one shot should sound like one audience.
-    if (this.reaction?.key === key && now - this.reaction.start < 0.85) return;
-    this.stopJudgeReaction();
+    const active = this.reaction;
+    if (!preview && active?.key === key && !active.preview && now - active.start < 0.85) return;
+    this.stopReaction();
+
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = 0.8;
-    source.connect(gain).connect(ctx.destination);
-    this.reaction = { key, source, gain, start: now };
-    this.bgm.duckForReaction(true);
+    gain.gain.value = this.audienceGain(key);
+    const start = now + (preview || key === 'opening' ? 0 : 0.13);
+    const duration = Math.min(this.audienceDuration(key), buffer.duration);
+    // A separate fade keeps slider changes from cancelling the scheduled tail.
+    const envelope = ctx.createGain();
+    if (duration < buffer.duration - 0.05) {
+      envelope.gain.setValueAtTime(1, start + duration - Math.min(1, duration * 0.4));
+      envelope.gain.linearRampToValueAtTime(0, start + duration);
+    }
+    source.connect(envelope).connect(gain).connect(ctx.destination);
+    this.reaction = { key, source, gain, start: now, preview };
+    if (key !== 'opening') this.bgm.duckForReaction(true);
     source.onended = () => {
       source.disconnect();
+      envelope.disconnect();
       gain.disconnect();
       if (this.reaction?.source === source) {
         this.reaction = undefined;
-        this.bgm.duckForReaction(false);
+        if (key !== 'opening') this.bgm.duckForReaction(false);
       }
     };
-    source.start(now + 0.13);
+    source.start(start, 0, duration);
+    return source;
+  }
+
+  public stopAudiencePreview(): void {
+    if (this.reaction?.preview) this.stopReaction();
   }
 
   public stopJudgeReaction(): void {
+    if (this.reaction?.key !== 'opening') this.stopReaction();
+  }
+
+  private stopReaction(): void {
     if (!this.reaction || !this.ctx) return;
-    const { source, gain } = this.reaction;
+    const { key, source, gain } = this.reaction;
     const now = this.ctx.currentTime;
     gain.gain.setTargetAtTime(0, now, 0.022);
     source.stop(now + 0.12);
     this.reaction = undefined;
-    this.bgm.duckForReaction(false);
+    if (key !== 'opening') this.bgm.duckForReaction(false);
   }
 
-  private cheerBuffer: AudioBuffer | null = null;
-  private cheer: AudioBufferSourceNode | null = null;
-  private loadingApplause = false;
-  private applauseEnabled = true;
-
-  public get openingApplause(): boolean {
-    return this.applauseEnabled;
-  }
-
-  public set openingApplause(enabled: boolean) {
-    this.applauseEnabled = enabled;
-    if (!enabled) this.stopShowcaseCheer();
-  }
-
-  // CC0 hall recording by eXpl0it3r, trimmed, equalized and faded before packaging.
-  // https://opengameart.org/content/applause-in-a-large-hall-or-church
-  public async prepareOpeningApplause(): Promise<void> {
-    const ctx = this.ctx;
-    if (!ctx || !this.applauseEnabled || this.cheerBuffer || this.loadingApplause) return;
-    this.loadingApplause = true;
-    try {
-      const response = await fetch(new URL('./opening-applause.mp3', import.meta.url));
-      if (response.ok) this.cheerBuffer = await ctx.decodeAudioData(await response.arrayBuffer());
-    } catch {
-      // Keep the intro silent if decoding fails. Retry on the next lobby visit.
-    } finally {
-      this.loadingApplause = false;
-    }
-  }
+  public openingApplause = true;
 
   public playShowcaseCheer(): void {
-    this.stopShowcaseCheer();
-    if (!this.ctx || this._muted || this.appSuspended || !this.applauseEnabled || !this.cheerBuffer) return;
-    this.cheer = this.ctx.createBufferSource();
-    this.cheer.buffer = this.cheerBuffer;
-    this.cheer.connect(this.ctx.destination);
-    this.cheer.start();
+    this.playReaction('opening', false);
   }
 
   public stopShowcaseCheer(): void {
-    this.cheer?.stop();
-    this.cheer?.disconnect();
-    this.cheer = null;
+    if (this.reaction?.key === 'opening') this.stopReaction();
   }
 
   public dispose(): void {

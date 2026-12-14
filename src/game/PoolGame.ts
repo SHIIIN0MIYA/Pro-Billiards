@@ -4264,7 +4264,7 @@ export class PoolGame {
 
   public setOpeningApplause(enabled: boolean): void {
     this.sound.openingApplause = enabled;
-    if (enabled) void this.sound.prepareOpeningApplause();
+    if (!enabled) this.sound.stopShowcaseCheer();
     try {
       localStorage.setItem('pro3dbilliards_opening_applause', enabled ? 'on' : 'off');
     } catch {}

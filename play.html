@@ -78,7 +78,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.3.0</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.3.1</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -599,7 +599,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.3.0 · 举牌音效</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.3.1 · 举牌音效</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -841,6 +841,17 @@
               举牌观众声
               <input type="checkbox" id="judge-sounds" checked />
             </label>
+            <div class="bgm-volume-row">
+              <span class="bgm-vol-label" id="judge-volume-label">举牌总音量</span>
+              <input type="range" id="judge-volume-slider" class="bgm-volume-slider"
+                min="0" max="100" step="1" aria-labelledby="judge-volume-label" />
+              <strong class="bgm-vol-val" id="judge-volume-val"></strong>
+            </div>
+            <details class="audience-mix">
+              <summary>观众反应 · 分别调音量、时长和试听</summary>
+              <div id="reaction-controls"></div>
+              <p>开场掌声独立调节。试听仅本机可听，调整时长不影响出杆等待时间。</p>
+            </details>
             <details class="audio-credits">
               <summary>音乐与音效署名</summary>
               <p>配乐由 <a href="https://incompetech.com/" target="_blank" rel="noopener">Kevin MacLeod</a> 创作，按

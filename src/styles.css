@@ -4194,9 +4194,44 @@ body,
 
 .bgm-volume-slider {
   flex: 1;
+  min-width: 0;
   accent-color: #38bdf8;
   cursor: pointer;
 }
+
+.audience-mix {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.audience-mix summary {
+  cursor: pointer;
+  padding: 9px 10px;
+  border-radius: 10px;
+  color: #bae6fd;
+  background: #0284c722;
+}
+.audience-mix p { margin: 6px 0; font-size: 11px; color: var(--text-muted); }
+.reaction-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 5px;
+  border-bottom: 1px solid #ffffff17;
+}
+.reaction-row input { grid-column: span 2; width: 100%; min-height: 24px; }
+.reaction-row select, .reaction-row button {
+  color: #bae6fd;
+  background: #102d45;
+  border: 1px solid #38bdf866;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.reaction-row button { min-width: 50px; }
+.reaction-row button:active { background: #0369a1; }
 
 .bgm-vol-val {
   font-family: 'Consolas', monospace;

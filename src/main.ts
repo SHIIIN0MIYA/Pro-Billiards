@@ -28,6 +28,7 @@ import { isRefereeStyle, REFEREE_STYLES } from './game/graphics/RefereeStyles';
 import { DiscoveredRoom, LAN_GRACE_MS, LanClient, LanMessage, LanRoomMember } from './game/net/LanClient';
 import { ArenaContestant, HudSnapshot, PoolGame } from './game/PoolGame';
 import { BgmTrack } from './game/audio/BgmEngine';
+import { AUDIENCE_SOUNDS, reactionKeys, type Reaction } from './game/audio/SoundEngine';
 import { PUZZLE_CATEGORY_LABELS, PUZZLE_LEVELS, PuzzleCategory } from './game/puzzle/PuzzleLevels';
 import {
   buildShareMessage,
@@ -1926,7 +1927,7 @@ function leaveLanRoom(message?: string): void {
   lanMatchStarted = false;
   localHostRoomMode = false;
   if (!game.inMenu && (game.rules.mode === 'lan' || game.arenaModeActive)) {
-    settingsModal.classList.add('hidden');
+    closeSettings();
     game.returnToMenu();
   } else {
     void lanClient.disconnect();
@@ -2330,7 +2331,6 @@ function escapeHtml(s: string): string {
 }
 
 function openLanLobby(): void {
-  void game.sound.prepareOpeningApplause();
   if (awayUntil.has(lanClient.clientId)) {
     updateLanGrace();
     if (!awayUntil.has(lanClient.clientId)) return;
@@ -4257,6 +4257,74 @@ btnShopAction.addEventListener('click', async () => {
 btnMute.addEventListener('click', () => game.toggleMute());
 openingApplause.addEventListener('change', () => game.setOpeningApplause(openingApplause.checked));
 judgeSounds.addEventListener('change', () => game.setJudgeSounds(judgeSounds.checked));
+const audienceMaster = document.getElementById('judge-volume-slider') as HTMLInputElement;
+const masterPercent = document.getElementById('judge-volume-val')!;
+audienceMaster.valueAsNumber = game.sound.audienceVolume('master');
+masterPercent.textContent = audienceMaster.value + '%';
+audienceMaster.addEventListener('input', () => {
+  game.sound.setAudienceVolume('master', audienceMaster.valueAsNumber);
+  masterPercent.textContent = audienceMaster.value + '%';
+});
+
+let preview: { key: Reaction; button: HTMLButtonElement; source: AudioBufferSourceNode } | undefined;
+function playAudiencePreview(key: Reaction, button: HTMLButtonElement): void {
+  const sound = game.sound;
+  if (sound.muted) return showToast('请先打开音效', 'info');
+  if (key === 'opening') {
+    if (!sound.openingApplause) return showToast('请先打开联机开场掌声', 'info');
+  } else {
+    if (!sound.judgeSounds) return showToast('请先打开举牌观众声', 'info');
+    if (!sound.audienceVolume('master')) return showToast('请调高举牌总音量', 'info');
+  }
+  if (!sound.audienceVolume(key)) return showToast('请先调高这段音效的音量', 'info');
+  const source = sound.previewReaction(key);
+  if (!source) return showToast('音效暂未加载，请稍后再试', 'info');
+  if (preview) preview.button.textContent = '试听';
+  preview = { key, button, source };
+  button.textContent = '停止';
+  source.addEventListener('ended', () => {
+    if (preview?.source !== source) return;
+    preview = undefined;
+    button.textContent = '试听';
+  }, { once: true });
+}
+
+const reactionControls = document.getElementById('reaction-controls')!;
+for (const key of reactionKeys) {
+  const { label, seconds } = AUDIENCE_SOUNDS[key];
+  const row = document.createElement('div');
+  row.className = 'reaction-row';
+  row.dataset.reaction = key;
+  row.innerHTML = `
+    <strong>${label}</strong>
+    <select aria-label="${label}时长">${seconds.map(t => `<option value="${t}">${t} 秒</option>`).join('')}</select>
+    <button type="button" aria-label="试听或停止${label}">试听</button>
+    <input class="bgm-volume-slider" type="range" min="0" max="100" step="1" aria-label="${label}音量" />
+    <span class="bgm-vol-val"></span>`;
+  const slider = row.querySelector('input')!;
+  const value = row.querySelector('span')!;
+  const duration = row.querySelector('select')!;
+  const button = row.querySelector('button')!;
+  slider.valueAsNumber = game.sound.audienceVolume(key);
+  value.textContent = slider.value + '%';
+  duration.value = String(game.sound.audienceDuration(key));
+  slider.addEventListener('input', () => {
+    game.sound.setAudienceVolume(key, slider.valueAsNumber);
+    value.textContent = slider.value + '%';
+  });
+  duration.addEventListener('change', () => {
+    game.sound.setAudienceDuration(key, Number(duration.value));
+    if (preview?.key === key) playAudiencePreview(key, button);
+  });
+  button.addEventListener('click', () => {
+    if (preview?.key === key) game.sound.stopAudiencePreview();
+    else playAudiencePreview(key, button);
+  });
+  reactionControls.appendChild(row);
+}
+reactionControls.parentElement!.addEventListener('toggle', () => {
+  if (!reactionControls.closest('details')!.open) game.sound.stopAudiencePreview();
+});
 document.getElementById('bgm-track-selector')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
   if (!btn?.dataset.bgm) return;
@@ -4355,10 +4423,14 @@ btnSettings.addEventListener('click', () => {
   closeJudgeScorePopover(true);
   settingsModal.classList.remove('hidden');
 });
-btnCloseSettings.addEventListener('click', () => settingsModal.classList.add('hidden'));
-btnApplyClose.addEventListener('click', () => settingsModal.classList.add('hidden'));
-btnRestartMatch.addEventListener('click', () => {
+function closeSettings(): void {
+  game.sound.stopAudiencePreview();
   settingsModal.classList.add('hidden');
+}
+btnCloseSettings.addEventListener('click', closeSettings);
+btnApplyClose.addEventListener('click', closeSettings);
+btnRestartMatch.addEventListener('click', () => {
+  closeSettings();
   if (game.rules.mode === 'puzzle') {
     game.retryPuzzleLevel();
   } else if (game.rules.mode === 'lan') {
@@ -4373,7 +4445,7 @@ function goHome(): void {
 }
 
 btnBackHome.addEventListener('click', () => {
-  settingsModal.classList.add('hidden');
+  closeSettings();
   if (lanMatchStarted && game.rules.mode === 'lan' && game.phase !== 'game-over' && lanClient.connected) {
     // Visiting spectators may come and go without interrupting the players.
     if (lanClient.role === 'host' || game.lanSeat !== 'spectator') {
@@ -4557,7 +4629,7 @@ replayImportInput.addEventListener('change', async () => {
 });
 
 btnReplayShot.addEventListener('click', () => {
-  settingsModal.classList.add('hidden');
+  closeSettings();
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
   closeJudgeScorePopover(true);
@@ -4926,12 +4998,12 @@ bindRuleSelector('rule-selector', { restartIfInGame: true });
 bindRuleSelector('lan-rule-selector', { isLanLobby: true });
 
 btnSnookerConcede.addEventListener('click', () => {
-  settingsModal.classList.add('hidden');
+  closeSettings();
   game.concedeSnookerFrame();
 });
 
 btnSettingsReplays.addEventListener('click', () => {
-  settingsModal.classList.add('hidden');
+  closeSettings();
   openReplayLibrary();
 });
 
