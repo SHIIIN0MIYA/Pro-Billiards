@@ -11,7 +11,10 @@ import { BallState, ShotTelemetry } from '../physics/BilliardsPhysics';
 
 export type GameMode = 'ai' | 'pvp' | 'practice' | 'lan' | 'puzzle';
 export type PlayerGroup = 'solid' | 'stripe' | null;
-export type AIDifficulty = 'easy' | 'normal' | 'pro' | 'grandmaster';
+export type AIDifficulty = 'easy' | 'normal' | 'pro' | 'grandmaster' | 'extreme';
+export const AI_LABELS: Record<AIDifficulty, string> = {
+  easy: '新手', normal: '进阶', pro: '大师', grandmaster: '超级大师', extreme: '极限大师',
+};
 export type SnookerTargetPhase = 'red' | 'color' | 'colors-order' | 'respotted-black';
 
 export interface ShotOutcome {

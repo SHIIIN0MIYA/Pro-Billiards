@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CUE_SKINS, CueSkin, FELT_THEMES, FeltTheme } from '../constants';
 import {
   createBallTexture,
-  createCarbonTexture,
+  getCueFinish,
   createCuePatternTexture,
   createFeltTextures,
   createWoodTextures,
@@ -39,7 +39,6 @@ export class ShopPreview3D {
   private cueAccentMat!: THREE.MeshStandardMaterial;
   private cueWrapMat!: THREE.MeshStandardMaterial;
   private cueButtMat!: THREE.MeshPhysicalMaterial;
-  private carbonTex: THREE.CanvasTexture | null = null;
 
   // Miniature 3D Table materials for live switching
   private feltMat!: THREE.MeshStandardMaterial;
@@ -146,10 +145,11 @@ export class ShopPreview3D {
     this.cueCollarMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.16, metalness: 0.94 });
     this.cueForearmMat = new THREE.MeshPhysicalMaterial({
       color: '#0c4a6e',
-      roughness: 0.16,
+      roughness: 0.29,
+      specularIntensity: 0.44,
       metalness: 0.12,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.18,
     });
     this.cueAccentMat = new THREE.MeshStandardMaterial({
       color: '#38bdf8',
@@ -161,15 +161,16 @@ export class ShopPreview3D {
     this.cueWrapMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.72 });
     this.cueButtMat = new THREE.MeshPhysicalMaterial({
       color: '#0c4a6e',
-      roughness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
+      roughness: 0.29,
+      specularIntensity: 0.44,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.18,
     });
 
     // Scaled up slightly & centered at x=0 so the forearm/rings fill the 3D showroom cleanly!
     const scale = 1.75;
     const addCyl = (rF: number, rB: number, len: number, xStart: number, mat: THREE.Material) => {
-      const geo = new THREE.CylinderGeometry(rF * scale * 1.85, rB * scale * 1.85, len * scale, 28);
+      const geo = new THREE.CylinderGeometry(rF * scale * 1.85, rB * scale * 1.85, len * scale, 40);
       geo.rotateZ(-Math.PI / 2);
       const m = new THREE.Mesh(geo, mat);
       m.position.x = (xStart - len * 0.5 + 0.76) * scale;
@@ -373,16 +374,14 @@ export class ShopPreview3D {
     this.cueFerruleMat.color.set(skin.ferrule);
     this.cueShaftMat.color.set(skin.shaft);
     if (skin.carbonShaft) {
-      if (!this.carbonTex) this.carbonTex = createCarbonTexture();
-      this.cueShaftMat.map = this.carbonTex;
+      this.cueShaftMat.map = getCueFinish('carbon');
       this.cueShaftMat.roughness = 0.35;
       this.cueShaftMat.metalness = 0.32;
     } else {
-      this.cueShaftMat.map = null;
+      this.cueShaftMat.map = getCueFinish('maple');
       this.cueShaftMat.roughness = 0.22;
       this.cueShaftMat.metalness = 0.08;
     }
-    this.cueShaftMat.needsUpdate = true;
 
     this.cueCollarMat.color.set(skin.collar);
     if (skin.pattern) {
@@ -402,6 +401,7 @@ export class ShopPreview3D {
     this.cueAccentMat.color.set(skin.accent);
     this.cueAccentMat.emissive.set(skin.accent);
     this.cueAccentMat.emissiveIntensity = skin.emissiveGlow ?? 0.35;
+    this.cueWrapMat.map = getCueFinish('wrap');
     this.cueWrapMat.color.set(skin.wrap);
   }
 

@@ -816,6 +816,9 @@ export class BilliardsPhysics {
         continue;
       }
 
+      // A stationary ball still participates in the collision passes below.
+      if (b.y === R && !b.vx && !b.vy && !b.vz && !b.wx && !b.wy && !b.wz) continue;
+
       // Airborne Jump Shot phase (no cloth friction until landing back on slate!)
       const isAirborne = b.y > R + 0.0002 || b.vy > 0.001;
       if (isAirborne) {
@@ -917,6 +920,9 @@ export class BilliardsPhysics {
     // 2. Check pocket drops (and safety-catch any airborne ball that jumps off the table!)
     for (const b of this.balls) {
       if (b.pocketed || b.pocketing) continue;
+      // All six pocket centers lie beyond the long rails.
+      if (Math.abs(b.z) < TABLE.HALF_WIDTH - Math.max(TABLE.CORNER_DROP_RADIUS, TABLE.SIDE_DROP_RADIUS)
+          && Math.abs(b.x) <= TABLE.HALF_LENGTH) continue;
       const outOfTable =
         Math.abs(b.x) > TABLE.HALF_LENGTH + 0.12 || Math.abs(b.z) > TABLE.HALF_WIDTH + 0.12;
       if (outOfTable) {
@@ -1082,6 +1088,8 @@ export class BilliardsPhysics {
     for (const b of this.balls) {
       if (b.pocketed || b.pocketing) continue;
 
+      // Rails and jaws are on or outside the playing rectangle.
+      if (Math.abs(b.x) < TABLE.HALF_LENGTH - R && Math.abs(b.z) < TABLE.HALF_WIDTH - R) continue;
       for (const seg of this.cushions) {
         // Closest point on cushion segment to ball center
         const abx = seg.bx - seg.ax;

@@ -63,7 +63,7 @@
             <button class="home-chip-btn home-wallet-chip" id="btn-home-wallet" title="加密防篡改奖励币金库（点击查看收支账本与赚币规则）">🪙 <span id="home-wallet-balance">0</span></button>
             <button type="button" class="home-chip-btn test-mode-chip hidden" id="btn-home-exit-test" title="当前为测试体验模式：点击退出并完整还原原金币与原皮肤">🧪 <span class="chip-text">退出测试</span></button>
             <button class="home-chip-btn home-shop-chip" id="btn-home-shop" title="精品商店 · 3D 赏析并兑换限定球杆 / 球桌 / 弹幕">🛒 <span class="chip-text">商店</span></button>
-            <button class="home-chip-btn" id="btn-home-career" title="生涯数据与成就殿堂">🏅 <span class="chip-text">生涯成就</span> <span class="replay-count-badge" id="home-career-badge">0/10</span></button>
+            <button class="home-chip-btn" id="btn-home-career" title="生涯数据与成就殿堂">🏅 <span class="chip-text">生涯成就</span> <span class="replay-count-badge" id="home-career-badge">0/40</span></button>
             <button class="home-chip-btn" id="btn-home-replays" title="全局回放库">🎞️ <span class="chip-text">回放库</span> <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
             <button type="button" class="home-chip-btn" id="btn-home-settings" aria-controls="settings-modal" title="设置、裁判、球馆与球杆">⚙️ <span class="chip-text">设置</span></button>
             <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
@@ -78,7 +78,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.3.1</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.5.0</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -93,7 +93,7 @@
               <div class="mode-card-icon">🤖</div>
               <div class="mode-card-body">
                 <div class="mode-card-title">人机对战</div>
-                <div class="mode-card-desc">四档智能 AI · 含超级大师</div>
+                <div class="mode-card-desc">五档智能 AI · 含极限大师</div>
               </div>
               <span class="mode-card-tag" id="home-ai-tag">进阶</span>
             </button>
@@ -157,6 +157,7 @@
             <div class="player-card" id="p0-card">
               <div class="player-meta">
                 <span class="turn-dot"></span>
+                <span class="slayer-frame hud-frame hidden" id="p0-frame" title="弑神者"></span>
                 <span class="player-name" id="p0-name">你</span>
                 <span class="group-badge" id="p0-group">开放球局</span>
                 <span class="streak-pill" id="p0-streak"></span>
@@ -185,6 +186,7 @@
               <div class="player-meta">
                 <span class="streak-pill" id="p1-streak"></span>
                 <span class="group-badge" id="p1-group">开放球局</span>
+                <span class="slayer-frame hud-frame hidden" id="p1-frame" title="弑神者"></span>
                 <span class="player-name" id="p1-name">AI 对手</span>
                 <span class="turn-dot"></span>
               </div>
@@ -599,7 +601,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.3.1 · 举牌音效</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.5.0 · 弑神者</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -684,7 +686,15 @@
                 <!-- Host AI Seat Controls (Add / Remove AI Players for Solo or Mixed LAN+AI Rooms!) -->
                 <div class="lan-ai-controls hidden" id="lan-ai-controls">
                   <button type="button" class="secondary-btn lan-ai-btn" id="btn-lan-add-ai">➕ 增加 AI 球手</button>
-                  <button type="button" class="secondary-btn lan-ai-btn" id="btn-lan-remove-ai">➖ 移除 AI</button>
+                  <button type="button" class="secondary-btn lan-ai-btn" id="btn-lan-manage-ai">管理 AI</button>
+                  <dialog id="lan-bots" aria-labelledby="lan-bots-title">
+                    <header>
+                      <h3 id="lan-bots-title">AI 球手</h3>
+                      <button type="button" class="secondary-btn" id="lan-bots-done">完成</button>
+                    </header>
+                    <div id="lan-bots-add"></div>
+                    <div id="lan-bots-list"></div>
+                  </dialog>
                 </div>
 
                 <div class="role-switch-row">
@@ -892,12 +902,13 @@
           </div>
 
           <div class="setting-group">
-            <label>AI 难度（超级大师具备 480Hz 物理预演 + 走位 + 翻袋/传球/解球）</label>
+            <label>AI 难度（中途改档按本场最低难度结算）</label>
             <div class="segmented segmented-4" id="diff-selector">
               <button data-diff="easy">新手</button>
               <button data-diff="normal" class="active">进阶</button>
               <button data-diff="pro">大师</button>
               <button data-diff="grandmaster">👑 超级大师</button>
+              <button data-diff="extreme">⚡ 极限大师 · Extreme Master</button>
             </div>
           </div>
 
@@ -1145,23 +1156,25 @@
         </div>
       </div>
 
-      <!-- ==================== CAREER STATS & 10 ACHIEVEMENTS MODAL ==================== -->
+      <!-- ==================== CAREER STATS & ACHIEVEMENTS MODAL ==================== -->
       <div class="modal-backdrop hidden" id="career-modal">
         <div class="modal-card career-modal-card">
           <div class="modal-header">
             <h2>🏅 生涯数据与成就殿堂</h2>
             <div class="puzzle-header-right">
-              <span class="puzzle-stars-pill" id="career-modal-count">🏆 0 / 10</span>
+              <span class="puzzle-stars-pill" id="career-modal-count">🏆 0 / 40</span>
               <button class="close-btn" id="btn-close-career">✕</button>
             </div>
           </div>
 
+          <div id="achievement-filters" aria-label="成就分类"></div>
+          <div id="career-overview" class="hidden">
           <div class="career-stats-grid" id="career-stats-grid"></div>
 
           <div class="career-unlock-row">
             <div class="career-unlock-text">
               <strong>球杆 / 限定球馆解锁模式</strong>
-              <span>可自由切换全部装扮，或开启「成就解锁模式」体验收集乐趣</span>
+              <span>仅适用于成就球杆和球馆。弑神者头像框需赢得极限大师首胜。</span>
             </div>
             <div class="segmented career-unlock-seg" id="career-unlock-selector">
               <button type="button" data-free="1" class="active">🔓 自由切换</button>
@@ -1169,6 +1182,7 @@
             </div>
           </div>
 
+          </div>
           <div class="achievement-grid" id="achievement-grid"></div>
         </div>
       </div>
@@ -1349,7 +1363,8 @@
           </div>
           <div class="wallet-earn-guide">
             <div class="wallet-earn-item"><strong>🧩 15 关残局</strong><span>1★20% · 2★50% · 3★100%（单关最高120币）</span></div>
-            <div class="wallet-earn-item"><strong>🤖 击败 AI</strong><span>新手20 · 进阶45 · 大师85 · 超级150</span></div>
+            <div class="wallet-earn-item"><strong>🤖 击败 AI</strong><span>新手20 · 进阶45 · 大师85 · 超级180 · 极限500</span></div>
+            <div class="wallet-earn-item"><strong>⚡ 弑神者</strong><span>首次战胜极限大师额外 +1000 币，解锁动态头像框</span></div>
             <div class="wallet-earn-item"><strong>⚔️ 真人对战</strong><span>局域网赢 +80 币 · 同屏赢 +30 币</span></div>
             <div class="wallet-earn-item"><strong>📅 每日一题</strong><span>1★20% · 2★50% · 3★100% + 3/7 天连胜加币</span></div>
           </div>

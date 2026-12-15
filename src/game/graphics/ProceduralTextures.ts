@@ -1,8 +1,6 @@
 import { drawCollectionCue, drawCollectionFelt } from './CollectionArtwork';
 import * as THREE from 'three';
 import {
-  AvatarEmoji,
-  AvatarMood,
   BALL_SPECS,
   CuePatternKind,
   FELT_THEMES,
@@ -532,33 +530,67 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Generates a subtle woven carbon-fiber texture for the Carbon Pro cue shaft.
+ * Shared cue finishes for the table and the shop preview.
  */
-export function createCarbonTexture(): THREE.CanvasTexture {
-  const size = 64;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+const cueFinishCache = new Map<string, THREE.CanvasTexture>();
 
-  ctx.fillStyle = '#151921';
-  ctx.fillRect(0, 0, size, size);
-
-  for (let y = 0; y < size; y += 8) {
-    for (let x = 0; x < size; x += 8) {
-      const alt = ((x + y) / 8) % 2 === 0;
-      ctx.fillStyle = alt ? '#232936' : '#11151d';
-      ctx.fillRect(x, y, 7, 7);
-      ctx.fillStyle = alt ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.22)';
-      ctx.fillRect(x, y, 7, 2);
-    }
-  }
-
+function finishCueMap(canvas: HTMLCanvasElement, around = 1, along = 1): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 3);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(around, along);
+  // Looking along the shaft gives an extremely elongated texture footprint.
+  // Keep mipmaps for distance and sample the narrow axis separately.
+  tex.anisotropy = 8;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+export function getCueFinish(kind: 'maple' | 'carbon' | 'wrap'): THREE.CanvasTexture {
+  const cached = cueFinishCache.get(kind);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  const w = canvas.width = 128;
+  const h = canvas.height = kind === 'maple' ? 1024 : 256;
+  const c = canvas.getContext('2d')!;
+  // The skin colour is applied by the material. Keep this map close to white
+  // so dark carbon shafts retain the contrast of the weave.
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, w, h);
+  if (kind === 'maple') {
+    for (let i = 0; i < 34; i++) {
+      const x = (i * 31) % w;
+      const bend = Math.sin(i * 7) * 4;
+      c.beginPath();
+      c.moveTo(x, 0);
+      c.bezierCurveTo(x + bend, 320, x - bend, 740, x, h);
+      c.strokeStyle = i % 3 ? '#9b561a25' : '#d9995338';
+      c.lineWidth = 0.6 + (i % 5) * 0.4;
+      c.stroke();
+    }
+  } else if (kind === 'carbon') {
+    for (let y = 0; y < h; y += 16) {
+      for (let x = 0; x < w; x += 16) {
+        const odd = (x + y) % 32 === 0;
+        const sheen = c.createLinearGradient(x, y, x + (odd ? 0 : 16), y + (odd ? 16 : 0));
+        sheen.addColorStop(0, '#737884');
+        sheen.addColorStop(.4, odd ? '#ffffff' : '#c9ced7');
+        sheen.addColorStop(1, '#878e9b');
+        c.fillStyle = sheen;
+        c.fillRect(x, y, 16, 16);
+      }
+    }
+  } else {
+    for (let y = -16; y < h; y += 16) {
+      c.fillStyle = '#aaaeb8';
+      c.fillRect(0, y, w, 6);
+      c.fillStyle = '#d4d7df';
+      for (let x = 0; x < w; x += 8) c.fillRect(x, y + 4, 4, 9);
+    }
+  }
+  const tex = kind === 'maple' ? finishCueMap(canvas) :
+    kind === 'carbon' ? finishCueMap(canvas, 2, 16) : finishCueMap(canvas, 3, 6);
+  cueFinishCache.set(kind, tex);
   return tex;
 }
 
@@ -873,487 +905,6 @@ export function createArenaEnvMap(renderer: THREE.WebGLRenderer): THREE.Texture 
   return envRT.texture;
 }
 
-
-const avatarFaceTextureCache = new Map<string, THREE.CanvasTexture>();
-
-function drawStar(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  spikes: number,
-  outerR: number,
-  innerR: number
-): void {
-  let rot = -Math.PI / 2;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  for (let i = 0; i < spikes * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const x = cx + Math.cos(rot) * r;
-    const y = cy + Math.sin(rot) * r;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-    rot += step;
-  }
-  ctx.closePath();
-}
-
-/**
- * Returns a cached high-res equirectangular 3D avatar face texture for any base avatar or dynamic match mood!
- * Face is centered at u = 0.5 (which faces local +X on SphereGeometry).
- */
-export function getAvatarFaceTexture(
-  baseEmoji: AvatarEmoji = 'smile',
-  mood: AvatarMood = 'base'
-): THREE.CanvasTexture {
-  const key = mood === 'base' ? `base:${baseEmoji}` : `mood:${mood}`;
-  const cached = avatarFaceTextureCache.get(key);
-  if (cached) return cached;
-
-  const w = 512;
-  const h = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  const cx = w * 0.5;
-  const cy = h * 0.5;
-
-  const fillBaseGrad = (top: string, mid: string, bot: string) => {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, top);
-    grad.addColorStop(0.55, mid);
-    grad.addColorStop(1, bot);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-  };
-
-  if (mood === 'charge') {
-    // 😤 Intense Power-Charging Face: flushed orange-gold, furrowed brows, clenched eyes & steam puffs!
-    fillBaseGrad('#fdba74', '#fb923c', '#ea580c');
-    // Furrowed angry/determined brows
-    ctx.strokeStyle = '#3b1006';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 56, cy - 38);
-    ctx.lineTo(cx - 14, cy - 22);
-    ctx.moveTo(cx + 56, cy - 38);
-    ctx.lineTo(cx + 14, cy - 22);
-    ctx.stroke();
-
-    // Clenched > < focus eyes
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(cx - 46, cy - 16);
-    ctx.lineTo(cx - 22, cy - 6);
-    ctx.lineTo(cx - 46, cy + 4);
-    ctx.moveTo(cx + 46, cy - 16);
-    ctx.lineTo(cx + 22, cy - 6);
-    ctx.lineTo(cx + 46, cy + 4);
-    ctx.stroke();
-
-    // Determined gritting frown
-    ctx.beginPath();
-    ctx.arc(cx, cy + 36, 26, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-
-    // Twin white steam puffs blasting outward from nose/cheeks!
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(cx + sx * 36, cy + 28, 13, 0, Math.PI * 2);
-      ctx.arc(cx + sx * 54, cy + 38, 17, 0, Math.PI * 2);
-      ctx.arc(cx + sx * 72, cy + 46, 12, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (mood === 'happy') {
-    // 🤩 Star-Struck Potted Ball Celebration: radiant gold, glowing 5-point star eyes & ecstatic grin!
-    fillBaseGrad('#fef08a', '#facc15', '#eab308');
-    ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 58, cy + 16, 18, 11, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 58, cy + 16, 18, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    for (const sx of [-1, 1]) {
-      drawStar(ctx, cx + sx * 34, cy - 20, 5, 24, 11);
-      ctx.fillStyle = '#ec4899';
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      drawStar(ctx, cx + sx * 34, cy - 20, 5, 12, 5);
-      ctx.fillStyle = '#fef08a';
-      ctx.fill();
-    }
-
-    // Wide ecstatic grin
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(cx - 52, cy + 10);
-    ctx.quadraticCurveTo(cx, cy + 16, cx + 52, cy + 10);
-    ctx.quadraticCurveTo(cx + 48, cy + 66, cx, cy + 66);
-    ctx.quadraticCurveTo(cx - 48, cy + 66, cx - 52, cy + 10);
-    ctx.closePath();
-    ctx.fillStyle = '#4a170c';
-    ctx.fill();
-    ctx.clip();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 54, cy + 8, 108, 15);
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 60, 32, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  } else if (mood === 'shock') {
-    // 😱 Foul / Scratch Shocked Face: classic blue forehead fade, giant startled eyes & O-mouth!
-    fillBaseGrad('#38bdf8', '#93c5fd', '#facc15');
-    // Big startled white sclera eyes with tiny pupils
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.ellipse(cx + sx * 32, cy - 20, 17, 23, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(cx + sx * 32, cy - 18, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#0f172a';
-      ctx.fill();
-    }
-    // Tall shocked O-mouth
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 34, 21, 30, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e1b4b';
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    // Blue forehead sweat drop
-    ctx.fillStyle = '#0284c7';
-    ctx.beginPath();
-    ctx.moveTo(cx + 62, cy - 48);
-    ctx.quadraticCurveTo(cx + 74, cy - 28, cx + 62, cy - 22);
-    ctx.quadraticCurveTo(cx + 50, cy - 28, cx + 62, cy - 48);
-    ctx.fill();
-  } else if (mood === 'win') {
-    // 🥳 Victory Party Face: festive top party stripe, confetti dots, happy ^ ^ eyes & celebration horn!
-    fillBaseGrad('#fde047', '#facc15', '#eab308');
-    // Colorful festive top party-hat band
-    ctx.fillStyle = '#2563eb';
-    ctx.fillRect(0, 0, w, 46);
-    ctx.fillStyle = '#ec4899';
-    for (let px = 0; px < w; px += 48) {
-      ctx.fillRect(px, 0, 22, 46);
-    }
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, 44, w, 6);
-
-    // Floating confetti dots around face
-    const confetti = [
-      [cx - 72, cy - 30, '#38bdf8'],
-      [cx + 76, cy - 26, '#ec4899'],
-      [cx - 82, cy + 28, '#4ade80'],
-      [cx + 84, cy + 32, '#a855f7'],
-      [cx - 64, cy + 56, '#f43f5e'],
-      [cx + 66, cy + 54, '#38bdf8'],
-    ] as const;
-    for (const [px, py, col] of confetti) {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Happy laughing ^ ^ arc eyes
-    ctx.strokeStyle = '#291709';
-    ctx.lineWidth = 9;
-    ctx.lineCap = 'round';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(cx + sx * 32, cy - 12, 16, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-    }
-
-    // Cheerful party smile + little party blower!
-    ctx.beginPath();
-    ctx.arc(cx - 4, cy + 22, 24, 0.1 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-    ctx.fillStyle = '#ec4899';
-    ctx.beginPath();
-    ctx.roundRect(cx + 8, cy + 26, 48, 12, 6);
-    ctx.fill();
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.arc(cx + 58, cy + 32, 9, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (baseEmoji === 'cool') {
-    // 😎 Cool Sunglasses Boss
-    fillBaseGrad('#fde047', '#facc15', '#eab308');
-    // Glossy black aviator shades
-    ctx.fillStyle = '#090d16';
-    ctx.fillRect(cx - 86, cy - 30, 172, 9); // temple bridge bar
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.roundRect(cx + (sx < 0 ? -68 : 8), cy - 34, 60, 36, [8, 8, 18, 18]);
-      ctx.fill();
-      // Diagonal cyan-white lens specular sheen
-      ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
-      ctx.beginPath();
-      ctx.moveTo(cx + (sx < 0 ? -56 : 20), cy - 30);
-      ctx.lineTo(cx + (sx < 0 ? -42 : 34), cy - 30);
-      ctx.lineTo(cx + (sx < 0 ? -54 : 22), cy - 2);
-      ctx.lineTo(cx + (sx < 0 ? -64 : 12), cy - 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#090d16';
-    }
-    // Confident crooked smirk
-    ctx.strokeStyle = '#2a1808';
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 26, cy + 32);
-    ctx.quadraticCurveTo(cx + 6, cy + 44, cx + 38, cy + 22);
-    ctx.stroke();
-  } else if (baseEmoji === 'devil') {
-    // 😈 Cheeky Purple Imp
-    fillBaseGrad('#c084fc', '#9333ea', '#581c87');
-    // Twin dark-violet devil horns near crown
-    ctx.fillStyle = '#3b0764';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(cx + sx * 24, cy - 64);
-      ctx.quadraticCurveTo(cx + sx * 56, cy - 104, cx + sx * 44, cy - 52);
-      ctx.closePath();
-      ctx.fill();
-    }
-    // Slanted mischievous brows + glowing yellow-white eyes
-    ctx.strokeStyle = '#1e0633';
-    ctx.lineWidth = 8;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx - 52, cy - 34);
-    ctx.lineTo(cx - 14, cy - 18);
-    ctx.moveTo(cx + 52, cy - 34);
-    ctx.lineTo(cx + 14, cy - 18);
-    ctx.stroke();
-
-    for (const sx of [-1, 1]) {
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.ellipse(cx + sx * 30, cy - 12, 12, 13, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#1e0633';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 30, cy - 11, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Cheeky fanged grin
-    ctx.beginPath();
-    ctx.moveTo(cx - 42, cy + 18);
-    ctx.quadraticCurveTo(cx, cy + 52, cx + 42, cy + 18);
-    ctx.strokeStyle = '#1e0633';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(cx + sx * 24, cy + 28);
-      ctx.lineTo(cx + sx * 16, cy + 42);
-      ctx.lineTo(cx + sx * 10, cy + 30);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (baseEmoji === 'cowboy') {
-    // 🤠 Cowboy Hat Player
-    fillBaseGrad('#fde047', '#facc15', '#eab308');
-    // Leather cowboy hat crown & stitched band around top
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(0, 0, w, 64);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(0, 52, w, 14);
-    // Gold sheriff buckle centered on hat band
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(cx - 14, 53, 28, 12);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(cx - 8, 56, 16, 6);
-
-    // Friendly joyful eyes
-    ctx.fillStyle = '#1f160c';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.ellipse(cx + sx * 30, cy - 10, 10, 15, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 30 - 3, cy - 15, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#1f160c';
-    }
-    // Wide warm grin
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(cx - 44, cy + 16);
-    ctx.quadraticCurveTo(cx, cy + 22, cx + 44, cy + 16);
-    ctx.quadraticCurveTo(cx + 40, cy + 62, cx, cy + 62);
-    ctx.quadraticCurveTo(cx - 40, cy + 62, cx - 44, cy + 16);
-    ctx.closePath();
-    ctx.fillStyle = '#4a170c';
-    ctx.fill();
-    ctx.clip();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 46, cy + 14, 92, 14);
-    ctx.restore();
-  } else if (baseEmoji === 'robot') {
-    // 🤖 Cyber Mecha AI Bot
-    fillBaseGrad('#e2e8f0', '#94a3b8', '#475569');
-    // Metallic panel seam lines & crown core
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(0, 42, w, 172);
-    ctx.fillStyle = '#0ea5e9';
-    ctx.fillRect(0, 0, w, 24);
-
-    // Dark glass visor housing
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(cx - 70, cy - 38, 140, 44, 14);
-    ctx.fill();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    // Twin glowing cyan digital eyes inside visor
-    for (const sx of [-1, 1]) {
-      ctx.fillStyle = '#22d3ee';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 32, cy - 16, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 32 - 3, cy - 19, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Segmented LED grille mouth
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(cx - 46, cy + 20, 92, 24, 8);
-    ctx.fill();
-    ctx.fillStyle = '#38bdf8';
-    for (let gx = -34; gx <= 34; gx += 17) {
-      ctx.fillRect(cx + gx - 4, cy + 25, 8, 14);
-    }
-  } else if (baseEmoji === 'cat') {
-    // 🐱 Cute Orange Tabby Cat
-    fillBaseGrad('#fde68a', '#fbbf24', '#f59e0b');
-    // Forehead orange tabby tiger stripes
-    ctx.fillStyle = '#d97706';
-    ctx.fillRect(cx - 6, 44, 12, 34);
-    ctx.fillRect(cx - 26, 48, 10, 26);
-    ctx.fillRect(cx + 16, 48, 10, 26);
-
-    // Cute bright cat eyes
-    for (const sx of [-1, 1]) {
-      ctx.fillStyle = '#1f160c';
-      ctx.beginPath();
-      ctx.ellipse(cx + sx * 32, cy - 16, 11, 16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 32 - 3, cy - 22, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Pink triangle nose
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.moveTo(cx - 10, cy + 6);
-    ctx.lineTo(cx + 10, cy + 6);
-    ctx.lineTo(cx, cy + 17);
-    ctx.closePath();
-    ctx.fill();
-
-    // Cute :3 cat mouth
-    ctx.strokeStyle = '#3b1c08';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(cx - 13, cy + 24, 13, 0, Math.PI * 0.85);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx + 13, cy + 24, 13, Math.PI * 0.15, Math.PI);
-    ctx.stroke();
-
-    // 3 sleek whiskers on each cheek
-    ctx.lineWidth = 4;
-    for (const sx of [-1, 1]) {
-      for (const wy of [-2, 12, 26]) {
-        ctx.beginPath();
-        ctx.moveTo(cx + sx * 48, cy + wy);
-        ctx.lineTo(cx + sx * 86, cy + wy + (wy - 12) * 0.25);
-        ctx.stroke();
-      }
-    }
-  } else {
-    // 😃 Classic Joyful Smiley (Default)
-    fillBaseGrad('#fde047', '#facc15', '#eab308');
-    ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx - 54, cy + 12, 18, 12, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + 54, cy + 12, 18, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#1f160c';
-    for (const sx of [-1, 1]) {
-      ctx.beginPath();
-      ctx.ellipse(cx + sx * 30, cy - 22, 11, 18, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx + sx * 30 - 3, cy - 28, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#1f160c';
-    }
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(cx - 48, cy + 8);
-    ctx.quadraticCurveTo(cx, cy + 14, cx + 48, cy + 8);
-    ctx.quadraticCurveTo(cx + 46, cy + 62, cx, cy + 62);
-    ctx.quadraticCurveTo(cx - 46, cy + 62, cx - 48, cy + 8);
-    ctx.closePath();
-    ctx.fillStyle = '#4a170c';
-    ctx.fill();
-    ctx.clip();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - 50, cy + 6, 100, 15);
-    ctx.fillStyle = '#fb7185';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 56, 30, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  avatarFaceTextureCache.set(key, tex);
-  return tex;
-}
-
-/**
- * Generates a crisp high-res equirectangular 😃 smiling face texture (default alias).
- */
-export function createSmileyFaceTexture(): THREE.CanvasTexture {
-  return getAvatarFaceTexture('smile', 'base');
-}
 
 /**
  * Generates a crisp floating glassmorphic name badge sprite texture for a player or spectator avatar.
@@ -1768,8 +1319,9 @@ export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTe
   const cached = cuePatternTexCache.get(pattern);
   if (cached) return cached;
 
-  const w = 512;
-  const h = 512;
+  const tiled = ['frost-dragon', 'magma-ember', 'nebula-aurora', 'imperial-jade'].includes(pattern);
+  const w = tiled ? 512 : 384;
+  const h = tiled ? 512 : 1536;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -1917,12 +1469,7 @@ export function createCuePatternTexture(pattern: CuePatternKind): THREE.CanvasTe
     repeats = 1;
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeats, repeats);
-  tex.needsUpdate = true;
+  const tex = finishCueMap(canvas, repeats, repeats);
   cuePatternTexCache.set(pattern, tex);
   return tex;
 }

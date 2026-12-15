@@ -3,6 +3,7 @@ import {
   ARENA_THEMES,
   ArenaTheme,
   AVATAR_HALOS,
+  AVATAR_EMOJIS,
   AvatarEmoji,
   AvatarHaloColor,
   AvatarMood,
@@ -23,7 +24,7 @@ import {
   createArenaEnvMap,
   createArenaWoodFloorTexture,
   createBallTexture,
-  createCarbonTexture,
+  getCueFinish,
   createCarpetTexture,
   createContactShadowTexture,
   createConveyorBeltTexture,
@@ -33,9 +34,10 @@ import {
   createSnookerBallTexture,
   createSpectatorNameTagTexture,
   createWoodTextures,
-  getAvatarFaceTexture,
   ScoreboardRenderData,
 } from './ProceduralTextures';
+
+import { createAvatarHead, getAvatarFaceTexture } from './AvatarArt';
 
 export type CameraMode = 'orbit3d' | 'topdown' | 'freeroam';
 export type AimGuideMode = 'full' | 'line-only' | 'off';
@@ -168,7 +170,6 @@ export class PoolScene {
   private cueAccentMat!: THREE.MeshStandardMaterial;
   private cueWrapMat!: THREE.MeshStandardMaterial;
   private cueButtMat!: THREE.MeshPhysicalMaterial;
-  private carbonTex: THREE.CanvasTexture | null = null;
   private cuePullOffset = 0;
   private cueStrikeAnim = 0;
   private cueStrikeFrom = 0;
@@ -292,6 +293,7 @@ export class PoolScene {
   public dispose(): void {
     window.removeEventListener('resize', this.handleResize);
     this.referee.dispose();
+    this.clearAllSpectatorAvatars();
     this.renderer.dispose();
   }
 
@@ -2103,9 +2105,10 @@ export class PoolScene {
     this.cueCollarMat = new THREE.MeshStandardMaterial({ color: skin.collar, roughness: 0.2, metalness: 0.92 });
     this.cueForearmMat = new THREE.MeshPhysicalMaterial({
       color: skin.forearm,
-      roughness: 0.2,
+      roughness: 0.29,
+      specularIntensity: 0.44,
       clearcoat: 0.88,
-      clearcoatRoughness: 0.1,
+      clearcoatRoughness: 0.18,
     });
     this.cueAccentMat = new THREE.MeshStandardMaterial({
       color: skin.accent,
@@ -2117,9 +2120,10 @@ export class PoolScene {
     this.cueWrapMat = new THREE.MeshStandardMaterial({ color: skin.wrap, roughness: 0.82 });
     this.cueButtMat = new THREE.MeshPhysicalMaterial({
       color: skin.butt,
-      roughness: 0.22,
+      roughness: 0.29,
+      specularIntensity: 0.44,
       clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
+      clearcoatRoughness: 0.18,
     });
 
     const addCyl = (
@@ -2129,7 +2133,7 @@ export class PoolScene {
       xStart: number,
       mat: THREE.Material
     ) => {
-      const geo = new THREE.CylinderGeometry(rFront, rBack, len, 18);
+      const geo = new THREE.CylinderGeometry(rFront, rBack, len, 36);
       geo.rotateZ(-Math.PI / 2);
       const m = new THREE.Mesh(geo, mat);
       m.position.x = xStart - len * 0.5;
@@ -2597,27 +2601,24 @@ export class PoolScene {
     this.cueFerruleMat.color.set(skin.ferrule);
     this.cueShaftMat.color.set(skin.shaft);
     if (skin.carbonShaft) {
-      if (!this.carbonTex) this.carbonTex = createCarbonTexture();
-      this.cueShaftMat.map = this.carbonTex;
+      this.cueShaftMat.map = getCueFinish('carbon');
       this.cueShaftMat.roughness = 0.36;
       this.cueShaftMat.metalness = 0.30;
     } else {
-      this.cueShaftMat.map = null;
+      this.cueShaftMat.map = getCueFinish('maple');
       this.cueShaftMat.roughness = 0.24;
       this.cueShaftMat.metalness = 0.06;
     }
-    this.cueShaftMat.needsUpdate = true;
 
     this.cueCollarMat.color.set(skin.collar);
     if (skin.pattern) {
       const pTex = createCuePatternTexture(skin.pattern);
       this.cueForearmMat.color.set('#ffffff');
       this.cueForearmMat.map = pTex;
-      this.cueForearmMat.clearcoat = 1.0;
-      this.cueForearmMat.clearcoatRoughness = 0.06;
+      this.cueForearmMat.clearcoat = 0.42;
       this.cueButtMat.color.set('#ffffff');
       this.cueButtMat.map = pTex;
-      this.cueButtMat.clearcoat = 1.0;
+      this.cueButtMat.clearcoat = 0.42;
     } else {
       this.cueForearmMat.map = null;
       this.cueForearmMat.color.set(skin.forearm);
@@ -2632,6 +2633,7 @@ export class PoolScene {
     this.cueAccentMat.color.set(skin.accent);
     this.cueAccentMat.emissive.set(skin.accent);
     this.cueAccentMat.emissiveIntensity = skin.emissiveGlow ?? 0.16;
+    this.cueWrapMat.map = getCueFinish('wrap');
     this.cueWrapMat.color.set(skin.wrap);
   }
 
@@ -2925,7 +2927,7 @@ export class PoolScene {
       return;
     }
 
-    const baseEmoji: AvatarEmoji = opts.baseEmoji || 'smile';
+    const baseEmoji = opts.baseEmoji && Object.prototype.hasOwnProperty.call(AVATAR_EMOJIS, opts.baseEmoji) ? opts.baseEmoji : 'smile';
     const mood: AvatarMood = opts.mood || 'base';
     const defaultHaloHex =
       opts.role === 'player0'
@@ -2934,7 +2936,6 @@ export class PoolScene {
           ? '#4ade80'
           : '#38bdf8';
     const haloHex = opts.haloColor && AVATAR_HALOS[opts.haloColor] ? AVATAR_HALOS[opts.haloColor].hex : defaultHaloHex;
-    const faceTex = getAvatarFaceTexture(baseEmoji, mood);
 
     let avatar = this.spectatorAvatars.get(opts.clientId);
     if (!avatar) {
@@ -2942,23 +2943,25 @@ export class PoolScene {
       // Compact sleek 3D avatar scale
       const radius = opts.role === 'spectator' ? 0.058 : 0.052;
 
-      // Glossy 3D Sculpted Stylized Head (u=0.5 faces local +X, matching yaw = atan2(z, x) via rotation.y = -yaw!)
+      const face = getAvatarFaceTexture(baseEmoji, mood);
       const headMat = new THREE.MeshPhysicalMaterial({
-        map: faceTex,
-        roughness: 0.15,
-        metalness: 0.05,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.06,
-        transparent: true,
-        opacity: 1,
+        map: face,
+        emissiveMap: face,
+        emissive: '#ffffff',
+        emissiveIntensity: .26,
+        specularIntensity: .3,
+        roughness: 0.46,
+        clearcoat: 0.12,
+        clearcoatRoughness: 0.32,
+        envMapIntensity: 0.52,
       });
-      const headMesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), headMat);
+      const headMesh = new THREE.Mesh(createAvatarHead(radius), headMat);
       headMesh.castShadow = true;
       group.add(headMesh);
 
       // Sculpted 3D character accessory group (sunglasses / devil horns / cowboy hat / robot antenna / cat ears / crown!)
       const accessoryGroup = new THREE.Group();
-      this.populateAvatarAccessories(accessoryGroup, baseEmoji, radius, haloHex);
+      this.populateAvatarAccessories(accessoryGroup, baseEmoji, radius);
       headMesh.add(accessoryGroup);
 
       // Stylized floating championship tuxedo bow-tie beneath the head!
@@ -2973,12 +2976,13 @@ export class PoolScene {
       bowGroup.position.set(radius * 0.42, -(radius * 1.12), 0);
       for (const sz of [-1, 1]) {
         const wing = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.20, radius * 0.38, 8), bowTieMat);
-        wing.rotation.x = sz * (Math.PI / 2);
+        wing.rotation.x = -sz * (Math.PI / 2);
         wing.scale.set(0.45, 1, 1);
-        wing.position.z = sz * radius * 0.18;
+        wing.position.z = sz * radius * 0.19;
         bowGroup.add(wing);
       }
       const knot = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.11, 10, 8), bowTieMat);
+      knot.position.x = radius * 0.05;
       bowGroup.add(knot);
       headMesh.add(bowGroup);
 
@@ -3024,7 +3028,7 @@ export class PoolScene {
       });
       const tagSprite = new THREE.Sprite(tagMat);
       tagSprite.scale.set(0.28, 0.064, 1);
-      tagSprite.position.y = radius + 0.072;
+      tagSprite.position.y = radius * 1.68 + 0.052;
       group.add(tagSprite);
 
       group.position.set(opts.x, opts.y, opts.z);
@@ -3067,10 +3071,9 @@ export class PoolScene {
         const emojiChanged = avatar.baseEmoji !== baseEmoji;
         avatar.baseEmoji = baseEmoji;
         avatar.mood = mood;
-        avatar.headMat.map = faceTex;
-        avatar.headMat.needsUpdate = true;
+        avatar.headMat.map = avatar.headMat.emissiveMap = getAvatarFaceTexture(baseEmoji, mood);
         if (emojiChanged) {
-          this.populateAvatarAccessories(avatar.accessoryGroup, baseEmoji, avatar.radius, haloHex);
+          this.populateAvatarAccessories(avatar.accessoryGroup, baseEmoji, avatar.radius);
         }
       }
       if (avatar.name !== opts.name || avatar.role !== opts.role || avatar.haloHex !== haloHex) {
@@ -3105,14 +3108,11 @@ export class PoolScene {
   private populateAvatarAccessories(
     accGroup: THREE.Group,
     emoji: AvatarEmoji,
-    r: number,
-    haloHex: string
+    r: number
   ): void {
-    while (accGroup.children.length > 0) {
-      accGroup.remove(accGroup.children[0]);
-    }
-
-    const goldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.22, metalness: 0.9 });
+    this.disposeAvatarParts(accGroup);
+    accGroup.rotation.set(0, 0, 0);
+    const goldMat = new THREE.MeshStandardMaterial({ color: '#ffc347', roughness: 0.24, metalness: 0.58, emissive: '#9b4906', emissiveIntensity: .48 });
     const darkMetal = new THREE.MeshPhysicalMaterial({
       color: '#0f172a',
       roughness: 0.14,
@@ -3121,42 +3121,63 @@ export class PoolScene {
     });
 
     if (emoji === 'cool') {
-      // 😎 Real 3D Glossy Sculpted Aviator Sunglasses!
-      const frameMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.22, metalness: 0.92 });
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(r * 0.08, r * 0.08, r * 0.42), frameMat);
-      bridge.position.set(r * 0.96, r * 0.14, 0);
+      // Curved enamel frames, mirrored blue lenses and gold temples.
+      const bridge = new THREE.Mesh(new THREE.CylinderGeometry(.035*r,.035*r,.30*r,10), goldMat);
+      bridge.rotation.x = Math.PI / 2;
+      bridge.position.set(r*1.035,r*.19,0);
       accGroup.add(bridge);
-      for (const sz of [-1, 1]) {
-        const lens = new THREE.Mesh(new THREE.BoxGeometry(r * 0.10, r * 0.34, r * 0.44), darkMetal);
-        lens.position.set(r * 0.94, r * 0.10, sz * r * 0.34);
-        lens.rotation.y = -sz * 0.24;
+      const glass = new THREE.MeshPhysicalMaterial({
+        color: '#124389', roughness: .16, metalness: .58, clearcoat: 1, clearcoatRoughness: .1,
+      });
+      for (const side of [-1,1]) {
+        const rim = new THREE.Mesh(new THREE.SphereGeometry(r,24,16),darkMetal);
+        rim.scale.set(.095,.267,.354);
+        rim.position.set(.926*r,.118*r,side*.39*r);
+        rim.rotation.y = -side*.40;
+        accGroup.add(rim);
+        const lens = new THREE.Mesh(new THREE.SphereGeometry(r,24,16),glass);
+        lens.scale.set(.077,.221,.305);
+        lens.position.set(.968*r,.118*r,side*.407*r);
+        lens.rotation.y = rim.rotation.y;
         accGroup.add(lens);
-        const temple = new THREE.Mesh(new THREE.BoxGeometry(r * 0.85, r * 0.06, r * 0.05), frameMat);
-        temple.position.set(r * 0.46, r * 0.16, sz * r * 0.88);
-        accGroup.add(temple);
+        const arm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+          new THREE.Vector3(.73*r,.19*r,side*.68*r), new THREE.Vector3(.45*r,.16*r,side*.91*r),
+          new THREE.Vector3(-.13*r,.09*r,side*r)
+        ]),10,.028*r,6),goldMat);
+        accGroup.add(arm);
       }
     } else if (emoji === 'devil') {
       // 😈 Twin Sculpted 3D Curved Crimson-Violet Devil Horns!
-      const hornMat = new THREE.MeshPhysicalMaterial({
-        color: '#6b21a8',
-        emissive: '#9333ea',
-        emissiveIntensity: 0.25,
-        roughness: 0.22,
-        clearcoat: 0.9,
-      });
-      for (const sz of [-1, 1]) {
-        const hornBase = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, r * 0.62, 12), hornMat);
-        hornBase.position.set(r * 0.14, r * 0.96, sz * r * 0.48);
-        hornBase.rotation.x = sz * 0.36;
-        hornBase.rotation.z = -0.18;
-        accGroup.add(hornBase);
+      const hornMat = new THREE.MeshStandardMaterial({color:'#421151',roughness:.24,metalness:.24});
+      for (const sz of [-1,1]) {
+        const geo = new THREE.LatheGeometry([
+          [.26,0],[.248,.16],[.195,.32],[.13,.47],[.062,.60],[.012,.72],[0,.735]
+        ].map(([x,y]) => new THREE.Vector2(x*r,y*r)),24);
+        const pos = geo.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i)/r;
+          pos.setXYZ(i,pos.getX(i)-.31*y*y*r,pos.getY(i),pos.getZ(i)+sz*y*(.87-.72*y)*r);
+        }
+        geo.computeVertexNormals();
+        const horn = new THREE.Mesh(geo,hornMat);
+        horn.position.set(.12*r,.674*r,sz*.52*r);
+        accGroup.add(horn);
+        const band = new THREE.Mesh(new THREE.TorusGeometry(.221*r,.029*r,8,22),goldMat);
+        band.rotation.x = Math.PI/2 + sz*.5;
+        band.position.set(.105*r,.93*r,sz*.69*r);
+        accGroup.add(band);
       }
     } else if (emoji === 'cowboy') {
       // 🤠 Real 3D Sculpted Leather Cowboy Hat with Brim, Band & Gold Sheriff Buckle!
       const leatherMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.68 });
       const bandMat = new THREE.MeshStandardMaterial({ color: '#3b1506', roughness: 0.52 });
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.48, r * 1.54, r * 0.09, 24), leatherMat);
-      brim.scale.set(1.06, 1, 0.92);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.48, r * 1.54, r * 0.09, 40), leatherMat);
+      const edge = brim.geometry.getAttribute('position');
+      for (let i=0; i<edge.count; i++) {
+        edge.setY(i, edge.getY(i) + .16 * edge.getZ(i)**2/r - .075 * edge.getX(i));
+      }
+      brim.geometry.computeVertexNormals();
+      brim.scale.set(.93, 1, .96);
       brim.position.set(0, r * 0.72, 0);
       brim.rotation.z = 0.06;
       accGroup.add(brim);
@@ -3167,12 +3188,12 @@ export class PoolScene {
       accGroup.add(crown);
 
       const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.91, r * 0.92, r * 0.15, 20), bandMat);
-      band.position.set(-r * 0.02, r * 0.80, 0);
+      band.position.set(-r * 0.02, r * 0.88, 0);
       band.rotation.z = 0.06;
       accGroup.add(band);
 
-      const buckle = new THREE.Mesh(new THREE.BoxGeometry(r * 0.10, r * 0.16, r * 0.24), goldMat);
-      buckle.position.set(r * 0.88, r * 0.80, 0);
+      const buckle = new THREE.Mesh(new THREE.OctahedronGeometry(r * .145), goldMat);
+      buckle.position.set(r * 0.91, r * 0.94, 0);
       accGroup.add(buckle);
     } else if (emoji === 'robot') {
       // 🤖 3D Cyber Mecha Antenna + Glowing Cyan Beacon + Twin Metallic Ear Pods!
@@ -3199,14 +3220,14 @@ export class PoolScene {
       const innerMat = new THREE.MeshStandardMaterial({ color: '#fb7185', roughness: 0.55 });
       const whiskerMat = new THREE.MeshBasicMaterial({ color: '#fffbeb' });
       for (const sz of [-1, 1]) {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(r * 0.30, r * 0.58, 4), furMat);
-        ear.position.set(r * 0.06, r * 0.94, sz * r * 0.52);
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(r * 0.39, r * 0.76, 16), furMat);
+        ear.position.set(r * 0.08, r * 0.88, sz * r * 0.58);
         ear.rotation.x = sz * 0.34;
         ear.rotation.y = Math.PI / 4;
         accGroup.add(ear);
 
-        const inner = new THREE.Mesh(new THREE.ConeGeometry(r * 0.18, r * 0.36, 4), innerMat);
-        inner.position.set(r * 0.14, r * 0.92, sz * r * 0.52);
+        const inner = new THREE.Mesh(new THREE.ConeGeometry(r * 0.245, r * 0.51, 16), innerMat);
+        inner.position.set(r * 0.214, r * 0.90, sz * r * 0.59);
         inner.rotation.x = sz * 0.34;
         inner.rotation.y = Math.PI / 4;
         accGroup.add(inner);
@@ -3219,18 +3240,28 @@ export class PoolScene {
         }
       }
     } else {
-      // 😃 Classic Champion: Sleek floating miniature golden crown halo crest!
-      const crownRing = new THREE.Mesh(new THREE.TorusGeometry(r * 0.56, r * 0.055, 10, 24), goldMat);
-      crownRing.rotation.x = Math.PI / 2;
-      crownRing.position.set(0, r * 1.18, 0);
-      accGroup.add(crownRing);
-
-      const gem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(r * 0.14, 0),
-        new THREE.MeshBasicMaterial({ color: haloHex })
-      );
-      gem.position.set(r * 0.56, r * 1.24, 0);
-      accGroup.add(gem);
+      const crown = new THREE.Group();
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(.52*r,.052*r,10,36),goldMat);
+      rim.rotation.x = Math.PI/2;
+      crown.add(rim);
+      const circlet = new THREE.CylinderGeometry(.61*r,.52*r,.32*r,48,1,true);
+      const pos = circlet.getAttribute('position');
+      for (let i=0; i<pos.count; i++) {
+        const a = Math.atan2(pos.getZ(i),pos.getX(i));
+        if (pos.getY(i)>0) pos.setY(i,r*(.12+.21*Math.cos(3*a)**4));
+      }
+      circlet.computeVertexNormals();
+      goldMat.side = THREE.DoubleSide;
+      const band = new THREE.Mesh(circlet,goldMat);
+      band.position.y=.16*r;
+      crown.add(band);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(.125*r),
+        new THREE.MeshStandardMaterial({color:'#097dd8',emissive:'#003569',roughness:.14,metalness:.25}));
+      gem.position.set(.58*r,.19*r,0);
+      crown.add(gem);
+      crown.rotation.x=-.16;
+      crown.position.y=.902*r;
+      accGroup.add(crown);
     }
   }
 
@@ -3271,14 +3302,28 @@ export class PoolScene {
     const avatar = this.spectatorAvatars.get(clientId);
     if (!avatar) return;
     this.scene.remove(avatar.group);
+    this.disposeAvatarParts(avatar.group);
     this.spectatorAvatars.delete(clientId);
   }
 
   public clearAllSpectatorAvatars(): void {
-    for (const av of this.spectatorAvatars.values()) {
-      this.scene.remove(av.group);
-    }
-    this.spectatorAvatars.clear();
+    for (const id of this.spectatorAvatars.keys()) this.removeSpectatorAvatar(id);
+  }
+
+  private disposeAvatarParts(group: THREE.Group): void {
+    const materials = new Set<THREE.Material>();
+    group.traverse(part => {
+      if (part instanceof THREE.Mesh) {
+        part.geometry.dispose();
+        materials.add(part.material);
+      } else if (part instanceof THREE.Sprite) {
+        // Sprite geometry and painted faces are shared. Name tags and score cards are unique.
+        part.material.map?.dispose();
+        materials.add(part.material);
+      }
+    });
+    for (const material of materials) material.dispose();
+    group.clear();
   }
 
   private createJudgeCardTexture(score: number, tag: string, name: string): THREE.CanvasTexture {
@@ -4124,8 +4169,14 @@ export class PoolScene {
       }
 
       av.group.visible = true;
-      av.headMat.opacity = 1.0;
-      av.headMat.depthWrite = true;
+      // Lift the shades for the wide-eyed foul and victory reactions.
+      if (av.baseEmoji === 'cool') {
+        const lift = av.mood === 'shock' || av.mood === 'win' ? 1.06 : 0;
+        av.accessoryGroup.rotation.z = THREE.MathUtils.lerp(av.accessoryGroup.rotation.z, lift, avRotAlpha);
+      }
+      const bounce = Math.sin(av.moodPop * Math.PI);
+      av.headMesh.rotation.x = (av.mood === 'win' ? 0.18 : av.mood === 'shock' ? -0.14 : 0) * bounce;
+      av.headMesh.rotation.z += (av.mood === 'happy' ? 0.06 : av.mood === 'charge' ? -0.04 : 0) * bounce * avRotAlpha;
       av.haloMat.opacity = 0.72;
       av.tagSprite.visible = !av.isLocalPlayer || this.cameraMode === 'topdown' || Boolean(this.directorCloseUp);
 

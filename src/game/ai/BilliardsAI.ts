@@ -1,4 +1,4 @@
-import { getSnookerBallValue, SNOOKER, TABLE } from '../constants';
+import { CallPocketMode, getSnookerBallValue, SNOOKER, TABLE } from '../constants';
 import { BallState, BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { AIDifficulty, EightBallRules } from '../rules/EightBallRules';
 
@@ -21,7 +21,7 @@ interface EvaluatedCandidate {
 }
 
 /**
- * Championship Billiards AI Engine (4 Tiers: easy | normal | pro | grandmaster):
+ * Championship Billiards AI Engine (5 Tiers: easy | normal | pro | grandmaster | extreme):
  * - Direct cut shots with realistic throw/cut compensation & scratch avoidance
  * - Pro & Grandmaster: real deterministic 480Hz physics rollout verification!
  * - Grandmaster: multi-spin cue-ball position play (走位), 1-rail bank shots,
@@ -43,11 +43,12 @@ export class BilliardsAI {
     physics: BilliardsPhysics,
     rules: EightBallRules,
     hasBallInHand: boolean,
-    behindHeadString: boolean
+    behindHeadString: boolean,
+    callMode: CallPocketMode = 'off'
   ): AIShotDecision {
     const balls = physics.balls;
     const isSnooker = rules.ruleVariant === 'snooker';
-    const isGrandmaster = this.difficulty === 'grandmaster';
+    const isGrandmaster = this.difficulty === 'grandmaster' || this.difficulty === 'extreme';
     const isProOrAbove = this.difficulty === 'pro' || isGrandmaster;
 
     // 1. Break shot
@@ -90,6 +91,10 @@ export class BilliardsAI {
 
     const legalIds = rules.getLegalTargetBallIds(rules.currentPlayer, balls);
     const inSnookerD = isSnooker && hasBallInHand;
+
+    if (this.difficulty === 'extreme') {
+      return this.chooseExtremeShot(physics, rules, legalIds, hasBallInHand, behindHeadString, callMode);
+    }
 
     // 2. Ball-in-hand: search optimal cue placement + best verified pot & position!
     if (hasBallInHand) {
@@ -202,6 +207,179 @@ export class BilliardsAI {
     );
   }
 
+  /** Geometry only. Used when background workers are unavailable or unresponsive. */
+  public quickShot(physics: BilliardsPhysics, rules: EightBallRules, inHand: boolean, behind: boolean): AIShotDecision {
+    if (rules.isBreakShot) return this.chooseShot(physics, rules, inHand, behind);
+    const ids = rules.getLegalTargetBallIds(rules.currentPlayer, physics.balls);
+    const snooker = rules.ruleVariant === 'snooker';
+    const placeCue = inHand ? this.generateCuePlacementCandidates(physics, ids, behind, snooker)[0] : undefined;
+    const cue = placeCue ?? physics.getCueBall();
+    const direct = this.collectDirectCandidates(physics, ids, cue.x, cue.z, snooker)[0];
+    if (direct) return { ...direct.decision, placeCue };
+    // The normal tier's safety routine never runs a physics rollout.
+    return new BilliardsAI().buildSmartSafetyOrKick(physics, rules, ids, cue.x, cue.z, placeCue);
+  }
+
+  /** Play through to rest and adjudicate with the same rules as the live table. */
+  private previewShot(
+    source: BilliardsPhysics, sim: BilliardsPhysics, rules: EightBallRules, legal: number[],
+    shot: AIShotDecision, callMode: CallPocketMode, deadline: number
+  ) {
+    this.copyPhysicsState(source, sim);
+    if (shot.placeCue) sim.placeCueBall(shot.placeCue.x, shot.placeCue.z);
+    sim.strikeCueBall(shot.dirX, shot.dirZ, shot.power, shot.spinX, shot.spinY, 5);
+    const tel = sim.telemetry;
+    for (let frame = 0; frame < 1080; frame++) {
+      if (!(frame % 8) && performance.now() >= deadline) return;
+      sim.step(1 / 60);
+      if (tel.pocketedBallIds.includes(0) ||
+          (tel.firstContactBallId !== null && !legal.includes(tel.firstContactBallId))) return;
+      if (!sim.isMoving()) break;
+    }
+    if (sim.isMoving()) return;
+
+    const next = Object.assign(new EightBallRules(), rules, {
+      playerGroups: [...rules.playerGroups], streaks: [...rules.streaks],
+      consecutiveFouls: [...rules.consecutiveFouls], snookerScores: [...rules.snookerScores],
+    });
+    const onMoneyBall = rules.isPlayerOnEightBall(rules.currentPlayer, source.balls);
+    const call = rules.ruleVariant !== 'snooker' && (callMode === 'all' || (callMode === 'eight-only' && onMoneyBall));
+    // A bank or combination may reach a different pocket. Declare it BEFORE the live stroke.
+    if (call) {
+      const money = rules.ruleVariant === '9ball' ? 9 : 8;
+      const potted = tel.pocketedBallIds.find(id => legal.includes(id)) ?? tel.pocketedBallIds[0];
+      shot.targetPocket = tel.pocketedPockets.get(money) ?? tel.pocketedPockets.get(potted) ?? shot.targetPocket ?? 1;
+    }
+    const result = next.evaluateShot(tel, sim.balls, onMoneyBall, callMode,
+      call ? shot.targetPocket ?? null : null, rules.getLowestBallId(source.balls));
+    if (result.foul || (result.winner !== null && result.winner !== rules.currentPlayer)) return;
+    for (const id of result.respotBallIds ?? []) sim.respotBall(id);
+    return { next, result };
+  }
+
+  private followSim?: BilliardsPhysics;
+
+  private chooseExtremeShot(
+    physics: BilliardsPhysics, rules: EightBallRules, legal: number[], inHand: boolean,
+    behind: boolean, callMode: CallPocketMode
+  ): AIShotDecision {
+    // One worker, one wall-clock budget (including the second ply), no work queued after the turn.
+    const deadline = performance.now() + 450;
+    const sim = this.getSim();
+    const snooker = rules.ruleVariant === 'snooker';
+    const spots = inHand ? this.generateCuePlacementCandidates(physics, legal, behind, snooker) : [undefined];
+    const direct: EvaluatedCandidate[] = [];
+    for (const spot of spots) {
+      const cue = spot ?? physics.getCueBall();
+      const pots = this.collectDirectCandidates(physics, legal, cue.x, cue.z, snooker);
+      for (const pot of pots.slice(0, inHand ? 2 : 10)) {
+        pot.decision.placeCue = spot;
+        direct.push(pot);
+      }
+    }
+    direct.sort((a, b) => b.score - a.score);
+    const placeCue = direct[0]?.decision.placeCue ?? spots[0];
+    const cue = placeCue ?? physics.getCueBall();
+    const tricks = [
+      ...this.collectComboCandidates(physics, rules, legal, cue.x, cue.z),
+      ...this.collectBankCandidates(physics, legal, cue.x, cue.z, snooker),
+    ].sort((a, b) => b.score - a.score).slice(0, 5);
+    for (const t of tricks) t.decision.placeCue = placeCue;
+
+    let best: AIShotDecision | undefined;
+    let bestScore = -Infinity;
+    let trials = 0;
+    let followTrials = 0;
+    const expired = () => trials >= 112 || performance.now() >= deadline || bestScore >= 1000;
+    const consider = (shot: AIShotDecision) => {
+      trials++;
+      const preview = this.previewShot(physics, sim, rules, legal, shot, callMode, deadline);
+      if (!preview) return;
+      const { next, result } = preview;
+      const nextIds = next.getLegalTargetBallIds(next.currentPlayer, sim.balls);
+      const white = sim.getCueBall();
+      const options = this.collectDirectCandidates(sim, nextIds, white.x, white.z, snooker);
+      const quality = Math.max(0, options[0]?.score ?? 0);
+      let score: number;
+      if (result.winner !== null) {
+        score = 1000;
+      } else if (result.continueTurn) {
+        score = 100 + 5 * (result.snookerPointsAwarded ?? result.pottedOwnCount)
+          + 9 * quality + Math.min(4, options.length) - 2 * shot.power;
+        // Check whether a promising leave actually yields another pot, including colour respots.
+        if (options.length && score + 35 > bestScore && followTrials < 12 && performance.now() < deadline - 8) {
+          followTrials++;
+          const follow = this.previewShot(sim, this.followSim ??= new BilliardsPhysics(), next,
+            nextIds, options[0].decision, callMode, deadline);
+          if (follow?.result.winner != null) score += 35;
+          else if (follow?.result.continueTurn) score += 18 + (follow.result.snookerPointsAwarded ?? 0);
+        }
+      } else {
+        // If no pot is available, hide the cue ball or leave a long, difficult reply.
+        let nearest = 3;
+        let hidden = true;
+        for (const id of nextIds) {
+          const ball = sim.balls[id];
+          nearest = Math.min(nearest, Math.hypot(ball.x - white.x, ball.z - white.z));
+          if (!this.isPathBlocked(sim.balls, white.x, white.z, ball.x, ball.z, 0, id)) hidden = false;
+        }
+        score = (hidden ? 30 : 0) + nearest * 4 - quality * 10 - Math.min(6, options.length);
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = shot;
+      }
+    };
+
+    // Sample the strongest lines first. Scale aim corrections with cue distance so
+    // a short cut receives the same contact-point adjustment as a long thin cut.
+    const lines = [...direct.slice(0, 5), ...tricks.slice(0, 2), ...direct.slice(5, 9), ...tricks.slice(2)];
+    const variants = [
+      // contact offset (mm), power factor, follow/draw
+      [0, 0.78, 0], [2, 0.8, 0.15], [-2, 0.8, 0.15], [0, 1, -0.38],
+      [3.5, 0.92, -0.28], [-3.5, 0.92, -0.28], [1, 0.68, 0.48], [-1, 0.68, 0.48],
+      [0, 0.65, -0.52], [5, 1, 0], [-5, 1, 0], [0, 1.05, 0.55],
+    ];
+    attack: for (const [mm, scale, spinY] of variants) {
+      for (const line of lines) {
+        if (expired() || (bestScore < 100 && (trials >= 72 || performance.now() > deadline - 100))) break attack;
+        const d = line.decision;
+        const from = d.placeCue ?? cue;
+        const ball = physics.balls[line.targetBallId];
+        const distance = Math.max(0.1, Math.hypot(ball.x - from.x, ball.z - from.z) - 2 * TABLE.BALL_RADIUS);
+        const angle = Math.atan2(d.dirZ, d.dirX) + mm * 0.001 / distance;
+        consider({ ...d, dirX: Math.cos(angle), dirZ: Math.sin(angle), power: d.power * scale, spinY });
+      }
+    }
+    if (bestScore < 100) {
+      const xRail = 2 * (TABLE.HALF_LENGTH - TABLE.BALL_RADIUS);
+      const zRail = 2 * (TABLE.HALF_WIDTH - TABLE.BALL_RADIUS);
+      const routes: number[] = [];
+      for (const id of legal) {
+        const ball = physics.balls[id];
+        const dx = ball.x - cue.x, dz = ball.z - cue.z;
+        const angle = Math.atan2(dz, dx);
+        const edge = Math.asin(Math.min(1, 1.7 * TABLE.BALL_RADIUS / Math.hypot(dx, dz)));
+        routes.push(angle, angle + edge, angle - edge);
+        for (const sign of [-1, 1]) {
+          routes.push(Math.atan2(dz, sign * xRail - ball.x - cue.x),
+            Math.atan2(sign * zRail - ball.z - cue.z, dx));
+        }
+      }
+      escape: for (const offset of [0, 0.025, -0.025, 0.055, -0.055, 0.09, -0.09, 0.13, -0.13]) {
+        for (const angle of routes) {
+          if (expired()) break escape;
+          consider({ dirX: Math.cos(angle + offset), dirZ: Math.sin(angle + offset),
+            power: offset === 0 ? 0.34 : 0.45, spinX: 0, spinY: 0, placeCue });
+        }
+      }
+    }
+    if (best) return best;
+    const fallback = this.quickShot(physics, rules, inHand, behind);
+    if (rules.ruleVariant === '9ball' && rules.pushOutAvailable && !inHand) fallback.declarePushOut = true;
+    return fallback;
+  }
+
   /**
    * Nine-Ball Push Out response: AI decides whether to take the shot or hand it back to the pusher!
    */
@@ -211,7 +389,7 @@ export class BilliardsAI {
     const cue = physics.getCueBall();
     const list = this.collectDirectCandidates(physics, [low], cue.x, cue.z, false);
     const threshold =
-      this.difficulty === 'grandmaster'
+      this.difficulty === 'grandmaster' || this.difficulty === 'extreme'
         ? 0.44
         : this.difficulty === 'pro'
           ? 0.38
@@ -268,7 +446,7 @@ export class BilliardsAI {
     if (out.length === 0) {
       out.push(physics.findSafeCueSpot(behindHeadString));
     }
-    return out.slice(0, 36);
+    return this.difficulty === 'extreme' ? out : out.slice(0, 36);
   }
 
   private collectDirectCandidates(
@@ -281,14 +459,7 @@ export class BilliardsAI {
     const R = TABLE.BALL_RADIUS;
     const balls = physics.balls;
     const results: EvaluatedCandidate[] = [];
-    const minAlignment =
-      this.difficulty === 'grandmaster'
-        ? 0.16
-        : this.difficulty === 'pro'
-          ? 0.21
-          : this.difficulty === 'normal'
-            ? 0.30
-            : 0.40;
+    const minAlignment = { easy: 0.40, normal: 0.30, pro: 0.21, grandmaster: 0.16, extreme: 0.11 }[this.difficulty];
 
     for (const id of legalIds) {
       const target = balls[id];
@@ -326,7 +497,7 @@ export class BilliardsAI {
         if (alignment < minAlignment) continue;
 
         if (this.isPathBlocked(balls, cueX, cueZ, ghostX, ghostZ, 0, id)) continue;
-        if (this.isPathBlocked(balls, target.x, target.z, pocket.x, pocket.z, id, -1)) continue;
+        if (this.isPathBlocked(balls, target.x, target.z, pocket.x, pocket.z, id, this.difficulty === 'extreme' ? 0 : -1)) continue;
 
         // Scratch risk heuristic along tangent line
         let scratchPenalty = 0;

@@ -129,7 +129,8 @@ public class SecureWalletPlugin extends Plugin {
             case "easy": base = 20; break;
             case "normal": base = 45; break;
             case "pro": base = 85; break;
-            case "grandmaster": base = 150; break;
+            case "extreme": base = 500; break;
+            case "grandmaster": base = 180; break;
             default:
                 call.reject("Invalid difficulty");
                 return;
@@ -146,10 +147,19 @@ public class SecureWalletPlugin extends Plugin {
                     return;
                 }
                 recordProcessedId(st, dedupeKey);
-                String diffLabel = difficulty.equals("grandmaster") ? "超级大师 AI"
+                String diffLabel = difficulty.equals("extreme") ? "极限大师 AI"
+                        : difficulty.equals("grandmaster") ? "超级大师 AI"
                         : difficulty.equals("pro") ? "大师 AI"
                         : difficulty.equals("normal") ? "进阶 AI" : "新手 AI";
                 applyLedgerMutation(st, "ai_win", dedupeKey, delta, "击败" + diffLabel + "获胜");
+                if ("extreme".equals(difficulty)) {
+                    int wins = st.optInt("extremeWins", 0) + 1;
+                    st.put("extremeWins", wins);
+                    if (wins == 1) {
+                        applyLedgerMutation(st, "achievement", "god_slayer", 1000, "弑神者 · 极限大师首胜");
+                        delta += 1000;
+                    }
+                }
                 saveState(st);
                 call.resolve(buildSummaryResponse(st, delta, true, null));
             } catch (Exception e) {
@@ -754,6 +764,8 @@ public class SecureWalletPlugin extends Plugin {
                 + canonicalJson(st.getJSONObject("localPvpDailyCount")) + "|"
                 + canonicalJson(st.getJSONObject("pendingBets")) + "|"
                 + getAppBindingFingerprint();
+        // Keep existing vault MACs valid until the first qualifying victory.
+        if (st.optInt("extremeWins", 0) > 0) canonical += "|extremeWins=" + st.getInt("extremeWins");
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(getOrCreateHmacKey());
         byte[] sig = mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8));
@@ -867,6 +879,7 @@ public class SecureWalletPlugin extends Plugin {
             }
         }
         ret.put("claimedDailyStars", claimedDaily);
+        ret.put("extremeWins", st.optInt("extremeWins", 0));
 
         JSArray ownedSkinsArr = new JSArray();
         JSONArray ownedJson = st.optJSONArray("ownedSkins");

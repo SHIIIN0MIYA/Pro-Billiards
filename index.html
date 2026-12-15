@@ -6,7 +6,7 @@
     <title>Pro Billiards — 每一杆，皆如临赛场</title>
     <meta
       name="description"
-      content="Pro Billiards v1.3.1：基于 Three.js + TypeScript + Capacitor 打造的跨平台 3D 锦标赛台球，全新升级 6 首离线爵士/电子完整背景音乐、观众举牌即时冻结与 5 路独立可调音量/时长/试听的实录欢呼嘘声、36 款高定皮肤商店、联机电影级 3D 开场仪式与装备熟练度综合评选，支持美式 8 球 / 9 球 / 15 红球斯诺克与 3D 残局编辑器。"
+      content="Pro Billiards v1.5.0：基于 Three.js + TypeScript + Capacitor 打造的跨平台 3D 锦标赛台球，重磅上线第五档「极限大师 · 极光球王」480Hz 多杆预演 AI、40 项六大分类生涯成就与「弑神者」金紫流光动态头像框、6 角色 30 表情 3D 球手与各向异性高精球杆、联机多 AI 独立难度阵容、6 首离线 BGM 与 5 路观众混音台，以及 36 款高定 3D 皮肤商店。"
     />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <!-- Native Android Capacitor app opens directly into the 3D game without flash -->
@@ -73,7 +73,7 @@
         <a href="#hero" class="nav-brand">
           <img src="./favicon.png" alt="Pro Billiards" class="nav-logo" />
           <span class="nav-title">Pro Billiards</span>
-          <span class="nav-version">v1.3.1</span>
+          <span class="nav-version">v1.5.0</span>
         </a>
 
         <nav class="nav-links" aria-label="主导航">
@@ -89,7 +89,7 @@
         <div class="nav-actions">
           <a href="./play.html" class="nav-btn nav-btn-ghost">在线试玩</a>
           <a
-            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Billiards-v1.3.1.apk"
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.5.0/Billiards-v1.5.0.apk"
             class="nav-btn nav-btn-primary"
           >
             免费下载
@@ -107,7 +107,7 @@
         <div class="hero-content">
           <div class="hero-badge reveal-hero" style="--d: 0.05s">
             <span class="badge-dot"></span>
-            <span>PRO BILLIARDS v1.3.1 · 6 曲离线 BGM + 5 路观众反应混音台 + 联机开场仪式</span>
+            <span>PRO BILLIARDS v1.5.0 · 极限大师 AI + 40 项生涯成就 + 弑神者动态头像框</span>
           </div>
 
           <h1 class="hero-headline reveal-hero" style="--d: 0.16s">
@@ -120,8 +120,8 @@
 
           <p class="hero-sub reveal-hero" style="--d: 0.40s">
             以 480Hz 亚毫秒物理内核重塑掌上锦标赛桌球，完整囊括美式 8 球、美式 9 球与标准 15 红球斯诺克。
-            集成 3D 残局编辑器与 PB1 分享码、10 款抢序小游戏擂台车轮战、联机电影级 3D 开场仪式与装备熟练度评选、
-            观战举牌运镜与飘屏弹幕，以及硬件级加密奖励币与 36 款高定外观的 3D 精品商店。
+            全新上线第五档<strong>「极限大师 · 极光球王」</strong>多杆预演 AI、<strong>40 项生涯成就与「弑神者」金紫流光头像框</strong>、
+            6 角色 30 表情 3D 球手与高精球杆、6 首离线 BGM 与 5 路观众混音台、联机电影级开场仪式，以及 36 款高定 3D 精品商店。
           </p>
 
           <div class="hero-cta-row reveal-hero" style="--d: 0.52s">
@@ -131,12 +131,12 @@
               <span>立即在线试玩</span>
             </a>
             <a
-              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Billiards-v1.3.1.apk"
+              href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.5.0/Billiards-v1.5.0.apk"
               class="cta-btn cta-secondary magnetic"
             >
               <span class="cta-icon">↓</span>
               <span>下载 Android APK</span>
-              <span class="cta-meta">v1.3.1 · 25 MB</span>
+              <span class="cta-meta">v1.5.0 · 25.5 MB</span>
             </a>
           </div>
 
@@ -290,8 +290,8 @@
               <div class="metric-label">美式 8 球 · 美式 9 球 · 15 红球斯诺克</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.16s">
-              <div class="metric-num"><span class="count-up" data-target="9">0</span><span class="metric-unit">款小游戏</span></div>
-              <div class="metric-label">擂台车轮战抢序 · 举牌打分与开局竞猜</div>
+              <div class="metric-num"><span class="count-up" data-target="40">0</span><span class="metric-unit">项成就</span></div>
+              <div class="metric-label">六大分类生涯体系 · 弑神者金紫动态框</div>
             </div>
             <div class="metric-item reveal" style="--delay: 0.24s">
               <div class="metric-num"><span class="count-up" data-target="36">0</span><span class="metric-unit">款限定</span></div>
@@ -624,28 +624,46 @@
           </div>
 
           <div class="bento-grid">
-            <!-- New v1.2.3 Headline Featured Card -->
+            <!-- New v1.5.0 Headline Featured Card -->
             <article class="bento-card bento-span-2 spotlight-card reveal">
-              <div class="bento-badge gold">v1.2.3 焕新 · 36 款 3D 精品商店 &amp; 装备熟练度开场仪式</div>
-              <h3>36 款高定球杆 / 球桌 / 弹幕皮肤。<br />凭熟练度与价值角逐联机开场「全场最佳」。</h3>
+              <div class="bento-badge gold">v1.5.0 重磅 · 极限大师 AI · 40 项生涯成就 · 弑神者</div>
+              <h3>挑战第五档「极限大师 · 极光球王」。<br />40 项生涯成就与「弑神者」金紫流光动态框。</h3>
               <p>
-                <strong>3D 精品商店</strong>全面扩充至 36 款高辨识度限定外观（球杆、艺术桌面与飘屏弹幕各 12 款，内嵌独立 360° 实景展台）；
-                全新引入<strong>台呢 &amp; 球杆独立熟练度系统（0～100）</strong>与<strong>联机电影级 3D 开场仪式</strong>：赛前按熟练度 70% + 装备价值 30% 综合评出「全场最佳台呢」与「全场最佳球杆」，配观众欢呼与可独立开关的大厅掌声，低价经典装备凭高熟练度同样能艳惊全场！
+                全新 <strong>极限大师 AI</strong> 引入 480Hz 多杆进攻预演与 450ms Web Worker 后台深搜，能主动规划母球走位、组合翻袋与借库解球；
+                <strong>生涯成就系统</strong>由 10 项大扩容至 <strong>40 项六大分类</strong>（支持筛选、进度条与历史数据自动解锁），首次击败极限大师即可解锁<strong>「弑神者 · God Slayer」</strong>专属金紫流光动态头像框并最高斩获 <strong>2000 金币</strong>！
               </p>
               <div class="bento-tags">
-                <span>36 款高定皮肤商店</span>
-                <span>联机 3D 电影开场仪式</span>
-                <span>单件装备熟练度系统</span>
-                <span>Android Keystore 防篡改</span>
+                <span>极限大师 480Hz 多杆预演</span>
+                <span>40 项六大分类生涯成就</span>
+                <span>弑神者金紫动态头像框</span>
+                <span>联机 4×AI 独立难度阵容</span>
               </div>
+            </article>
+
+            <!-- Card: 36-Skin 3D Shop & Opening Ceremony -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.04s">
+              <div class="bento-icon">🛍️</div>
+              <h3>36 款 3D 商店 · 装备熟练度与开场仪式</h3>
+              <p>
+                36 款高定球杆、艺术台呢与流光弹幕配独立 360° 展台；全系球杆升级各向异性枫木/碳纤高精纹理，单件装备积累 0～100 熟练度，联机开场电影级运镜评选「全场最佳」。
+              </p>
+            </article>
+
+            <!-- Card: 30-Expression 3D Avatars -->
+            <article class="bento-card spotlight-card reveal" style="--delay: 0.08s">
+              <div class="bento-icon">😎</div>
+              <h3>6 大 3D 球手焕新 · 30 种动态表情</h3>
+              <p>
+                全面重塑笑脸、墨镜、恶魔、牛仔、机甲、橘猫 6 大立体角色，每款配备常态/蓄力/进球/犯规/获胜 5 种独立表情，叠加立体皇冠、弧形恶魔角、曲面墨镜抬起与情绪摆头细节。
+              </p>
             </article>
 
             <!-- Card: King of the Hill & 9 Mini-Games -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.06s">
               <div class="bento-icon">🏆</div>
-              <h3>9 款抢序小游戏 · 擂台举牌与竞猜</h3>
+              <h3>擂台车轮战 · 自定义 AI 阵容与举牌冻结</h3>
               <p>
-                局域网建房支持随时加 AI 开擂台车轮战，赛前用 9 款台球小游戏抢上场顺序；观战席可开局押币竞猜、点开举牌即时冻结选手出杆，支持 6 档评分（含 3.0「😬 离谱」）触发真实欢呼/嘘声/哄笑与 BGM 智能避让（设置页可按档独立调节音量、时长与试听），还能发右向左飘屏弹幕为好球喝彩。
+                局域网房主可自由添加最多 4 名独立难度 AI（含极限大师）开打擂台赛，赛前 9 款小游戏抢序；观战席押币竞猜、点开举牌即时冻结出杆，6 档评分触发实录欢呼/嘘声/哄笑与飘屏弹幕。
               </p>
             </article>
 
@@ -654,16 +672,16 @@
               <div class="bento-icon">🧩</div>
               <h3>3D 残局编辑器 · PB1 分享码 · 每日一题</h3>
               <p>
-                全新 <strong>v1.2.1 残局工坊</strong>：在 3D 球台上自由拖拽摆球、设置目标/障碍球与特殊规则，试打验证后一键生成 <code>PB1-...</code> 分享码或网页直达链接发给好友挑战；同时包含 15 关官方案例、每日一题与回放一键接管！
+                在 3D 球台上自由拖拽摆球、设置目标/障碍球与特殊规则，试打验证后一键生成 <code>PB1-...</code> 分享码或网页直达链接发给好友挑战；同时包含 15 关官方案例、每日一题与回放一键接管！
               </p>
             </article>
 
-            <!-- Card: Three Rule Variants & Grandmaster AI -->
+            <!-- Card: Three Rule Variants & Extreme Master AI -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.04s">
               <div class="bento-icon">🎱</div>
-              <h3>8 球 / 9 球 / 斯诺克 + 超级大师 AI</h3>
+              <h3>8 球 / 9 球 / 斯诺克 · 五档智能 AI</h3>
               <p>
-                一应俱全三大台球规则（含 9 球 Push Out 战术与 15 红球斯诺克 147 完整计分），配四档智能 AI（最高档 Web Worker 异步深度搜索）、可切换的锦标赛/恐龙 3D 裁判，以及 6 首离线爵士/电子完整背景音乐（支持全部轮播、单曲循环与交叉淡入淡出）。
+                一应俱全三大台球规则（含 9 球 Push Out 战术与 15 红球斯诺克 147 完整计分），内置新手、进阶、大师、超级大师到极限大师五档 AI，且对战奖励全面升级并由 Keystore 金库防篡改保护。
               </p>
             </article>
 
@@ -676,12 +694,12 @@
               </p>
             </article>
 
-            <!-- Card: Zero-asset Web Audio & BGM -->
+            <!-- Card: 6-Track Offline BGM & 5-Channel Audience Mixer -->
             <article class="bento-card spotlight-card reveal" style="--delay: 0.16s">
-              <div class="bento-icon">🔊</div>
-              <h3>程序化 Web Audio 物理音效与爵士 BGM</h3>
+              <div class="bento-icon">🎵</div>
+              <h3>6 曲离线 BGM &amp; 5 路观众反应混音台</h3>
               <p>
-                不依赖臃肿音频资源包，纯靠 Web Audio API 实时物理合成酚醛球撞击、库边闷响、落袋与连进五声音阶，并内置爵士酒廊 / Lo-Fi / 赛事专注三套程序化背景音乐。
+                内置 6 首爵士/波萨诺瓦/电子/萨克斯完整离线原声（全部轮播、单曲循环与交叉淡入淡出）及 4 条长时长实录欢呼/嘘声/哄笑，支持 BGM 智能避让与 5 路独立音量、时长及本机试听。
               </p>
             </article>
 
@@ -718,10 +736,10 @@
           <div class="lan-steps-grid">
             <div class="lan-step-card spotlight-card reveal">
               <div class="lan-step-num">01</div>
-              <h3>一键建房 · 可加 AI 擂台</h3>
+              <h3>一键建房 · 自定义 AI 阵容</h3>
               <p>
                 Android 手机点击「创建我的房间」即在 <code>8765</code> 端口启动 WebSocket 服务端并广播房间码；
-                人数不够或单人想练擂台赛时，房主可直接点「➕ 增加 AI」凑桌开打！
+                内置独立 AI 管理面板，可自由增删最多 4 名 AI 并逐一指定五档难度（最高同时上阵 4 名极限大师）！
               </p>
             </div>
             <div class="lan-step-card spotlight-card reveal" style="--delay: 0.08s">
@@ -771,7 +789,7 @@
                   <li><strong>步进频率：</strong>480Hz 固定子步进（Fixed Sub-stepping），与瞄准影子预测引擎完全同源</li>
                   <li><strong>三大赛制：</strong>美式 8 球（含指定袋口）、美式 9 球（菱形摆球 + Push Out）、标准 15 红球斯诺克（彩球归位 + 147 计分）</li>
                   <li><strong>花式杆法：</strong>支持高杆 / 低杆 / 左右加塞 / 5°–65° 扎杆弧线（Masse）与腾空跳球（Jump Shot）</li>
-                  <li><strong>丰富单人：</strong>四档智能 AI（含 Web Worker 超级大师）、15 关残局闯关、离线每日一题、训练沙盒与走位教学</li>
+                  <li><strong>五档 AI 与单人：</strong>新手/进阶/大师/超级大师/极限大师（480Hz 多杆预演 + 450ms 后台预算）、40 项六大分类生涯成就、15 关残局、每日一题与训练沙盒</li>
                   <li><strong>回放工坊：</strong>全局自动保存最近 10 局确定性回放，支持慢放漫游、导出分享与任意一杆一键接管重打</li>
                 </ul>
               </div>
@@ -793,7 +811,7 @@
               <div class="spec-cat">原生 Android 与安全</div>
               <div class="spec-detail">
                 <ul>
-                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（版本：<code>v1.3.1</code> · <code>versionCode 14</code>）</li>
+                  <li><strong>应用包名：</strong><code>com.probilliards.pool</code>（版本：<code>v1.5.0</code> · <code>versionCode 17</code>）</li>
                   <li><strong>原生插件：</strong>Capacitor 6 + <code>LanMultiplayerPlugin</code>（局域网建房）+ <code>SecureWalletPlugin</code>（硬件加密金库）</li>
                   <li><strong>加密防篡改：</strong>Android 端采用 Android Keystore AES-256-GCM 硬件加密，Web 端采用不可导出 WebCrypto HMAC + 哈希链</li>
                   <li><strong>移动端适配：</strong>全新手机横屏双栏驾驶舱 UI、刘海屏安全区适配、屏幕常亮防息屏、Haptics 震动反馈</li>
@@ -936,23 +954,23 @@
               <div class="dl-card dl-card-apk spotlight-card">
                 <div class="dl-card-top">
                   <span class="dl-badge gold">ANDROID · NATIVE APK</span>
-                  <span class="dl-tag">v1.3.1</span>
+                  <span class="dl-tag">v1.5.0</span>
                 </div>
                 <h3>Android 原生客户端</h3>
                 <p>
                   包含内置 Java 局域网建房服务端、UDP 自动搜房、联机 3D 开场仪式与装备熟练度、Keystore 硬件加密金库、3D 残局编辑器与手机横屏驾驶舱 UI。
                 </p>
                 <ul class="dl-bullets">
-                  <li>安装包名：<code>Billiards-v1.3.1.apk</code>（约 25 MB，内置 6 首完整离线 BGM 与实录音效）</li>
+                  <li>安装包名：<code>Billiards-v1.5.0.apk</code>（约 25.5 MB，内置 6 首完整离线 BGM 与实录音效）</li>
                   <li>应用 ID：<code>com.probilliards.pool</code></li>
                   <li>系统要求：Android 7.0+（API 24+）</li>
                 </ul>
                 <div class="dl-btn-group">
                   <a
-                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Billiards-v1.3.1.apk"
+                    href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.5.0/Billiards-v1.5.0.apk"
                     class="cta-btn cta-gold full-width"
                   >
-                    <span>↓ 直接下载 Billiards-v1.3.1.apk</span>
+                    <span>↓ 直接下载 Billiards-v1.5.0.apk</span>
                   </a>
                   <a
                     href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases"
@@ -979,7 +997,7 @@
               <img src="./favicon.png" alt="Pro Billiards" class="footer-logo" />
               <div>
                 <div class="footer-brand-name">Pro Billiards</div>
-                <div class="footer-brand-sub">跨平台 3D 锦标赛台球（8球 · 9球 · 斯诺克）· v1.3.1</div>
+                <div class="footer-brand-sub">跨平台 3D 锦标赛台球（8球 · 9球 · 斯诺克）· v1.5.0</div>
               </div>
             </div>
             <p class="footer-bio">
@@ -992,8 +1010,8 @@
             <ul>
               <li><a href="./play.html">在线试玩</a></li>
               <li>
-                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Billiards-v1.3.1.apk">
-                  下载 v1.3.1 APK
+                <a href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.5.0/Billiards-v1.5.0.apk">
+                  下载 v1.5.0 APK
                 </a>
               </li>
               <li><a href="#lab">物理与皮肤实验室</a></li>
@@ -1067,10 +1085,10 @@
         </p>
         <div class="mobile-play-actions">
           <a
-            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.3.1/Billiards-v1.3.1.apk"
+            href="https://github.com/SHIIIN0MIYA/Pro-Billiards/releases/download/v1.5.0/Billiards-v1.5.0.apk"
             class="cta-btn cta-gold full-width"
           >
-            <span>↓ 下载 Android 客户端 (v1.3.1)</span>
+            <span>↓ 下载 Android 客户端 (v1.5.0)</span>
           </a>
           <button type="button" class="cta-btn cta-secondary full-width" id="btn-copy-play-url">
             <span>📋 复制试玩链接（发到电脑打开）</span>

@@ -123,6 +123,7 @@ export type LanMessage =
     }
   | {
       type: 'start-match';
+      aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
       showcase?: EquipmentShowcase;
       matchId?: string;
       p0ClientId: string;
@@ -142,6 +143,7 @@ export type LanMessage =
     }
   | {
       type: 'midgame-sync';
+      aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
       shotInProgress?: boolean;
       matchId?: string;
       judgeLimitPerMatch?: number;

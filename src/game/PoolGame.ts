@@ -28,6 +28,7 @@ import {
   loadCareerStats,
   saveCareerStats,
 } from './career/CareerManager';
+import type { AIWorkerRequest, AIWorkerResponse } from './ai/aiWorker';
 import { BilliardsAI, AIShotDecision } from './ai/BilliardsAI';
 import { SoundEngine } from './audio/SoundEngine';
 import { BGM_TRACK_LABELS, BgmTrack, restoreBgmTrack } from './audio/BgmEngine';
@@ -82,6 +83,7 @@ import {
   saveReplayRecord,
 } from './replay/ReplayManager';
 import {
+  AI_LABELS,
   AIDifficulty,
   EightBallRules,
   GameMode,
@@ -303,6 +305,8 @@ export class PoolGame {
     wasBreak: boolean;
   } | null = null;
   private rackHadOtherPlayerShot = false;
+  private allShotsCalled = true;
+  private lastCareerRack = '';
   public aimGuideMode: AimGuideMode = 'full';
   public avatarEmoji: AvatarEmoji = 'smile';
   public avatarHalo: AvatarHaloColor = 'gold';
@@ -510,6 +514,7 @@ export class PoolGame {
   private aiTargetAngle = 0;
   private aiWorker: Worker | null = null;
   private aiRequestId = 0;
+  private aiWatchdog?: number;
 
   // Keyboard charging state
   private keysHeld = new Set<string>();
@@ -587,6 +592,7 @@ export class PoolGame {
     };
 
     initMobileNativeUI();
+    evaluateCareerAchievements(this.careerStats);
     this.loadSavedNickname();
     this.bindKeyboard();
     this.walletUnsub = SecureWallet.subscribe((summary) => {
@@ -596,6 +602,8 @@ export class PoolGame {
     SecureWallet.init()
       .then(async (summary) => {
         this.walletSummary = summary;
+        // Backfill milestones from existing progress without a wall of toasts on upgrade.
+        evaluateCareerAchievements(this.careerStats);
         if (summary.tamperDetected) {
           this.callbacks.onToast('🛡️ 检测到本地奖励币数据异常篡改，已触发防篡改保护并重置！', 'foul');
         }
@@ -626,6 +634,10 @@ export class PoolGame {
       const savedHalo = localStorage.getItem('pro3dbilliards_avatar_halo') as AvatarHaloColor | null;
       if (savedHalo && ['gold', 'emerald', 'cyan', 'violet', 'crimson'].includes(savedHalo)) {
         this.avatarHalo = savedHalo;
+      }
+      const savedDifficulty = localStorage.getItem('pro3dbilliards_ai_difficulty');
+      if (savedDifficulty && Object.prototype.hasOwnProperty.call(AI_LABELS, savedDifficulty)) {
+        this.ai.difficulty = savedDifficulty as AIDifficulty;
       }
       const savedFmt = Number(localStorage.getItem('pro3dbilliards_match_format'));
       if (savedFmt === 1 || savedFmt === 3 || savedFmt === 5) {
@@ -923,7 +935,9 @@ export class PoolGame {
     this.currentRackId = `rack_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     this.currentRackShots = [];
     this.currentRackSaved = false;
+    this.lastStrikeMeta = null;
     this.rackHadOtherPlayerShot = false;
+    this.allShotsCalled = true;
   }
 
   private buildCurrentRackRecord(): MatchReplayRecord {
@@ -1279,7 +1293,18 @@ export class PoolGame {
   }
 
   public get equipment(): Equipment {
-    return this.mastery.profile(this.feltTheme, this.cueSkin);
+    return {
+      ...this.mastery.profile(this.feltTheme, this.cueSkin),
+      slayerFrame: this.careerStats.slayerFrame && this.careerStats.unlockedAchievements.includes('god_slayer'),
+    };
+  }
+
+  public toggleSlayerFrame(): void {
+    if (!this.careerStats.unlockedAchievements.includes('god_slayer')) return;
+    this.careerStats.slayerFrame = !this.careerStats.slayerFrame;
+    saveCareerStats(this.careerStats);
+    this.callbacks.onEquipmentChanged(this.equipment);
+    this.emitHud();
   }
 
   public setTestMastery(kind: EquipmentKind, value: number): void {
@@ -1378,6 +1403,7 @@ export class PoolGame {
   }
 
   public returnToMenu(): void {
+    this.cancelAISearch();
     this.stopIntro();
     this.setLocalJudgePickerOpen(false);
     this.activeJudgePickers.clear();
@@ -1460,6 +1486,7 @@ export class PoolGame {
   }
 
   public dispose(): void {
+    this.cancelAISearch();
     this.stopIntro();
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -1478,7 +1505,7 @@ export class PoolGame {
 
   public startNewMatch(mode: GameMode, difficulty?: AIDifficulty): void {
     if (this.isReplaying) this.exitInstantReplay();
-    this.aiRequestId++;
+    this.cancelAISearch();
     this.lastMatchCoinReward = null;
     this.currentMatchId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     this.isDailyChallenge = false;
@@ -1496,6 +1523,8 @@ export class PoolGame {
     this.spectateFastForward = false;
     this.arenaAiSpectators = [];
     this.playerIsAI = [false, mode === 'ai'];
+    if (difficulty) this.ai.difficulty = difficulty;
+    if (mode === 'ai' && this.ai.difficulty === 'extreme') this.ensureAIWorker();
     this.playerAiDifficulty = [this.ai.difficulty, this.ai.difficulty];
     this.activeCoachZone = null;
     this.scene.setPositionCoachZone(null);
@@ -1503,9 +1532,6 @@ export class PoolGame {
     this.cueLocked = false;
     this.scene.viewYawOffset = 0;
     this.persistCurrentRackReplay();
-    if (difficulty) {
-      this.ai.difficulty = difficulty;
-    }
     if (mode !== 'lan' && this.lanClient) {
       this.lanClient.disconnect().catch(() => {});
       this.lanClient = null;
@@ -1548,15 +1574,11 @@ export class PoolGame {
     ];
     this.playerAvatars = [
       this.avatarEmoji,
-      mode === 'ai' ? (difficulty === 'grandmaster' ? 'devil' : 'robot') : 'cool',
+      mode === 'ai' ? this.aiAvatar() : 'cool',
     ];
     this.playerHalos = [
       this.avatarHalo,
-      mode === 'ai' && difficulty === 'grandmaster'
-        ? 'crimson'
-        : this.avatarHalo === 'emerald'
-          ? 'cyan'
-          : 'emerald',
+      mode === 'ai' ? this.aiHalo() : this.avatarHalo === 'emerald' ? 'cyan' : 'emerald',
     ];
     this.remotePlayerFreePoses.clear();
     this.activePuzzle = null;
@@ -1701,7 +1723,7 @@ export class PoolGame {
     judgeLimitPerMatch?: number;
   }): void {
     if (this.isReplaying) this.exitInstantReplay();
-    this.aiRequestId++;
+    this.cancelAISearch();
     if (this.lanClient) {
       this.lanClient.disconnect().catch(() => {});
       this.lanClient = null;
@@ -1736,6 +1758,7 @@ export class PoolGame {
 
     this.playerIsAI = [opts.p0.isAI, opts.p1.isAI];
     this.playerAiDifficulty = [opts.p0.difficulty, opts.p1.difficulty];
+    if (this.playerAiDifficulty.includes('extreme')) this.ensureAIWorker();
     this.localPlayerIndex = !opts.p0.isAI ? 0 : !opts.p1.isAI ? 1 : -1;
     this.lanSeat = this.localPlayerIndex === 0 ? 'player0' : this.localPlayerIndex === 1 ? 'player1' : 'spectator';
     this.spectatorViewMode = 'follow';
@@ -2894,7 +2917,7 @@ export class PoolGame {
   ): void {
     this.stopIntro();
     this.lanClient = client;
-    this.aiRequestId++;
+    this.cancelAISearch();
     this.inMenu = false;
     this.lastMatchCoinReward = null;
     this.resetMatchJudgeState(opts?.judgeLimitPerMatch);
@@ -2913,9 +2936,11 @@ export class PoolGame {
     this.arenaModeActive = false;
     this.spectateFastForward = false;
     this.arenaAiSpectators = [];
-    const [ai0, ai1] = client.role === 'host' && opts?.aiSeats ? opts.aiSeats : [];
+    // Guests need seat metadata for rewards. Only the host runs the bots (isCurrentPlayerAI).
+    const [ai0, ai1] = opts?.aiSeats ?? [];
     this.playerIsAI = [Boolean(ai0), Boolean(ai1)];
     this.playerAiDifficulty = [ai0 ?? 'normal', ai1 ?? 'normal'];
+    if (client.role === 'host' && this.playerAiDifficulty.includes('extreme')) this.ensureAIWorker();
     this.activeCoachZone = null;
     this.scene.setPositionCoachZone(null);
     this.scene.setSelectedEditBall(null);
@@ -3024,6 +3049,7 @@ export class PoolGame {
     if (this.inMenu) {
       this.startLanMatch(mySeat, msg.p0Name, msg.p1Name, client, msg.p0ClientId, msg.p1ClientId, {
         joiningMidgame: true,
+        aiSeats: msg.aiSeats,
         p0Avatar: msg.p0Avatar,
         p1Avatar: msg.p1Avatar,
         p0Halo: msg.p0Halo,
@@ -3121,6 +3147,7 @@ export class PoolGame {
   ): Extract<LanMessage, { type: 'midgame-sync' }> {
     return {
       type: 'midgame-sync',
+      aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
       shotInProgress: this.phase === 'shooting' || this.lanWaitingForSync,
       matchId: this.currentMatchId,
       judgeLimitPerMatch: this.judgeLimitPerMatch,
@@ -3176,14 +3203,14 @@ export class PoolGame {
     if (this.inMenu || this.isReplaying || this.rules.ruleVariant !== 'snooker' || this.rules.mode === 'practice') {
       return;
     }
-    if (this.phase === 'game-over') return;
+    if (this.phase === 'game-over' || (!fromRemote && this.localPlayerIndex < 0)) return;
     const conceder =
       fromRemote && remotePlayerIdx !== undefined
         ? remotePlayerIdx
         : this.rules.mode === 'lan'
           ? Math.max(0, this.localPlayerIndex)
           : this.rules.mode === 'ai'
-            ? 0
+            ? this.localPlayerIndex
             : this.rules.currentPlayer;
     const winner = 1 - conceder;
 
@@ -3204,18 +3231,9 @@ export class PoolGame {
     this.scene.triggerArenaReaction('win');
     this.triggerPlayerMood(winner, 'win', 4.5);
     this.callbacks.onToast(`🏳️ ${this.rules.getPlayerName(conceder)} 认输，${this.rules.getPlayerName(winner)} 赢得本局！`, 'win');
+    this.settleCareerRack(winner, true);
     if (this.matchWinner !== null && this.rules.mode === 'lan') {
-      const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
-      if (wIdx === this.localPlayerIndex) {
-        SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
-          .then((res) => {
-            if (res.delta > 0) {
-              const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
-              this.notifyCoinGain(res.delta, res.balance, `局域网联机夺冠${fmtTag}`, Boolean(res.testMode), true);
-            }
-          })
-          .catch(() => {});
-      }
+      const wIdx = this.matchWinner === 1 ? 1 : 0;
       this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
     }
     this.emitHud();
@@ -3928,18 +3946,9 @@ export class PoolGame {
       this.phase = 'game-over';
       this.persistCurrentRackReplay(true);
       this.callbacks.onToast(msg.message, 'win');
-      // Claim LAN match win coin reward if local player won the full series!
+      this.settleCareerRack(msg.winner);
       if (this.matchWinner !== null) {
-        const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
-        if (wIdx === this.localPlayerIndex) {
-          SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
-            .then((res) => {
-              if (res.delta > 0) {
-                this.callbacks.onToast(`🪙 联机获胜奖励 +${res.delta} 奖励币！（余额 ${res.balance}）`, 'win');
-              }
-            })
-            .catch(() => {});
-        }
+        const wIdx = this.matchWinner === 1 ? 1 : 0;
         this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
       }
       this.emitHud();
@@ -3957,7 +3966,7 @@ export class PoolGame {
     this.lanBallInHand = msg.ballInHand;
     if (this.isCurrentPlayerAI()) {
       if (msg.awaitingPushOutDecision) {
-        this.resolvePushOutDecision(this.ai.decidePushOutResponse(this.physics, this.rules));
+        this.resolvePushOutDecision(this.currentAI().decidePushOutResponse(this.physics, this.rules));
       } else {
         this.beginAITurn(msg.ballInHand, msg.behindHeadString);
       }
@@ -3993,20 +4002,34 @@ export class PoolGame {
   }
 
   private getDifficultyLabel(): string {
-    return this.ai.difficulty === 'easy'
-      ? '新手 AI'
-      : this.ai.difficulty === 'grandmaster'
-        ? '超级大师 AI'
-        : this.ai.difficulty === 'pro'
-          ? '大师 AI'
-          : '进阶 AI';
+    return AI_LABELS[this.ai.difficulty] + ' AI';
+  }
+
+  private aiAvatar(): AvatarEmoji {
+    return ['extreme', 'grandmaster'].includes(this.ai.difficulty) ? 'devil' : 'robot';
+  }
+
+  private aiHalo(): AvatarHaloColor {
+    if (this.ai.difficulty === 'extreme') return 'gold';
+    if (this.ai.difficulty === 'grandmaster') return 'crimson';
+    return this.avatarHalo === 'emerald' ? 'cyan' : 'emerald';
   }
 
   public setDifficulty(diff: AIDifficulty): void {
     this.ai.difficulty = diff;
-    if (this.rules.mode === 'ai') {
-      this.playerAvatars[1] = diff === 'grandmaster' ? 'devil' : 'robot';
-      this.playerHalos[1] = diff === 'grandmaster' ? 'crimson' : this.avatarHalo === 'emerald' ? 'cyan' : 'emerald';
+    try {
+      localStorage.setItem('pro3dbilliards_ai_difficulty', diff);
+    } catch {}
+    if (diff === 'extreme') this.ensureAIWorker();
+    if (this.rules.mode === 'ai' && !this.arenaModeActive) {
+      // A last-shot difficulty change must not upgrade a win to a higher tier.
+      const beforeBreak = this.rackNumber === 1 && !this.currentRackShots.length;
+      const tiers = Object.keys(AI_LABELS);
+      if (beforeBreak || tiers.indexOf(diff) < tiers.indexOf(this.playerAiDifficulty[1])) {
+        this.playerAiDifficulty[1] = diff;
+      }
+      this.playerAvatars[1] = this.aiAvatar();
+      this.playerHalos[1] = this.aiHalo();
     }
     this.emitHud();
   }
@@ -4655,7 +4678,10 @@ export class PoolGame {
       shooterIndex: shooterIdx,
       wasBreak: this.rules.isBreakShot,
     };
-    if (shooterIdx !== (this.rules.mode === 'lan' ? this.localPlayerIndex : 0)) {
+    if (this.callPocketMode !== 'all') this.allShotsCalled = false;
+    const runOutShooter = this.rules.mode === 'pvp'
+      ? (this.currentRackShots[0]?.shooterIndex ?? shooterIdx) : this.localPlayerIndex;
+    if (shooterIdx !== runOutShooter) {
       this.rackHadOtherPlayerShot = true;
     }
     this.currentRackShots.push({
@@ -4687,6 +4713,60 @@ export class PoolGame {
     this.cueLocked = false;
     this.scene.viewYawOffset = 0;
     this.emitHud();
+  }
+
+  /** Both local decisions and remote state sync can close a rack. Record it only once. */
+  private settleCareerRack(winner: number, conceded = false): void {
+    const { mode, ruleVariant } = this.rules;
+    const key = this.currentMatchId + '/' + this.rackNumber;
+    if (mode === 'practice' || mode === 'puzzle' || this.isReplaying || this.localPlayerIndex < 0 ||
+        this.playerIsAI[this.localPlayerIndex] || this.lastCareerRack === key) return;
+    this.lastCareerRack = key;
+    const localWon = mode === 'pvp' || winner === this.localPlayerIndex;
+    const vsAI = mode !== 'pvp' && this.playerIsAI[1 - winner];
+    const stats = this.careerStats;
+    stats.matchesPlayed++;
+    if (localWon) {
+      stats.matchesWon++;
+      if (ruleVariant === 'snooker') stats.snookerWins++;
+      else {
+        if (ruleVariant === '9ball') {
+          stats.nineBallWins++;
+          if (this.lastStrikeMeta?.wasBreak && this.lastStrikeMeta.shooterIndex === winner &&
+              this.physics.telemetry.pocketedBallIds.includes(9)) stats.goldenBreaks++;
+        } else stats.eightBallWins++;
+        if (this.allShotsCalled && this.callPocketMode === 'all' && this.currentRackShots.length) stats.calledWins++;
+      }
+      if (!conceded && !this.rackHadOtherPlayerShot && this.lastStrikeMeta?.shooterIndex === winner) stats.runOutCount++;
+      if (this.matchWinner === winner) {
+        if (mode === 'lan' && !vsAI) stats.lanWins++;
+        if (this.matchFormat === 5) stats.bestOfFiveWins++;
+        if (this.matchFormat > 1 && this.matchScores[1 - winner] === 0) stats.sweeps++;
+      }
+    }
+    this.checkAndToastAchievements();
+    if (!localWon || this.matchWinner !== winner) return;
+
+    const id = this.currentMatchId;
+    const format = this.matchFormat;
+    const tier = this.playerAiDifficulty[1 - winner];
+    const label = vsAI ? `击败${AI_LABELS[tier]} AI` : mode === 'lan' ? '局域网联机夺冠' : '双人同屏对局奖励';
+    const reward = vsAI
+      ? SecureWallet.claimAiWinReward(tier, format, id)
+      : SecureWallet.claimPvpWinReward(mode === 'lan' ? 'lan' : 'pvp', format, id);
+    reward.then(res => {
+      if (!res.delta) {
+        if (res.message) this.callbacks.onToast(res.message, 'info');
+        return;
+      }
+      if (vsAI && !res.testMode) {
+        if (!stats.defeatedAI.includes(tier)) stats.defeatedAI = [...stats.defeatedAI, tier];
+        this.checkAndToastAchievements();
+      }
+      const bonus = vsAI && tier === 'extreme' && !res.testMode && res.extremeWins === 1;
+      const note = label + (format > 1 ? ' · Bo' + format : '') + (bonus ? ' · 含弑神者首胜 1000' : '');
+      this.notifyCoinGain(res.delta, res.balance, note, Boolean(res.testMode), id === this.currentMatchId);
+    }).catch(() => this.callbacks.onToast('比赛奖励结算失败，请检查本机存储', 'foul'));
   }
 
   private handleShotFinished(): void {
@@ -4763,16 +4843,14 @@ export class PoolGame {
       this.triggerPlayerMood(prevShooter, 'happy', 2.2);
     }
 
-    // Record v1.5.0 Career Statistics & evaluate 10 Achievements
     const isLocalHumanShot =
-      this.rules.mode === 'pvp' ||
-      this.rules.mode === 'practice' ||
-      (this.rules.mode === 'ai' && prevShooter === 0) ||
-      (this.rules.mode === 'lan' && prevShooter === this.localPlayerIndex);
+      this.rules.mode === 'pvp' || this.rules.mode === 'practice' ||
+      (prevShooter === this.localPlayerIndex && !this.playerIsAI[prevShooter]);
     const pottedObjIds = this.physics.telemetry.pocketedBallIds.filter((id) => id !== 0);
     let careerDirty = false;
     if (isLocalHumanShot && !outcome.foul && pottedObjIds.length > 0) {
       this.careerStats.totalPottedBalls += pottedObjIds.length;
+      this.careerStats.bestSingleShot = Math.max(this.careerStats.bestSingleShot, pottedObjIds.length);
       const curStreak = this.rules.streaks[prevShooter] || 0;
       if (curStreak > this.careerStats.bestStreak) {
         this.careerStats.bestStreak = curStreak;
@@ -4798,30 +4876,8 @@ export class PoolGame {
       careerDirty = true;
     }
     if (outcome.winner !== null && this.rules.mode !== 'practice') {
-      this.careerStats.matchesPlayed++;
-      const localWon =
-        this.rules.mode === 'pvp' ||
-        (this.rules.mode === 'ai' && outcome.winner === 0) ||
-        (this.rules.mode === 'lan' && outcome.winner === this.localPlayerIndex);
-      if (localWon) {
-        this.careerStats.matchesWon++;
-        if (this.rules.ruleVariant === 'snooker') {
-          this.careerStats.snookerWins++;
-        } else if (this.rules.ruleVariant === '9ball') {
-          this.careerStats.nineBallWins++;
-          if (this.lastStrikeMeta?.wasBreak) {
-            this.careerStats.goldenBreaks++;
-          }
-        } else {
-          this.careerStats.eightBallWins++;
-        }
-        if (!this.rackHadOtherPlayerShot) {
-          this.careerStats.runOutCount++;
-        }
-      }
-      careerDirty = true;
-    }
-    if (careerDirty) {
+      this.settleCareerRack(outcome.winner);
+    } else if (careerDirty) {
       this.checkAndToastAchievements();
     }
 
@@ -4892,57 +4948,13 @@ export class PoolGame {
       this.winReason = outcome.winReason;
       this.persistCurrentRackReplay(true);
       this.callbacks.onToast(outcome.message, 'win');
-      // Tamper-resistant coin rewards on match victory (AI tier / LAN / Local PvP)
-      if (this.matchWinner !== null && this.rules.mode !== 'practice') {
-        const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
-        if (this.rules.mode === 'ai') {
-          if (wIdx === this.localPlayerIndex && !this.playerIsAI[wIdx]) {
-            const defeatedDiff = this.playerAiDifficulty[1 - wIdx] ?? this.ai.difficulty;
-            const diffName =
-              defeatedDiff === 'grandmaster'
-                ? '超级大师 AI'
-                : defeatedDiff === 'pro'
-                  ? '大师 AI'
-                  : defeatedDiff === 'normal'
-                    ? '进阶 AI'
-                    : '新手 AI';
-            const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
-            SecureWallet.claimAiWinReward(defeatedDiff, this.matchFormat, this.currentMatchId)
-              .then((res) => {
-                if (res.delta > 0) {
-                  this.notifyCoinGain(res.delta, res.balance, `击败${diffName}${fmtTag}`, Boolean(res.testMode), true);
-                }
-              })
-              .catch(() => {});
-          }
-          if (this.arenaModeActive) {
-            this.triggerArenaAiSpectatorJudges(outcome, pottedObjIds.length);
-            this.callbacks.onArenaMatchFinished?.(this.currentMatchId, wIdx);
-          }
+      if (this.matchWinner !== null) {
+        const wIdx = this.matchWinner === 1 ? 1 : 0;
+        if (this.arenaModeActive) {
+          this.triggerArenaAiSpectatorJudges(outcome, pottedObjIds.length);
+          this.callbacks.onArenaMatchFinished?.(this.currentMatchId, wIdx);
         } else if (this.rules.mode === 'lan') {
-          const wIdx: 0 | 1 = this.matchWinner === 1 ? 1 : 0;
-          if (wIdx === this.localPlayerIndex) {
-            const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
-            SecureWallet.claimPvpWinReward('lan', this.matchFormat, this.currentMatchId)
-              .then((res) => {
-                if (res.delta > 0) {
-                  this.notifyCoinGain(res.delta, res.balance, `局域网联机夺冠${fmtTag}`, Boolean(res.testMode), true);
-                }
-              })
-              .catch(() => {});
-          }
           this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
-        } else if (this.rules.mode === 'pvp') {
-          const fmtTag = this.matchFormat > 1 ? ` · Bo${this.matchFormat}` : '';
-          SecureWallet.claimPvpWinReward('pvp', this.matchFormat, this.currentMatchId)
-            .then((res) => {
-              if (res.delta > 0) {
-                this.notifyCoinGain(res.delta, res.balance, `双人同屏对局奖励${fmtTag}`, Boolean(res.testMode), true);
-              } else if (res.message) {
-                this.callbacks.onToast(`🪙 ${res.message}`, 'info');
-              }
-            })
-            .catch(() => {});
         }
       }
       this.emitHud();
@@ -4979,7 +4991,7 @@ export class PoolGame {
         this.emitHud();
         setTimeout(() => {
           if (this.inMenu || !this.rules.awaitingPushOutDecision) return;
-          const choice = this.ai.decidePushOutResponse(this.physics, this.rules);
+          const choice = this.currentAI().decidePushOutResponse(this.physics, this.rules);
           this.resolvePushOutDecision(choice);
         }, 900);
       } else if (isRemoteTurn) {
@@ -5167,6 +5179,7 @@ export class PoolGame {
     // Record Career stats for legal Puzzle pots (Masse / Jump / Bank / Total Pots)
     if (pottedTargetsThisShot.length > 0) {
       this.careerStats.totalPottedBalls += pottedTargetsThisShot.length;
+      this.careerStats.bestSingleShot = Math.max(this.careerStats.bestSingleShot, pottedTargetsThisShot.length);
       if (this.lastStrikeMeta) {
         if (this.lastStrikeMeta.elevationDeg >= 20 && Math.abs(this.lastStrikeMeta.spinX) >= 0.25) {
           this.careerStats.massePots++;
@@ -5232,6 +5245,7 @@ export class PoolGame {
         SecureWallet.claimDailyReward(this.dailyChallengeDateKey, stars)
           .then((res) => {
             if (res.delta > 0) {
+              this.checkAndToastAchievements();
               const streakStr = res.dailyStreak > 1 ? ` · 连胜 ${res.dailyStreak} 天` : '';
               this.notifyCoinGain(
                 res.delta,
@@ -5312,23 +5326,25 @@ export class PoolGame {
     this.emitHud();
   }
 
+  private cancelAISearch(): void {
+    this.aiRequestId++;
+    if (this.aiWatchdog !== undefined) {
+      window.clearTimeout(this.aiWatchdog);
+      this.aiWatchdog = undefined;
+      this.aiWorker?.terminate();
+      this.aiWorker = null;
+    }
+  }
+
   private ensureAIWorker(): Worker | null {
     if (this.aiWorker) return this.aiWorker;
     if (typeof Worker === 'undefined') return null;
     try {
       const worker = new Worker(new URL('./ai/aiWorker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<{ requestId: number; decision: AIShotDecision }>) => {
-        const data = e.data;
-        if (!data || data.requestId !== this.aiRequestId) return;
-        if (this.phase !== 'ai-thinking' || this.inMenu || this.isReplaying) return;
-        this.applyAIDecision(data.decision);
-      };
+      // A preloaded worker can fail before its first request (e.g. a restricted WebView).
       worker.onerror = () => {
-        // Gracefully fall back to main thread if worker ever fails in a restricted WebView
-        try {
-          worker.terminate();
-        } catch {}
-        this.aiWorker = null;
+        worker.terminate();
+        if (this.aiWorker === worker) this.aiWorker = null;
       };
       this.aiWorker = worker;
       return worker;
@@ -5364,24 +5380,56 @@ export class PoolGame {
     this.emitHud();
   }
 
+  private currentAI(): BilliardsAI {
+    if (!this.arenaModeActive && this.rules.mode !== 'lan') return this.ai;
+    // Room bots have their own levels. Keep the solo setting unchanged.
+    const bot = new BilliardsAI();
+    bot.difficulty = this.playerAiDifficulty[this.rules.currentPlayer === 1 ? 1 : 0];
+    return bot;
+  }
+
   private beginAITurn(hasBallInHand: boolean, behindHeadString: boolean): void {
-    const activeIdx: 0 | 1 = this.rules.currentPlayer === 1 ? 1 : 0;
-    if (this.arenaModeActive || this.rules.mode === 'lan') {
-      this.ai.difficulty = this.playerAiDifficulty[activeIdx];
-    }
+    const ai = this.currentAI();
     this.phase = 'ai-thinking';
     this.aiPendingDecision = null;
     this.aiStage = 'thinking';
     this.aiTimer = 0.42;
     this.cueLocked = false;
     this.scene.viewYawOffset = 0;
-    const reqId = ++this.aiRequestId;
-
+    this.cancelAISearch();
+    const reqId = this.aiRequestId;
     const worker = this.ensureAIWorker();
-    if (worker) {
+    const finish = (decision?: AIShotDecision) => {
+      if (reqId !== this.aiRequestId) return;
+      this.aiRequestId++;
+      window.clearTimeout(this.aiWatchdog);
+      this.aiWatchdog = undefined;
+      if (worker) {
+        worker.onmessage = worker.onerror = worker.onmessageerror = null;
+        if (!decision) {
+          worker.terminate();
+          this.aiWorker = null;
+        }
+      }
+      if (this.phase !== 'ai-thinking' || this.inMenu || this.isReplaying) return;
+      // Never run a physics search on the render thread, even in restricted WebViews.
+      this.applyAIDecision(decision ?? ai.quickShot(this.physics, this.rules, hasBallInHand, behindHeadString));
+    };
+    this.emitHud();
+    if (!worker) {
+      finish();
+      return;
+    }
+    worker.onmessage = (e: MessageEvent<AIWorkerResponse>) => {
+      if (e.data?.requestId === reqId) finish(e.data.decision);
+    };
+    worker.onerror = worker.onmessageerror = () => finish();
+    this.aiWatchdog = window.setTimeout(() => finish(), ai.difficulty === 'extreme' ? 1500 : 3500);
+    try {
       worker.postMessage({
+        callPocketMode: this.callPocketMode,
         requestId: reqId,
-        difficulty: this.ai.difficulty,
+        difficulty: ai.difficulty,
         hasBallInHand,
         behindHeadString,
         balls: this.physics.balls.map((b) => ({
@@ -5405,19 +5453,12 @@ export class PoolGame {
           snookerTargetPhase: this.rules.snookerTargetPhase,
           snookerScores: [this.rules.snookerScores[0], this.rules.snookerScores[1]],
           snookerBreak: this.rules.snookerBreak,
+          consecutiveFouls: [...this.rules.consecutiveFouls],
         },
-      });
-      this.emitHud();
-      return;
+      } satisfies AIWorkerRequest);
+    } catch {
+      finish();
     }
-
-    // Fallback when Worker is unavailable: defer via micro-timeout so the current frame renders smoothly first
-    window.setTimeout(() => {
-      if (reqId !== this.aiRequestId || this.phase !== 'ai-thinking' || this.inMenu || this.isReplaying) return;
-      const decision = this.ai.chooseShot(this.physics, this.rules, hasBallInHand, behindHeadString);
-      this.applyAIDecision(decision);
-    }, 16);
-    this.emitHud();
   }
 
   private updateAI(dt: number): void {

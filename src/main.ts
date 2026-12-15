@@ -20,6 +20,7 @@ import {
 } from './game/constants';
 import {
   ACHIEVEMENTS,
+  ACHIEVEMENT_CATEGORIES,
   isArenaThemeUnlocked,
   isCueSkinUnlocked,
 } from './game/career/CareerManager';
@@ -70,7 +71,7 @@ import {
   ShopItemDef,
 } from './game/shop/ShopCatalog';
 import { ShopPreview3D } from './game/ui/ShopPreview3D';
-import { AIDifficulty, GameMode } from './game/rules/EightBallRules';
+import { AI_LABELS, AIDifficulty, GameMode } from './game/rules/EightBallRules';
 
 const container = document.getElementById('canvas-container')!;
 
@@ -93,6 +94,9 @@ const careerModalCount = document.getElementById('career-modal-count')!;
 const careerStatsGrid = document.getElementById('career-stats-grid')!;
 const careerUnlockSelector = document.getElementById('career-unlock-selector')!;
 const achievementGrid = document.getElementById('achievement-grid')!;
+const achievementFilters = document.getElementById('achievement-filters')!;
+const careerOverview = document.getElementById('career-overview')!;
+const hudFrames = [document.getElementById('p0-frame')!, document.getElementById('p1-frame')!];
 const btnPlayAi = document.getElementById('btn-play-ai')!;
 const btnPlayLan = document.getElementById('btn-play-lan')!;
 const btnPlayPvp = document.getElementById('btn-play-pvp')!;
@@ -331,7 +335,10 @@ const judgeFreezeBanner = document.getElementById('judge-freeze-banner')!;
 const lanKothQueue = document.getElementById('lan-koth-queue')!;
 const lanAiControls = document.getElementById('lan-ai-controls')!;
 const btnLanAddAi = document.getElementById('btn-lan-add-ai') as HTMLButtonElement;
-const btnLanRemoveAi = document.getElementById('btn-lan-remove-ai') as HTMLButtonElement;
+const lanBots = document.getElementById('lan-bots') as HTMLDialogElement;
+const lanBotsList = document.getElementById('lan-bots-list')!;
+const lanBotsAdd = document.getElementById('lan-bots-add')!;
+const btnLanManageAi = document.getElementById('btn-lan-manage-ai') as HTMLButtonElement;
 const lanJudgeLimitSelector = document.getElementById('lan-judge-limit-selector')!;
 const lanKothSelector = document.getElementById('lan-koth-selector')!;
 const lanMinigamePoolRow = document.getElementById('lan-minigame-pool-row')!;
@@ -677,19 +684,24 @@ function updateHud(snap: HudSnapshot): void {
   homeOverlay.classList.toggle('hidden', !snap.inMenu);
   gameHud.classList.toggle('hidden', snap.inMenu);
 
-  const diffLabel =
-    snap.difficulty === 'easy'
-      ? '新手'
-      : snap.difficulty === 'grandmaster'
-        ? '👑超级大师'
-        : snap.difficulty === 'pro'
-          ? '大师'
-          : '进阶';
+  const badge = snap.difficulty === 'extreme' ? '⚡' : snap.difficulty === 'grandmaster' ? '👑' : '';
+  const diffLabel = badge + AI_LABELS[snap.difficulty];
   homeAiTag.textContent = snap.matchFormat > 1 ? `${diffLabel}·Bo${snap.matchFormat}` : diffLabel;
-  homeAvatarIcon.textContent = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
+  const face = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
+  if (homeAvatarIcon.textContent !== face) homeAvatarIcon.textContent = face;
+  homeAvatarIcon.classList.toggle('slayer-frame', Boolean(snap.equipment.slayerFrame));
+  hudFrames.forEach((el, i) => {
+    const show = snap.equipment.slayerFrame && snap.localPlayerIndex === i && !snap.isReplaying;
+    el.classList.toggle('hidden', !show);
+    if (show && el.textContent !== face) el.textContent = face;
+  });
   homeReplayCount.textContent = String(snap.savedReplayCount);
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
-  homeCareerBadge.textContent = `${snap.unlockedAchievementCount}/${snap.totalAchievementCount}`;
+  const careerCount = `${snap.unlockedAchievementCount}/${snap.totalAchievementCount}`;
+  if (homeCareerBadge.textContent !== careerCount) {
+    homeCareerBadge.textContent = careerCount;
+    if (!careerModal.classList.contains('hidden')) renderCareerModal(snap);
+  }
   homePuzzleStars.textContent = `⭐ ${snap.puzzleTotalStars}/${snap.puzzleMaxStars}`;
   homeWalletBalance.textContent = snap.testModeActive ? '∞' : String(snap.walletBalance);
   btnHomeWallet.classList.toggle('is-test-mode', snap.testModeActive);
@@ -1635,6 +1647,7 @@ function isRoomHost(): boolean {
   return localHostRoomMode || lanClient.role === 'host';
 }
 
+const MAX_ROOM_AI = 4;
 const AI_ROSTER_POOL: Array<{
   clientId: string;
   name: string;
@@ -1646,6 +1659,7 @@ const AI_ROSTER_POOL: Array<{
   { clientId: 'ai_robot', name: '机械大师', difficulty: 'normal', avatarEmoji: 'robot', haloColor: 'cyan' },
   { clientId: 'ai_cowboy', name: '西部枪手', difficulty: 'easy', avatarEmoji: 'cowboy', haloColor: 'violet' },
   { clientId: 'ai_devil', name: '暗夜魔王', difficulty: 'grandmaster', avatarEmoji: 'devil', haloColor: 'crimson' },
+  { clientId: 'ai_extreme', name: '极光球王', difficulty: 'extreme', avatarEmoji: 'devil', haloColor: 'gold' },
 ];
 
 // Entrance Queue-Grabbing Mini-Game state
@@ -1718,7 +1732,7 @@ function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): v
     // Smart auto-fill: if local user stepped down from player0/player1 and an AI sits on the bench,
     // promote that AI onto the table so user can jump straight into VIP Spectate + Betting!
     if ((vacated === 'player0' || vacated === 'player1') && isRoomHost()) {
-      const benchAi = roomMembers.find((m) => m.role === 'spectator' && m.isAI);
+      const benchAi = roomMembers.find((m) => m !== member && m.role === 'spectator' && m.isAI);
       if (benchAi) {
         benchAi.role = vacated;
         kothQueue = kothQueue.filter((id) => id !== benchAi.clientId);
@@ -1775,32 +1789,27 @@ function renderRoomRoster(): void {
 
   const iconOf = (m?: LanRoomMember) =>
     (m?.avatarEmoji && AVATAR_EMOJIS[m.avatarEmoji]?.icon) || '😃';
-  const diffLabelMap: Record<AIDifficulty, string> = {
-    easy: '新手AI',
-    normal: '进阶AI',
-    pro: '大师AI',
-    grandmaster: '超级大师',
-  };
   const labelOf = (m: LanRoomMember) => {
     const suffix =
       m.clientId === lanClient.clientId
         ? ' (我)'
         : m.isAI
-          ? ` [${diffLabelMap[m.difficulty || 'normal']}]`
+          ? ` [${AI_LABELS[m.difficulty || 'normal']}]`
           : '';
-    return `${iconOf(m)} ${m.name}${suffix}`;
+    const icon = m.equipment?.slayerFrame ? '<span class="slayer-frame roster-frame">' + iconOf(m) + '</span>' : iconOf(m);
+    return icon + ' ' + escapeHtml(m.name + suffix);
   };
 
   rosterP0.classList.toggle('filled', Boolean(p0));
   rosterP1.classList.toggle('filled', Boolean(p1));
-  rosterP0Name.textContent = p0 ? labelOf(p0) : '等待选手入座…';
-  rosterP1Name.textContent = p1 ? labelOf(p1) : '等待选手入座…';
+  rosterP0Name.innerHTML = p0 ? labelOf(p0) : '等待选手入座…';
+  rosterP1Name.innerHTML = p1 ? labelOf(p1) : '等待选手入座…';
 
   if (specs.length === 0) {
     rosterSpecList.textContent = '暂无观战者';
   } else {
     rosterSpecList.innerHTML = specs
-      .map((s) => `<span class="spec-pill">${escapeHtml(labelOf(s))}</span>`)
+      .map((s) => `<span class="spec-pill">${labelOf(s)}</span>`)
       .join('');
   }
 
@@ -1830,14 +1839,15 @@ function renderRoomRoster(): void {
   const isHost = isRoomHost();
   lanAiControls.classList.toggle('hidden', !isHost);
   if (isHost) {
-    btnLanAddAi.disabled = aiCount >= AI_ROSTER_POOL.length;
+    btnLanAddAi.disabled = aiCount >= MAX_ROOM_AI;
     btnLanAddAi.style.opacity = btnLanAddAi.disabled ? '0.45' : '1';
     btnLanAddAi.textContent =
-      aiCount >= AI_ROSTER_POOL.length
-        ? `🤖 AI 已满 (${aiCount}/${AI_ROSTER_POOL.length})`
-        : `➕ 增加 AI 球手 (${aiCount}/${AI_ROSTER_POOL.length})`;
-    btnLanRemoveAi.disabled = aiCount === 0;
-    btnLanRemoveAi.style.opacity = aiCount === 0 ? '0.45' : '1';
+      aiCount >= MAX_ROOM_AI
+        ? `🤖 AI 已满 (${aiCount}/${MAX_ROOM_AI})`
+        : `➕ 增加 AI 球手 (${aiCount}/${MAX_ROOM_AI})`;
+    if (lanBots.open) renderBotEditor();
+    btnLanManageAi.disabled = aiCount === 0;
+    btnLanManageAi.style.opacity = aiCount === 0 ? '0.45' : '1';
   }
 
   for (const selId of [
@@ -1886,6 +1896,7 @@ let roomBusy = false;
 let openBet: Extract<LanMessage, { type: 'bet-open' }> | null = null;
 
 function showRoomControls(inRoom: boolean): void {
+  if (!inRoom) lanBots.close();
   tabLanJoin.parentElement!.classList.toggle('hidden', inRoom);
   lanRoomLobby.classList.toggle('hidden', !inRoom);
   lanHostIdle.classList.toggle('hidden', inRoom);
@@ -1999,7 +2010,11 @@ const lanClient = new LanClient({
     if (msg.type === 'equipment') {
       if (lanClient.role === 'host') {
         const member = roomMembers.find(m => m.clientId === msg.clientId);
-        if (member) member.equipment = msg.equipment;
+        if (member) {
+          const frameChanged = Boolean(member.equipment?.slayerFrame) !== Boolean(msg.equipment.slayerFrame);
+          member.equipment = msg.equipment;
+          if (frameChanged && !lanMatchStarted) broadcastRosterFromHost();
+        }
       }
       return;
     }
@@ -2209,6 +2224,7 @@ const lanClient = new LanClient({
             ? 'player1'
             : 'spectator';
       game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId, {
+        aiSeats: msg.aiSeats,
         matchId: msg.matchId,
         showcase: msg.showcase,
         p0Avatar: msg.p0Avatar,
@@ -2351,6 +2367,7 @@ function openLanLobby(): void {
 }
 
 function closeLanLobby(disconnectIfWaiting: boolean): void {
+  lanBots.close();
   lanModal.classList.add('hidden');
   lanClient.stopDiscovery().catch(() => {});
   if (disconnectIfWaiting && game.inMenu) leaveLanRoom();
@@ -2455,13 +2472,12 @@ btnLanCreate.addEventListener('click', async () => {
   }
 });
 
-btnLanAddAi.addEventListener('click', () => {
-  if (!isRoomHost()) return;
-  const nextAi = AI_ROSTER_POOL.find((a) => !roomMembers.some((m) => m.clientId === a.clientId));
-  if (!nextAi) {
-    showToast('房间内 AI 球手已达上限（4 名）', 'info');
-    return;
-  }
+function addRoomAi(difficulty: AIDifficulty): void {
+  if (!isRoomHost() || roomMembers.filter((m) => m.isAI).length >= MAX_ROOM_AI) return;
+  // Prefer the original character for the level, but never reuse a seat's identity.
+  const available = AI_ROSTER_POOL.filter(a => !roomMembers.some(m => m.clientId === a.clientId));
+  const nextAi = available.find(a => a.difficulty === difficulty) ?? available[0];
+  if (!nextAi) return;
   const p0Taken = roomMembers.some((m) => m.role === 'player0');
   const p1Taken = roomMembers.some((m) => m.role === 'player1');
   const role: LanRoomMember['role'] = !p0Taken ? 'player0' : !p1Taken ? 'player1' : 'spectator';
@@ -2472,27 +2488,89 @@ btnLanAddAi.addEventListener('click', () => {
     avatarEmoji: nextAi.avatarEmoji,
     haloColor: nextAi.haloColor,
     isAI: true,
-    difficulty: nextAi.difficulty,
+    difficulty,
   });
   if (role === 'spectator') {
     kothEnabled = true;
     if (!kothQueue.includes(nextAi.clientId)) kothQueue.push(nextAi.clientId);
   }
-  showToast(`🤖 已添加 AI 球手「${nextAi.name}」进入${role === 'spectator' ? '观战候补席' : '参赛席'}`, 'good');
+  showToast(`🤖 已添加 AI 球手「${nextAi.name} · ${AI_LABELS[difficulty]}」进入${role === 'spectator' ? '观战候补席' : '参赛席'}`, 'good');
   broadcastRosterFromHost();
-});
-
-btnLanRemoveAi.addEventListener('click', () => {
-  if (!isRoomHost()) return;
-  for (let i = roomMembers.length - 1; i >= 0; i--) {
-    if (roomMembers[i].isAI) {
-      const removed = roomMembers.splice(i, 1)[0];
-      kothQueue = kothQueue.filter((id) => id !== removed.clientId);
-      showToast(`已移除 AI 球手「${removed.name}」`, 'info');
-      broadcastRosterFromHost();
-      return;
+}
+function renderBotEditor(): void {
+  const bots = roomMembers.filter(m => m.isAI);
+  const full = bots.length >= MAX_ROOM_AI;
+  const levels = Object.keys(AI_LABELS) as AIDifficulty[];
+  const row = (bot?: LanRoomMember) => {
+    const name = bot ? AVATAR_EMOJIS[bot.avatarEmoji || 'robot'].icon + ' ' + bot.name : '添加球手';
+    const el = document.createElement('div');
+    el.className = 'bot-row';
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', name);
+    const title = document.createElement('strong');
+    title.textContent = name;
+    const role = document.createElement('small');
+    role.textContent = !bot ? '点选难度加入' : bot.role === 'spectator' ? '观战候补' : bot.role === 'player0' ? '选手 1' : '选手 2';
+    title.appendChild(role);
+    el.appendChild(title);
+    for (const level of levels) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.level = level;
+      btn.textContent = AI_LABELS[level];
+      if (bot) btn.setAttribute('aria-pressed', String(bot.difficulty === level));
+      btn.onclick = () => {
+        if (!isRoomHost()) return;
+        if (!bot) {
+          addRoomAi(level);
+          lanBots.close();
+        } else if (roomMembers.includes(bot) && bot.difficulty !== level) {
+          bot.difficulty = level;
+          broadcastRosterFromHost();
+        }
+      };
+      el.appendChild(btn);
     }
-  }
+    if (bot) {
+      const remove = document.createElement('button');
+      remove.className = 'remove-bot';
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除' + bot.name);
+      remove.onclick = () => {
+        if (!isRoomHost() || !roomMembers.includes(bot)) return;
+        // Reuse the room's bench promotion rule before freeing an occupied seat.
+        if (bot.role !== 'spectator') assignDesiredRole(bot.clientId, 'spectator');
+        roomMembers = roomMembers.filter(m => m !== bot);
+        kothQueue = kothQueue.filter(id => id !== bot.clientId);
+        if (kothDefenderId === bot.clientId) {
+          kothDefenderId = null;
+          kothDefenderStreak = 0;
+        }
+        broadcastRosterFromHost();
+      };
+      el.appendChild(remove);
+    }
+    return el;
+  };
+  lanBotsAdd.replaceChildren(...(full ? [] : [row()]));
+  lanBotsList.replaceChildren(...bots.map(row));
+  document.getElementById('lan-bots-title')!.textContent = 'AI 球手 · 每人独立选档  ' + bots.length + '/' + MAX_ROOM_AI;
+}
+
+function openBotEditor(): void {
+  if (!isRoomHost()) return;
+  renderBotEditor();
+  lanBots.showModal();
+  lanBots.scrollTop = 0;
+}
+btnLanAddAi.addEventListener('click', openBotEditor);
+btnLanManageAi.addEventListener('click', openBotEditor);
+document.getElementById('lan-bots-done')!.addEventListener('click', () => lanBots.close());
+lanBots.addEventListener('click', e => {
+  if (e.target !== lanBots) return;
+  const rect = lanBots.getBoundingClientRect();
+  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) lanBots.close();
 });
 
 lanJudgeLimitSelector.addEventListener('click', (e) => {
@@ -2647,6 +2725,7 @@ function startLanMatchImmediatelyFromHost(matchId: string): void {
   broadcastRosterFromHost();
   lanClient.send({
     type: 'start-match',
+    aiSeats: [p0.isAI ? p0.difficulty : undefined, p1.isAI ? p1.difficulty : undefined],
     showcase,
     matchId,
     p0ClientId: p0.clientId,
@@ -5424,6 +5503,8 @@ puzzleGrid.addEventListener('click', (e) => {
 };
 
 // ==================== v1.5.0 CAREER STATS, ACHIEVEMENTS, CHALK & ARENA/QUALITY ====================
+let careerTab = '全部';
+const careerTabs = ['全部', ...ACHIEVEMENT_CATEGORIES, '未解锁', '数据'];
 function renderCareerModal(snap = game.getHudSnapshot()): void {
   const s = snap.careerStats;
   const winRate = s.matchesPlayed > 0 ? Math.round((s.matchesWon / s.matchesPlayed) * 100) : 0;
@@ -5442,13 +5523,23 @@ function renderCareerModal(snap = game.getHudSnapshot()): void {
   `;
 
   const unlockedSet = new Set(s.unlockedAchievements);
-  achievementGrid.innerHTML = ACHIEVEMENTS.map((ach) => {
+  const overview = careerTab === '数据';
+  careerOverview.classList.toggle('hidden', !overview);
+  achievementGrid.classList.toggle('hidden', overview);
+  achievementFilters.innerHTML = careerTabs.map(tab =>
+    '<button type="button" aria-pressed="' + (tab === careerTab) + '">' + tab + '</button>'
+  ).join('');
+  const filtered = ACHIEVEMENTS.filter(ach => careerTab === '全部' || ach.category === careerTab ||
+    (careerTab === '未解锁' && !unlockedSet.has(ach.id)));
+  if (overview) return;
+  achievementGrid.innerHTML = filtered.map((ach) => {
+    const featured = ach.id === 'god_slayer';
     const isDone = unlockedSet.has(ach.id);
     const prog = ach.progress(s, snap.puzzleTotalStars);
     const pct = Math.min(100, Math.round((prog.cur / Math.max(1, prog.target)) * 100));
     return `
-      <div class="achievement-card ${isDone ? 'unlocked' : ''}">
-        <div class="ach-icon">${ach.icon}</div>
+      <div class="achievement-card ${isDone ? 'unlocked' : ''} ${featured ? 'slayer-card' : ''}">
+        <div class="${featured ? 'slayer-frame' : 'ach-icon'}">${featured ? AVATAR_EMOJIS[snap.avatarEmoji].icon : ach.icon}</div>
         <div class="ach-body">
           <div class="ach-title-row">
             <span class="ach-title">${escapeHtml(ach.title)}</span>
@@ -5458,14 +5549,33 @@ function renderCareerModal(snap = game.getHudSnapshot()): void {
           ${ach.rewardText ? `<div class="ach-reward">🎁 ${escapeHtml(ach.rewardText)}</div>` : ''}
           <div class="ach-progress-track"><div class="ach-progress-fill" style="width:${isDone ? 100 : pct}%"></div></div>
         </div>
+        ${featured ? (isDone
+          ? `<button id="slayer-equip" type="button" aria-pressed="${s.slayerFrame}">${s.slayerFrame ? '卸下头像框' : '佩戴头像框'}</button>`
+          : '<span class="slayer-lock">首胜限定</span>') : ''}
       </div>`;
-  }).join('');
+  }).join('') || '<div class="ach-complete">🏆 全部成就已达成</div>';
 }
 
+achievementFilters.addEventListener('click', e => {
+  const button = (e.target as HTMLElement).closest('button');
+  if (!button) return;
+  careerTab = button.textContent!;
+  renderCareerModal();
+  achievementGrid.scrollTop = 0;
+});
+achievementGrid.addEventListener('click', e => {
+  if (!(e.target as HTMLElement).closest('#slayer-equip')) return;
+  game.toggleSlayerFrame();
+  if (isRoomHost() && roomMembers.length) broadcastRosterFromHost();
+  renderCareerModal();
+});
+
 btnHomeCareer.addEventListener('click', () => {
+  careerTab = '全部';
   game.sound.unlock();
   renderCareerModal();
   careerModal.classList.remove('hidden');
+  achievementGrid.scrollTop = 0;
 });
 btnCloseCareer.addEventListener('click', () => careerModal.classList.add('hidden'));
 careerModal.addEventListener('click', (e) => {

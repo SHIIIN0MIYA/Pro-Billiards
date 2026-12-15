@@ -4,6 +4,7 @@ import type { LanRoomMember } from '../net/LanClient';
 
 export type EquipmentKind = 'felt' | 'cue';
 export interface Equipment {
+  slayerFrame?: boolean;
   felt: FeltTheme;
   cue: CueSkin;
   feltMastery: number;

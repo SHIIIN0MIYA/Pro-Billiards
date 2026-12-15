@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { MatchFormat } from '../constants';
-import { AIDifficulty } from '../rules/EightBallRules';
+import { AI_LABELS, AIDifficulty } from '../rules/EightBallRules';
 import { getShopItemById, SHOP_CATALOG, SHOP_PRICE_MAP } from '../shop/ShopCatalog';
 
 export const TEST_MODE_INFINITE_COINS = 9_999_999;
@@ -26,6 +26,7 @@ export interface WalletSummary {
   storageBackend: 'android-keystore-aes256gcm' | 'webcrypto-indexeddb-hmac' | 'memory-fallback';
   claimedPuzzleStars: Record<string, number>;
   claimedDailyStars: Record<string, number>;
+  extremeWins?: number;
   ownedSkins: string[];
   recentLedger: WalletLedgerItem[];
   /** Pure RAM-only QA/Creator sandbox flag (never persisted; exit restores exact real vault) */
@@ -80,14 +81,7 @@ export function computePuzzleCoinTier(levelId: number, stars: number): number {
 }
 
 export function getAiWinCoinReward(difficulty: AIDifficulty, matchFormat: MatchFormat = 1): number {
-  const base =
-    difficulty === 'grandmaster'
-      ? 150
-      : difficulty === 'pro'
-        ? 85
-        : difficulty === 'normal'
-          ? 45
-          : 20;
+  const base = { easy: 20, normal: 45, pro: 85, grandmaster: 180, extreme: 500 }[difficulty];
   const mult = matchFormat === 5 ? 2.0 : matchFormat === 3 ? 1.5 : 1.0;
   return Math.round(base * mult);
 }
@@ -118,6 +112,7 @@ interface InternalVaultState {
   lastDailyClearDate: string;
   claimedPuzzleStars: Record<string, number>;
   claimedDailyStars: Record<string, number>;
+  extremeWins?: number;
   ownedSkins?: string[];
   localPvpDailyCount: Record<string, number>;
   pendingBets: Record<string, { amount: number; pick: 0 | 1; ts: number }>;
@@ -328,6 +323,8 @@ class WebSecureVault {
       canonicalRecord(st.localPvpDailyCount),
       canonicalRecord(st.pendingBets),
       getBrowserBindingSalt(),
+      // Omit the new suffix until the first win to preserve v1 wallet signatures.
+      ...(st.extremeWins ? ['extremeWins=' + st.extremeWins] : []),
     ].join('|');
   }
 
@@ -514,6 +511,7 @@ class WebSecureVault {
       storageBackend: this.backend,
       claimedPuzzleStars: { ...st.claimedPuzzleStars },
       claimedDailyStars: { ...st.claimedDailyStars },
+      extremeWins: st.extremeWins ?? 0,
       ownedSkins: Array.isArray(st.ownedSkins) ? [...st.ownedSkins] : [],
       recentLedger: st.ledger
         .slice(-25)
@@ -578,20 +576,20 @@ class WebSecureVault {
       if (st.processedIds.includes(dedupeKey)) {
         return this.toSummary(st, 0, true, '该对局奖励已结算');
       }
-      const delta = getAiWinCoinReward(difficulty, matchFormat);
+      let delta = getAiWinCoinReward(difficulty, matchFormat);
       st.processedIds.push(dedupeKey);
       if (st.processedIds.length > MAX_PROCESSED_IDS) {
         st.processedIds = st.processedIds.slice(-MAX_PROCESSED_IDS);
       }
-      const diffLabel =
-        difficulty === 'grandmaster'
-          ? '超级大师 AI'
-          : difficulty === 'pro'
-            ? '大师 AI'
-            : difficulty === 'normal'
-              ? '进阶 AI'
-              : '新手 AI';
+      const diffLabel = AI_LABELS[difficulty] + ' AI';
       await this.applyMutation(st, 'ai_win', dedupeKey, delta, `击败${diffLabel}获胜`);
+      if (difficulty === 'extreme') {
+        st.extremeWins = (st.extremeWins ?? 0) + 1;
+        if (st.extremeWins === 1) {
+          await this.applyMutation(st, 'achievement', 'god_slayer', 1000, '弑神者 · 极限大师首胜');
+          delta += 1000;
+        }
+      }
       await this.persist(st);
       return this.toSummary(st, delta, true);
     });

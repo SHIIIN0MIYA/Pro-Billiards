@@ -1,4 +1,4 @@
-import { BallGroup, RuleVariant } from '../constants';
+import { CallPocketMode, BallGroup, RuleVariant } from '../constants';
 import { BilliardsPhysics } from '../physics/BilliardsPhysics';
 import { AIDifficulty, EightBallRules, GameMode, PlayerGroup, SnookerTargetPhase } from '../rules/EightBallRules';
 import { AIShotDecision, BilliardsAI } from './BilliardsAI';
@@ -17,6 +17,7 @@ export interface SerializedBallForAI {
 export interface AIWorkerRequest {
   requestId: number;
   difficulty: AIDifficulty;
+  callPocketMode: CallPocketMode;
   hasBallInHand: boolean;
   behindHeadString: boolean;
   balls: SerializedBallForAI[];
@@ -31,6 +32,7 @@ export interface AIWorkerRequest {
     snookerTargetPhase: SnookerTargetPhase;
     snookerScores: [number, number];
     snookerBreak: number;
+    consecutiveFouls: [number, number];
   };
 }
 
@@ -69,23 +71,16 @@ self.onmessage = (e: MessageEvent<AIWorkerRequest>) => {
     tb.pocketTime = 0;
   }
 
-  workerRules.mode = req.rulesState.mode;
-  workerRules.ruleVariant = req.rulesState.ruleVariant;
-  workerRules.currentPlayer = req.rulesState.currentPlayer;
-  workerRules.playerGroups = [req.rulesState.playerGroups[0], req.rulesState.playerGroups[1]];
-  workerRules.isBreakShot = req.rulesState.isBreakShot;
-  workerRules.pushOutAvailable = req.rulesState.pushOutAvailable;
-  workerRules.pushOutActive = req.rulesState.pushOutActive;
-  workerRules.snookerTargetPhase = req.rulesState.snookerTargetPhase;
-  workerRules.snookerScores = [req.rulesState.snookerScores[0], req.rulesState.snookerScores[1]];
-  workerRules.snookerBreak = req.rulesState.snookerBreak;
+  workerRules.reset(req.rulesState.mode, undefined, req.rulesState.ruleVariant);
+  Object.assign(workerRules, req.rulesState);
 
   workerAI.difficulty = req.difficulty;
   const decision = workerAI.chooseShot(
     workerPhysics,
     workerRules,
     req.hasBallInHand,
-    req.behindHeadString
+    req.behindHeadString,
+    req.callPocketMode
   );
 
   const response: AIWorkerResponse = {
