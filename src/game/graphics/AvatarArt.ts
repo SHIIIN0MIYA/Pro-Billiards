@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { paintPlayerFace } from './PlayerSkins3D';
+import { isPlayerSkin, type PlayerSkin } from '../shop/PlayerSkins';
 import type { AvatarEmoji, AvatarMood } from '../constants';
 
 // Spend most of the horizontal texels on the face. The back of the head only
@@ -15,9 +17,10 @@ export function createAvatarHead(radius: number): THREE.SphereGeometry {
   return head;
 }
 
-const palette: Record<AvatarEmoji, [string,string,string,string]> = {
+const palette: Record<Exclude<AvatarEmoji, PlayerSkin>, [string,string,string,string]> = {
   smile: ['#fff18b', '#ffbc24', '#ee6822', '#512303'],
   cool: ['#ffe879', '#ffb322', '#e06415', '#3a1a13'],
+  eclipse: ['#765bba', '#261e55', '#100d25', '#06051a'],
   devil: ['#e6a1ff', '#a04de5', '#52209a', '#240e46'],
   cat: ['#ffcb61', '#ff9a32', '#ef592a', '#64251a'],
   cowboy: ['#ffdc77', '#f8a640', '#c55523', '#542218'],
@@ -29,6 +32,11 @@ export function getAvatarFaceTexture(kind: AvatarEmoji, mood: AvatarMood): THREE
   const key = kind + '/' + mood;
   const cached = faces.get(key);
   if (cached) return cached;
+  if (isPlayerSkin(kind)) {
+    const texture = paintPlayerFace(kind, mood);
+    faces.set(key,texture);
+    return texture;
+  }
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 384;
@@ -81,6 +89,18 @@ export function getAvatarFaceTexture(kind: AvatarEmoji, mood: AvatarMood): THREE
   const happy = mood === 'happy', win = mood === 'win', focus = mood === 'charge', shock = mood === 'shock';
   c.fillStyle = grad(-115,120,top,mid,bottom);
   c.fillRect(-151,-160,302,320);
+  if (kind === 'eclipse') {
+    // Inlaid gold mask and a starfield that wraps around the back of the sphere.
+    pair(() => {
+      for (let i = 0; i < 48; i++) oval(70+(i*31)%80,(i*53)%194-97,i%3*.47+.3,1,'#dfccffab');
+      fill('M8 -103 Q18 -46 91 -65 Q31 -44 0 -32 L0 -83',grad(-82,-32,'#fff8bb','#ffb74a'));
+      fill('M100 -44 Q76 14 44 30 L72 23 L38 57 Q96 27 100 -44',grad(-33,50,'#ffc85b','#ffefaa','#c87827'));
+      fill('M73 37 L61 57 L56 53 Z','#af86ff');
+      stroke('M5 86 Q58 78 110 12',2,'#f6b859');
+    });
+    fill('M0 -78 L13 -60 L0 -39 L-13 -60Z','#cfabff');
+    fill('M0 -75 L8 -60 L0 -45Z','#824aff');
+  }
   if (kind === 'cowboy') {
     c.fillStyle = grad(-65,-25,'#6f290bd9','#8c370e00');
     c.fillRect(-150,-105,300,80);
@@ -111,6 +131,24 @@ export function getAvatarFaceTexture(kind: AvatarEmoji, mood: AvatarMood): THREE
   }
 
   pair(side => {
+    if (kind === 'eclipse') {
+      const flame = focus ? '#ff784b' : '#ffd457';
+      c.shadowBlur = 9;
+      c.shadowColor = flame;
+      if (win) stroke('M15 -3 Q31 -34 49 -4',7,flame);
+      else if (happy) star(32,-10,18,flame);
+      else if (shock) {
+        oval(32,-9,18,22,flame);
+        oval(31,-10,10,15,ink);
+        oval(27,-16,4,5,'#fffcda');
+      } else {
+        fill('M10 -8 Q27 -13 58 -30 Q48 9 27 5 Q17 3 10 -8',grad(-22,7,'#ffffda',flame,'#ff792f'));
+        oval(31,-6,4,9,ink);
+        oval(28,-10,2,2,'#fffbe2');
+        stroke('M12 -19 Q33 -24 58 -41',focus ? 7 : 4,flame);
+      }
+      return;
+    }
     if (bot) {
       const led = focus ? '#ff8252' : '#55f5ff';
       c.shadowColor=led;
@@ -161,6 +199,9 @@ export function getAvatarFaceTexture(kind: AvatarEmoji, mood: AvatarMood): THREE
     stroke(teeth,6,ink);
     fill(teeth,'#fff6e6');
     stroke('M-23 39 Q0 30 23 39',2.5,'#a95244');
+  } else if (kind === 'eclipse' && mood === 'base') {
+    stroke('M-23 29 Q-4 44 27 21',4.5,'#ffde83');
+    fill('M-7 56 L0 67 L7 56 L0 48Z','#ffc550');
   } else if (cat && mood === 'base') {
     stroke('M-21 31 Q-9 45 0 25 Q9 45 21 31',4.5,ink);
     fill('M-10 17 Q0 11 10 17 Q0 34 -10 17','#702335');

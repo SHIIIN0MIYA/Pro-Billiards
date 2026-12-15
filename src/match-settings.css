@@ -1,0 +1,583 @@
+#settings-modal,
+#table-vote {
+  --mint: #5be5c5;
+  --divider: #ffffff12;
+  color: #f3f7ff;
+  font:
+    15px/1.45 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  z-index: 165;
+  pointer-events: auto;
+}
+#settings-modal [hidden] {
+  display: none !important;
+}
+.ms-card {
+  width: min(1140px, 100%);
+  height: min(610px, 100%);
+  border-radius: 21px;
+  overflow: hidden;
+  border: 1px solid #2b4059;
+  background: #101b2b;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-shadow: 0 14px 44px #050a15a8;
+}
+#settings-modal button,
+#table-vote button,
+#settings-modal select {
+  flex: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  margin: 0;
+  background: #202e44;
+  padding: 10px 16px;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  box-shadow: none;
+  min-height: 40px;
+  touch-action: manipulation;
+}
+#settings-modal button:enabled:active,
+#table-vote button:active {
+  filter: brightness(1.3);
+  transform: scale(0.98);
+}
+#settings-modal button:focus-visible,
+#table-vote button:focus-visible {
+  outline: 2px solid var(--mint);
+}
+#settings-modal :is(h2, h3, b, p),
+#table-vote :is(h2, p) {
+  margin: 0;
+}
+.ms-card header,
+.ms-card footer,
+.ms-body,
+.ms-row,
+.ms-card section label:not(.reaction-row label),
+.ms-card h3,
+.ms-card nav button,
+#ms-players,
+#ms-players > div,
+.ms-card .bgm-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ms-card header,
+.ms-card footer {
+  padding: 12px 25px;
+  flex: none;
+  background: linear-gradient(120deg, #18273a, #111c2d 68%);
+  border-bottom: 1px solid #ffffff14;
+}
+.ms-card header i {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  font: bold 14px sans-serif;
+  color: #101923;
+  background:
+    radial-gradient(circle, #fff 36%, transparent 39%), radial-gradient(circle at 35% 16%, #5d6e84, #080d14 58%);
+  border-radius: 50%;
+  box-shadow:
+    0 3px 7px #0008,
+    inset 0 0 0 1px #fff3;
+}
+.ms-card header h2 {
+  font-size: 20px;
+  white-space: nowrap;
+}
+#ms-mode {
+  background: #193c40;
+  color: var(--mint);
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ms-card small,
+#table-vote small,
+.ms-card p {
+  color: #a6bbd1;
+  font-size: 13px;
+  font-weight: 400;
+}
+#ms-info {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#settings-modal #btn-mute {
+  margin-left: auto;
+  font-size: 13px;
+  padding: 6px 11px;
+}
+#settings-modal #btn-close-settings {
+  padding: 0;
+  background: none;
+  color: #bbd1ea;
+  width: 40px;
+  font-size: 24px;
+}
+.ms-body {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+  gap: 0;
+}
+.ms-card nav,
+.ms-card article {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #30465e transparent;
+}
+.ms-card nav {
+  width: 184px;
+  flex: none;
+  background: #0d1624;
+  border-right: 1px solid #ffffff0a;
+  padding: 16px 13px;
+}
+#settings-modal nav button {
+  width: 100%;
+  background: none;
+  font-weight: 500;
+  color: #9fb5cd;
+  margin-bottom: 6px;
+  padding: 12px 15px;
+}
+#settings-modal nav button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #163439;
+  box-shadow: inset 3px 0 var(--mint);
+  font-weight: 700;
+}
+.ms-card svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ms-card article {
+  padding: 20px 30px;
+  min-width: 0;
+  flex: 1;
+}
+.ms-card section {
+  animation: ms-in 0.16s ease-out;
+}
+@keyframes ms-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-card section {
+    animation: none;
+  }
+}
+#settings-modal h3 {
+  font-size: 17px;
+  margin-bottom: 13px;
+}
+.ms-card h3 small {
+  margin-left: auto;
+}
+#settings-modal .ms-row,
+#settings-modal section label:not(.reaction-row label),
+#settings-modal .bgm-volume-row,
+.ms-card article details {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  justify-content: space-between;
+  min-height: 65px;
+  border-bottom: 1px solid var(--divider);
+  padding: 10px 0;
+  gap: 16px;
+  font: inherit;
+  color: inherit;
+  font-weight: 600;
+  cursor: default;
+  background: none;
+}
+.ms-card article summary {
+  cursor: pointer;
+}
+.ms-card .ms-row b {
+  flex: none;
+}
+.ms-card .ms-row small:not(:empty),
+#ms-players small {
+  display: block;
+  margin-top: 3px;
+}
+.ms-card em {
+  font-style: normal;
+  color: var(--mint);
+  font-weight: 600;
+  text-align: right;
+}
+.ms-card #ms-log {
+  white-space: pre-line;
+  color: #b8cee6;
+  margin-top: 10px;
+}
+#ms-players {
+  justify-content: space-evenly;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at top, #244056 0%, transparent 66%), linear-gradient(100deg, #142b39, #1b273d);
+  border-radius: 16px;
+  padding: 19px 10px;
+  border: 1px solid #ffffff12;
+  margin-bottom: 8px;
+}
+#ms-players > div {
+  width: 33%;
+  justify-content: center;
+  font-size: 34px;
+}
+#ms-players > div:last-child {
+  flex-direction: row-reverse;
+}
+#ms-players img {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+}
+#ms-players b {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+#ms-players strong {
+  min-width: 105px;
+  font-size: 33px;
+  line-height: 1.2;
+}
+#ms-players strong small {
+  color: #f5d28e;
+}
+#settings-modal .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  background: #0a1422;
+  padding: 4px;
+  gap: 5px;
+  border-radius: 13px;
+  min-width: 0;
+}
+#settings-modal .segmented button {
+  font-size: 14px;
+  padding: 8px 13px;
+  background: none;
+  color: #adc0d8;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
+#settings-modal section > .segmented {
+  display: grid;
+  background: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 9px;
+  padding: 0;
+  margin-bottom: 12px;
+}
+#settings-modal section > .segmented button {
+  background: #1a293d;
+  min-height: 55px;
+  border: 1px solid #ffffff10;
+}
+#settings-modal .segmented button.active,
+#settings-modal .emoji-row button.active {
+  background: #163e41;
+  color: var(--mint);
+  border: 1px solid #48d9b6;
+}
+#settings-modal .emoji-row button {
+  padding: 0;
+  width: 50px;
+  height: 50px;
+  font-size: 24px;
+}
+#settings-modal .halo-row {
+  gap: 15px;
+  padding: 9px;
+  flex-wrap: wrap;
+}
+#settings-modal .halo-row button {
+  min-height: 30px;
+  height: 30px;
+  width: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--halo);
+  border: 2px solid #ffffff22;
+}
+#settings-modal .halo-row button.active {
+  border-color: white;
+  box-shadow: 0 0 12px var(--halo);
+}
+#settings-modal button:is(.locked-opt, .locked) {
+  order: 1;
+  opacity: 0.58;
+}
+#settings-modal button[data-open] {
+  color: #a6f2df;
+  max-width: 60%;
+}
+#settings-modal [data-pref],
+#settings-modal input {
+  accent-color: var(--mint);
+  touch-action: none;
+}
+#settings-modal input[type='checkbox'] {
+  order: 2;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  margin-left: auto;
+}
+#settings-modal input[type='range'] {
+  flex: 0 1 48%;
+  min-width: 80px;
+  margin-left: auto;
+  height: 24px;
+}
+#settings-modal output,
+.ms-card .bgm-vol-val {
+  min-width: 44px;
+  text-align: right;
+  color: var(--mint);
+}
+#settings-modal .bgm-vol-label {
+  color: inherit;
+  font: inherit;
+}
+#settings-modal .reaction-row input {
+  width: 100%;
+  margin: 0;
+}
+#settings-modal .reaction-row select,
+#settings-modal .reaction-row button {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+#settings-modal .audio-credits,
+#settings-modal .audio-credits p,
+.ms-card .mastery-guide {
+  font-size: 14px;
+  line-height: 1.8;
+  color: #b8cde2;
+}
+#settings-modal .gear-mastery {
+  font-size: 15px;
+  min-height: 46px;
+}
+.ms-card footer {
+  border-bottom: none;
+  border-top: 1px solid #ffffff14;
+  background: #111d2d;
+}
+.ms-card footer small {
+  margin-left: auto;
+}
+#settings-modal #btn-restart-match {
+  background: #342e2b;
+  border-color: #815931;
+  color: #ffd9a1;
+}
+#settings-modal #btn-snooker-concede {
+  color: #ffb6aa;
+}
+#settings-modal #btn-apply-close,
+#table-vote #vote-yes,
+#settings-modal [data-confirm] {
+  background: linear-gradient(115deg, #70ebd2, #41cbae);
+  color: #071f24;
+  min-width: 112px;
+}
+#table-vote,
+#ms-confirm {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 250;
+  background: #030812bc;
+}
+#table-vote > div,
+#ms-confirm > div {
+  padding: 24px;
+  width: min(480px, 96%);
+  border: 1px solid #425976;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #1b2e43, #101a2b);
+  box-shadow: 0 18px 55px #0006;
+}
+#table-vote strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mint);
+  margin-bottom: 10px;
+}
+#table-vote img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+#table-vote p,
+#settings-modal #ms-confirm p {
+  margin: 10px 0 18px;
+  color: #c2d3e6;
+}
+#table-vote progress {
+  width: 100%;
+  display: block;
+  height: 6px;
+  margin: 5px 0 18px;
+  accent-color: var(--mint);
+}
+#table-vote > div > div {
+  display: flex;
+  gap: 12px;
+}
+#table-vote button {
+  flex: 1;
+}
+#table-vote.watching {
+  pointer-events: none;
+  background: none;
+  align-items: start;
+}
+#table-vote.watching > div {
+  padding: 12px;
+  text-align: center;
+  width: auto;
+}
+#table-vote.watching :is(p, strong, progress, div > div > div) {
+  display: none;
+}
+#table-vote.watching h2 {
+  font-size: 16px;
+}
+@media (max-width: 960px), (max-height: 540px) {
+  #settings-modal,
+  #table-vote {
+    font-size: 14px;
+  }
+  .ms-card header,
+  .ms-card footer {
+    padding: 6px 14px;
+    gap: 9px;
+  }
+  .ms-card article {
+    padding: 12px 17px;
+  }
+  .ms-card nav {
+    width: 134px;
+    padding: 8px;
+  }
+  #settings-modal nav button {
+    padding: 9px;
+    gap: 8px;
+    margin-bottom: 3px;
+  }
+  #settings-modal h3 {
+    font-size: 16px;
+    margin-bottom: 8px;
+  }
+  #settings-modal button,
+  #table-vote button,
+  #settings-modal select,
+  #settings-modal .segmented button {
+    font-size: 13px;
+    padding: 7px 10px;
+    min-height: 36px;
+  }
+  #settings-modal .ms-row,
+  #settings-modal section label:not(.reaction-row label),
+  #settings-modal .bgm-volume-row,
+  .ms-card article details {
+    min-height: 50px;
+    padding: 6px 0;
+    gap: 8px;
+  }
+  #ms-players {
+    padding: 9px 4px;
+    margin-bottom: 3px;
+  }
+  #ms-players b {
+    font-size: 14px;
+  }
+  #ms-players img {
+    width: 42px;
+    height: 42px;
+  }
+  #ms-players strong {
+    font-size: 25px;
+  }
+  .ms-card small,
+  #ms-mode {
+    font-size: 12px;
+  }
+  #table-vote > div {
+    padding: 16px;
+  }
+}
+@media (max-height: 400px) {
+  .ms-card header,
+  .ms-card footer {
+    padding-block: 4px;
+  }
+  #settings-modal .ms-row {
+    min-height: 43px;
+  }
+  #ms-players {
+    padding: 6px 4px;
+  }
+}
+@media (max-width: 670px) {
+  .ms-card nav {
+    width: 94px;
+    padding: 6px;
+  }
+  .ms-card footer small,
+  #ms-info {
+    display: none;
+  }
+  #settings-modal #btn-apply-close {
+    margin-left: auto;
+    min-width: auto;
+  }
+  .ms-card footer {
+    flex-wrap: wrap;
+  }
+  .ms-card .ms-row {
+    flex-wrap: wrap;
+  }
+  .ms-card article {
+    padding: 10px;
+  }
+  #ms-players > div {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}

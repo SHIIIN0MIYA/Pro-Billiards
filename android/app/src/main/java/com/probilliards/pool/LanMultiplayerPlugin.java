@@ -372,6 +372,7 @@ public class LanMultiplayerPlugin extends Plugin {
                         String cid = j.optString("clientId", "");
                         if (!cid.isEmpty()) {
                             session.clientId = cid;
+                            session.roomHost = socket.getInetAddress().isLoopbackAddress() && j.optBoolean("isHost");
                             // Guests emit heartbeats every 2s. Detect Wi-Fi loss even without a TCP close.
                             if (j.optBoolean("heartbeatEnabled")) socket.setSoTimeout(9000);
                             for (WsClientSession old : clients) {
@@ -379,6 +380,22 @@ public class LanMultiplayerPlugin extends Plugin {
                             }
                         }
                     } catch (Exception ignored) {}
+                }
+                // Bind votes to the sender and keep match transitions host-only.
+                // Keep the two high-frequency motion packets off the JSON allocation path.
+                if (!session.roomHost && !msg.startsWith("{\"type\":\"aim\",")
+                        && !msg.startsWith("{\"type\":\"spectator-pose\",")) {
+                    try {
+                        JSONObject packet = new JSONObject(msg);
+                        String type = packet.optString("type");
+                        if (type.startsWith("table-")) {
+                            if (!type.equals("table-request") || session.clientId == null) continue;
+                            packet.put("clientId", session.clientId);
+                            msg = packet.toString();
+                        } else if (type.equals("start-match") || type.equals("room-roster")
+                                || type.equals("bet-open") || type.equals("midgame-sync")
+                                || type.equals("rematch") || type.equals("next-rack")) continue;
+                    } catch (Exception malformed) { continue; }
                 }
                 for (WsClientSession peer : clients) {
                     if (peer != session) {
@@ -506,6 +523,7 @@ public class LanMultiplayerPlugin extends Plugin {
         private final Socket socket;
         private final OutputStream out;
         volatile String clientId = null;
+        boolean roomHost = false;
 
         WsClientSession(Socket socket, OutputStream out) {
             this.socket = socket;

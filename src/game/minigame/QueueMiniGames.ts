@@ -1,3 +1,4 @@
+import { isPlayerSkin } from '../shop/PlayerSkins';
 import { AVATAR_EMOJIS, AVATAR_HALOS, AvatarEmoji, AvatarHaloColor } from '../constants';
 
 export type QueueMiniGameKind =
@@ -254,6 +255,7 @@ export function deriveRoundParams(roundSeed: number): MiniGameRoundParams {
 // ==================== DETERMINISTIC PHYSICS & RANKING ENGINE ====================
 
 interface SimStone {
+  avatar?: AvatarEmoji;
   clientId: string;
   name: string;
   color: string;
@@ -610,6 +612,7 @@ function createInitialStones(
       clientId: p.clientId,
       name: p.name,
       color: haloHex,
+      avatar: p.avatarEmoji,
       emoji,
       x,
       y,
@@ -1404,6 +1407,8 @@ export class QueueMiniGameController {
     ctx.restore();
   }
 
+  private readonly portraits = new Map<AvatarEmoji, HTMLImageElement>();
+
   private drawStones(ctx: CanvasRenderingContext2D): void {
     for (const s of this.simStones) {
       const isMe = s.clientId === this.localClientId;
@@ -1423,7 +1428,15 @@ export class QueueMiniGameController {
       ctx.font = '12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(s.emoji, s.x, s.y + 1);
+      const key = s.avatar;
+      let portrait = key && this.portraits.get(key);
+      if (!portrait && key && (key === 'eclipse' || isPlayerSkin(key))) {
+        portrait = new Image();
+        portrait.src = key === 'eclipse' ? '/eclipse.png' : '/avatars/' + key + '.png';
+        this.portraits.set(key, portrait);
+      }
+      if (portrait?.naturalWidth) ctx.drawImage(portrait, s.x - BALL_R, s.y - BALL_R, BALL_R*2, BALL_R*2);
+      else ctx.fillText(s.emoji, s.x, s.y + 1);
 
       ctx.font = 'bold 10px sans-serif';
       ctx.fillStyle = isMe ? '#fde047' : '#e2e8f0';

@@ -37,6 +37,11 @@ import {
   ScoreboardRenderData,
 } from './ProceduralTextures';
 
+import { isPlayerSkin } from '../shop/PlayerSkins';
+import { buildPlayerAccessories, type PlayerMotion } from './PlayerSkins3D';
+import { addEclipseCrown } from './EclipseCrown';
+import { MatchStage } from './MatchStage';
+import { FrameBudget, comfort } from '../Comfort';
 import { createAvatarHead, getAvatarFaceTexture } from './AvatarArt';
 
 export type CameraMode = 'orbit3d' | 'topdown' | 'freeroam';
@@ -59,6 +64,7 @@ interface FloatingSmileyAvatar {
   headMesh: THREE.Mesh;
   headMat: THREE.MeshPhysicalMaterial;
   accessoryGroup: THREE.Group;
+  motion?: PlayerMotion;
   outerHalo: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
   bowTieMat: THREE.MeshStandardMaterial;
@@ -122,6 +128,13 @@ export class PoolScene {
   // Table underglow LED ambiance & live-swappable Arena Theme / Graphics Quality refs
   private underglowMat!: THREE.MeshBasicMaterial;
   private underglowLight!: THREE.PointLight;
+  public readonly matchStage = new MatchStage(
+    (group,kind,r)=>this.populateAvatarAccessories(group,kind,r),
+    group=>this.disposeAvatarParts(group)
+  );
+  private budget=new FrameBudget();
+  private quality:GraphicsQuality='balanced';
+  public detailLevel=0;
   private maxPixelRatio = 2.0;
   private hemiLight!: THREE.HemisphereLight;
   private ambLight!: THREE.AmbientLight;
@@ -207,6 +220,8 @@ export class PoolScene {
 
   // Chalk dust particles
   private chalkParticles: ChalkParticle[] = [];
+  private chalkDust = new THREE.SphereGeometry(.0042,6,6);
+  private strikeDust = new THREE.SphereGeometry(.0045,6,6);
 
   // Camera state
   public cameraMode: CameraMode = 'orbit3d';
@@ -294,6 +309,9 @@ export class PoolScene {
     window.removeEventListener('resize', this.handleResize);
     this.referee.dispose();
     this.clearAllSpectatorAvatars();
+    this.matchStage.clear();
+    this.chalkDust.dispose();
+    this.strikeDust.dispose();
     this.renderer.dispose();
   }
 
@@ -2573,7 +2591,10 @@ export class PoolScene {
     this.camera.lookAt(this.showcaseLook.getPoint(t));
     this.aimGroup.visible = false;
     this.cuePowerScaleGroup.visible = false;
-    for (const avatar of this.spectatorAvatars.values()) avatar.group.visible = false;
+    for (const avatar of this.spectatorAvatars.values()) {
+      avatar.group.visible=avatar.role==='spectator' && !avatar.hideLocally && this.detailLevel<2;
+      if (avatar.group.visible) avatar.headMesh.position.y+=avatar.radius*.34*Math.sin(Math.min(seconds,3)*Math.PI);
+    }
     this.cuePivot.visible = seconds > 2;
     this.cuePivot.position.set(0.76, 0.125 * lift, 0.32 + (1 - lift) * 1.65);
     this.cuePivot.rotation.set(0, 0, 0);
@@ -2687,9 +2708,26 @@ export class PoolScene {
    * Real-time Mobile/Desktop Graphics Quality Preset ('ultra' | 'balanced' | 'saver').
    */
   public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.quality=quality;
+    this.budget=new FrameBudget();
+    this.applyDetail(0);
+  }
+
+  public trackFrame(ms:number):void {
+    const level=comfort.adaptive ? this.budget.sample(ms) : 0;
+    if(level!==this.detailLevel)this.applyDetail(level);
+  }
+
+  private applyDetail(level:number):void {
+    this.detailLevel=level;
+    const quality=level>=2?'saver':this.quality;
     const cfg = GRAPHICS_QUALITIES[quality] ?? GRAPHICS_QUALITIES.balanced;
-    this.maxPixelRatio = cfg.maxDpr;
+    this.maxPixelRatio = level>=3?.8:cfg.maxDpr;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
+    for(const ball of this.ballMeshes){
+      const mat=ball.material as THREE.MeshPhysicalMaterial;
+      mat.envMapIntensity=level>=2?.65:1.35;
+    }
     this.renderer.shadowMap.enabled = cfg.shadows;
     if (this.mainDirLight) {
       this.mainDirLight.castShadow = cfg.shadows;
@@ -2726,9 +2764,10 @@ export class PoolScene {
       );
     }
 
-    const geo = new THREE.SphereGeometry(0.0042, 6, 6);
+    const geo = this.chalkDust;
     const palette = ['#38bdf8', '#7dd3fc', '#bae6fd', '#60a5fa'];
-    for (let i = 0; i < 24; i++) {
+    const count = this.detailLevel ? 8 : 24;
+    for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: palette[i % palette.length],
         transparent: true,
@@ -2961,7 +3000,7 @@ export class PoolScene {
 
       // Sculpted 3D character accessory group (sunglasses / devil horns / cowboy hat / robot antenna / cat ears / crown!)
       const accessoryGroup = new THREE.Group();
-      this.populateAvatarAccessories(accessoryGroup, baseEmoji, radius);
+      const motion = this.populateAvatarAccessories(accessoryGroup, baseEmoji, radius);
       headMesh.add(accessoryGroup);
 
       // Stylized floating championship tuxedo bow-tie beneath the head!
@@ -3046,6 +3085,7 @@ export class PoolScene {
         headMesh,
         headMat,
         accessoryGroup,
+        motion,
         outerHalo,
         haloMat,
         bowTieMat,
@@ -3073,7 +3113,7 @@ export class PoolScene {
         avatar.mood = mood;
         avatar.headMat.map = avatar.headMat.emissiveMap = getAvatarFaceTexture(baseEmoji, mood);
         if (emojiChanged) {
-          this.populateAvatarAccessories(avatar.accessoryGroup, baseEmoji, avatar.radius);
+          avatar.motion = this.populateAvatarAccessories(avatar.accessoryGroup, baseEmoji, avatar.radius);
         }
       }
       if (avatar.name !== opts.name || avatar.role !== opts.role || avatar.haloHex !== haloHex) {
@@ -3109,9 +3149,14 @@ export class PoolScene {
     accGroup: THREE.Group,
     emoji: AvatarEmoji,
     r: number
-  ): void {
+  ): PlayerMotion | undefined {
     this.disposeAvatarParts(accGroup);
     accGroup.rotation.set(0, 0, 0);
+    if (isPlayerSkin(emoji)) return buildPlayerAccessories(accGroup, emoji, r);
+    if (emoji === 'eclipse') {
+      addEclipseCrown(accGroup, r);
+      return;
+    }
     const goldMat = new THREE.MeshStandardMaterial({ color: '#ffc347', roughness: 0.24, metalness: 0.58, emissive: '#9b4906', emissiveIntensity: .48 });
     const darkMetal = new THREE.MeshPhysicalMaterial({
       color: '#0f172a',
@@ -3313,6 +3358,7 @@ export class PoolScene {
   private disposeAvatarParts(group: THREE.Group): void {
     const materials = new Set<THREE.Material>();
     group.traverse(part => {
+      if (part instanceof THREE.InstancedMesh) part.dispose();
       if (part instanceof THREE.Mesh) {
         part.geometry.dispose();
         materials.add(part.material);
@@ -3544,8 +3590,8 @@ export class PoolScene {
   }
 
   private spawnChalkBurst(x: number, z: number, power01: number): void {
-    const count = Math.floor(5 + power01 * 9);
-    const geo = new THREE.SphereGeometry(0.0045, 6, 6);
+    const count = this.detailLevel ? 4 : Math.floor(5 + power01 * 9);
+    const geo = this.strikeDust;
     const dirX = Math.cos(this.aimAngle);
     const dirZ = Math.sin(this.aimAngle);
 
@@ -4169,6 +4215,14 @@ export class PoolScene {
       }
 
       av.group.visible = true;
+      const distant=this.detailLevel>=2 && av.role==='spectator' && camDist>1.6;
+      av.accessoryGroup.visible=!(distant && this.detailLevel>=3);
+      if (!distant || av.accessoryGroup.visible) av.motion?.(av.bobPhase / 2.8, av.mood, undefined, this.detailLevel>0);
+      if (av.baseEmoji === 'eclipse') {
+        const dial = av.accessoryGroup.children[0];
+        dial.rotation.x += dt * (av.mood === 'win' ? 2.8 : av.mood === 'charge' ? 1.3 : .34);
+        dial.scale.setScalar(1 + .022 * Math.sin(av.bobPhase) + .09 * av.moodPop);
+      }
       // Lift the shades for the wide-eyed foul and victory reactions.
       if (av.baseEmoji === 'cool') {
         const lift = av.mood === 'shock' || av.mood === 'win' ? 1.06 : 0;

@@ -33,6 +33,7 @@
       <!-- 3D WebGL Viewport (Live 3D Orbiting Table behind Home Menu + Full Gameplay) -->
       <div id="canvas-container"></div>
 
+      <div id="precision-hint" class="hidden"></div>
       <section id="lan-intro" class="lan-intro hidden" aria-label="本局装备展示">
         <div class="intro-caption">
           <div class="intro-title"><span id="intro-award"></span></div>
@@ -40,6 +41,7 @@
           <div class="intro-owner"><b id="intro-owner"></b><span id="intro-level"></span></div>
         </div>
         <div class="intro-fade"></div>
+        <button id="skip-intro" class="secondary-btn">跳过开场 ›</button>
       </section>
 
       <!-- ==================== GORGEOUS 3D LANDING HOME SCREEN ==================== -->
@@ -62,7 +64,7 @@
             <a class="home-chip-btn" id="btn-back-site" href="./index.html" style="text-decoration: none; white-space: nowrap; display: inline-flex; align-items: center;">← <span class="chip-text">返回官网</span></a>
             <button class="home-chip-btn home-wallet-chip" id="btn-home-wallet" title="加密防篡改奖励币金库（点击查看收支账本与赚币规则）">🪙 <span id="home-wallet-balance">0</span></button>
             <button type="button" class="home-chip-btn test-mode-chip hidden" id="btn-home-exit-test" title="当前为测试体验模式：点击退出并完整还原原金币与原皮肤">🧪 <span class="chip-text">退出测试</span></button>
-            <button class="home-chip-btn home-shop-chip" id="btn-home-shop" title="精品商店 · 3D 赏析并兑换限定球杆 / 球桌 / 弹幕">🛒 <span class="chip-text">商店</span></button>
+            <button class="home-chip-btn home-shop-chip" id="btn-home-shop" title="精品商店 · 3D 赏析并兑换限定球杆 / 球桌 / 弹幕 / 球手">🛒 <span class="chip-text">商店</span></button>
             <button class="home-chip-btn" id="btn-home-career" title="生涯数据与成就殿堂">🏅 <span class="chip-text">生涯成就</span> <span class="replay-count-badge" id="home-career-badge">0/40</span></button>
             <button class="home-chip-btn" id="btn-home-replays" title="全局回放库">🎞️ <span class="chip-text">回放库</span> <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
             <button type="button" class="home-chip-btn" id="btn-home-settings" aria-controls="settings-modal" title="设置、裁判、球馆与球杆">⚙️ <span class="chip-text">设置</span></button>
@@ -78,7 +80,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.5.0</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.6.2</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -539,14 +541,14 @@
               <button type="button" class="replay-ico-btn" id="btn-replay-next-shot" title="下一杆">⏭</button>
             </div>
 
-            <div class="replay-speed-box" title="回放速率调节 (0.05× – 1.00×)">
+            <div class="replay-speed-box" title="回放速率调节 (0.05× – 2.00×)">
               <span class="replay-speed-lbl">速率</span>
               <input
                 type="range"
                 id="replay-speed-slider"
                 class="replay-speed-slider"
                 min="0.05"
-                max="1.00"
+                max="2.00"
                 step="0.05"
                 value="1.00"
               />
@@ -590,18 +592,21 @@
       <!-- High-Juice Global Coin Reward Celebration Banner & Flying Gold Particles -->
       <div id="coin-reward-fx" class="coin-reward-fx" aria-live="polite"></div>
 
+      <div id="net-live" class="hidden"></div>
       <!-- LAN Reconnect / Peer Grace Period Banner -->
       <div class="reconnect-banner hidden" id="reconnect-banner">
         <span class="reconnect-spinner"></span>
         <span id="reconnect-text">网络中断，正在自动重连…</span>
-        <button class="secondary-btn reconnect-abort-btn" id="btn-reconnect-abort">退出房间</button>
+        <progress id="network-time" max="20" value="20"></progress>
+        <button class="secondary-btn reconnect-abort-btn hidden" id="retry-now">立即重试</button>
+        <button class="secondary-btn reconnect-abort-btn"  id="btn-reconnect-abort">退出房间</button>
       </div>
 
       <!-- ==================== LAN MULTIPLAYER LOBBY MODAL ==================== -->
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.5.0 · 弑神者</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.6.2 · 默契对局</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -664,6 +669,7 @@
           <!-- Interactive Room Lobby Roster (Shared by Host & Joined Guests to Choose Player vs Spectator!) -->
           <div id="lan-room-lobby" class="lan-room-lobby hidden">
             <div id="lan-intro-compat" class="lan-intro-compat hidden" role="status"></div>
+            <details id="net-log" class="hidden"><summary>连接记录</summary><div></div></details>
             <div class="lan-lobby-grid">
               <div class="lan-lobby-col-left">
                 <div class="roster-grid">
@@ -779,6 +785,7 @@
                       <button type="button" data-emoji="cowboy" title="西部牛仔">🤠</button>
                       <button type="button" data-emoji="robot" title="机械智脑">🤖</button>
                       <button type="button" data-emoji="cat" title="橘猫球手">🐱</button>
+                      <button type="button" class="locked" data-emoji="eclipse" title="曜蚀帝君 · 击败极限大师解锁"><img class="eclipse-icon" src="/eclipse.png" alt="曜蚀帝君"></button>
                     </div>
                     <div class="halo-row" id="lan-halo-selector">
                       <button type="button" data-halo="gold" class="active" style="--halo:#facc15" title="锦标金"></button>
@@ -802,224 +809,231 @@
       </div>
 
       <!-- ==================== SETTINGS & CUSTOMIZATION MODAL ==================== -->
+      <div class="hidden" id="table-vote" role="dialog" aria-labelledby="vote-heading">
+        <div><strong></strong><h2 id="vote-heading"></h2><p></p><small></small>
+          <progress value="15" max="15"></progress>
+          <div><button id="vote-no">拒绝</button><button id="vote-yes">同意</button></div>
+        </div>
+      </div>
       <div class="modal-backdrop hidden" id="settings-modal">
-        <div class="modal-card settings-modal-card">
-          <div class="modal-header">
-            <h2>比赛设置与球馆装扮</h2>
-            <button class="close-btn" id="btn-close-settings">✕</button>
-          </div>
 
-          <div class="settings-quick-bar" id="settings-quick-bar">
-            <button type="button" class="secondary-btn settings-quick-btn" id="btn-mute">🔊 音效：开</button>
-            <button type="button" class="secondary-btn settings-quick-btn hidden" id="btn-replay-shot">🔁 回放本局</button>
-            <button type="button" class="secondary-btn settings-quick-btn" id="btn-settings-replays">🎞️ 回放库</button>
-            <button type="button" class="secondary-btn settings-quick-btn danger-quick hidden" id="btn-snooker-concede">🏳️ 认输本局</button>
-          </div>
-
-          <div class="settings-grid-body">
-          <div class="setting-group">
-            <label>🎵 背景音乐 · 选中单曲可循环播放</label>
-            <div class="segmented segmented-4" id="bgm-track-selector">
-              <button data-bgm="all" class="active">全部轮播</button>
-              <button data-bgm="george-street-shuffle">A 摇摆爵士</button>
-              <button data-bgm="bossa-antigua">B 波萨诺瓦</button>
-              <button data-bgm="backbay-lounge">C 夜场球厅</button>
-              <button data-bgm="chill-wave">D 电子律动</button>
-              <button data-bgm="night-in-venice">E 威尼斯夜</button>
-              <button data-bgm="acid-trumpet">F 弱音小号</button>
-              <button data-bgm="off">🔇 关闭</button>
-            </div>
-            <div id="bgm-now-playing" aria-live="polite"></div>
-            <div class="bgm-volume-row">
-              <span class="bgm-vol-label">音乐音量</span>
-              <input
-                type="range"
-                id="bgm-volume-slider"
-                class="bgm-volume-slider"
-                min="0"
-                max="100"
-                step="1"
-                value="30"
-              />
-              <strong class="bgm-vol-val" id="bgm-volume-val">30%</strong>
-            </div>
-            <label class="bgm-volume-row applause-toggle">
+        <div class="ms-card" role="dialog" aria-labelledby="ms-heading">
+          <header><i>8</i><h2 id="ms-heading">设置</h2><b id="ms-mode"></b><small id="ms-info"></small>
+            <button id="btn-mute"></button><button id="btn-close-settings" aria-label="关闭">×</button></header>
+          <div class="ms-body">
+            <nav aria-label="设置分类"></nav>
+            <article>
+              <section data-page="match">
+                <h3><span id="ms-title"></span><small id="ms-description"></small></h3>
+                <div data-show="room">
+                  <div id="ms-players"></div>
+                  <div class="ms-row" data-show="watch"><b>观战视角</b><div class="segmented"><button data-link="btn-spec-follow">跟随选手</button><button data-link="btn-spec-free">自由漫游</button></div></div>
+                  <div class="ms-row"><b>房间规则<small>赛中只读，由房主在开局前设置</small></b><em id="ms-rule"></em></div>
+                  <div class="ms-row" data-show="online"><b>网络状态</b><em id="ms-network"></em></div>
+                  <div class="ms-row" data-show="voter"><b><span id="ms-scope"></span></b><span id="ms-effect"></span></div>
+                  <details data-show="logs"><summary>连接记录</summary><div id="ms-log"></div></details>
+                </div>
+                <div data-show="defaults">
+                  <div class="ms-row"><b>球局规则</b><div class="segmented" id="rule-selector">
+<button class="active" data-rule="8ball">🎱 美式 8 球</button>
+<button data-rule="9ball">🟡 美式 9 球</button>
+<button data-rule="snooker">🔴 斯诺克</button>
+</div></div>
+                  <div class="ms-row" data-show="ai"><b>人机难度</b><button data-open="difficulty" data-selected="diff-selector">选择 ›</button></div>
+                  <div class="ms-row"><b>比赛赛制</b><div class="segmented" id="format-selector">
+<button class="active" data-format="1">单局决胜</button>
+<button data-format="3">Bo3 · 3局2胜</button>
+<button data-format="5">Bo5 · 5局3胜</button>
+</div></div>
+                  <div class="ms-row" data-show="pocket"><b>指袋规则</b><div class="segmented" id="call-pocket-selector">
+<button class="active" data-cp="off">关闭</button>
+<button data-cp="eight-only">仅黑 8 指袋</button>
+<button data-cp="all">全程指袋</button>
+</div></div>
+                  <div data-show="pocket"><div class="call-pocket-help" id="call-pocket-help"></div></div>
+                </div>
+                <div data-show="practice">
+                  <div class="ms-row"><b>走位教练</b><button data-link="btn-practice-coach"></button></div>
+                  <div class="ms-row"><b>自由摆球</b><button data-link="btn-practice-edit">进入摆台</button></div>
+                  <div class="ms-row"><b>训练题型</b><button data-link="btn-practice-drills">选择题型 ›</button></div>
+                </div>
+                <div data-show="puzzle">
+                  <div class="ms-row"><b>目标</b><span id="ms-target"></span></div>
+                  <div class="ms-row"><b>星级目标</b><em id="ms-par"></em></div>
+                  <div class="ms-row"><b>关卡列表</b><button data-link="btn-puzzle-select">查看 ›</button></div>
+                </div>
+                <div data-show="replay">
+                  <div class="ms-row"><b>播放速度</b><div class="segmented"><button data-speed=".5">0.5×</button><button data-speed="1">1×</button><button data-speed="2">2×</button></div></div>
+                  <div class="ms-row" data-show="library"><b>回放库</b><button data-link="btn-settings-replays">查看 ›</button></div>
+                </div>
+                <button class="secondary-btn settings-quick-btn hidden" id="btn-replay-shot" type="button">🔁 回放本局</button>
+              </section>
+              <section data-page="difficulty" hidden><h3><button data-up>‹ 返回</button>人机难度</h3>
+<div class="segmented segmented-4" id="diff-selector">
+<button data-diff="easy">新手</button>
+<button class="active" data-diff="normal">进阶</button>
+<button data-diff="pro">大师</button>
+<button data-diff="grandmaster">👑 超级大师</button>
+<button data-diff="extreme">⚡ 极限大师 · Extreme Master</button>
+</div><p>本场按使用过的最低难度结算奖励。</p>
+</section>
+              <section data-page="controls" hidden><h3>瞄准与触控</h3>
+                <div class="ms-row"><b>瞄准辅助</b><div class="segmented" id="aim-selector">
+<button class="active" data-aim="full">完全</button>
+<button data-aim="line-only">仅辅助线</button>
+<button data-aim="off">无辅助</button>
+</div></div>
+                <label><input data-pref="hold" type="checkbox"/> 长按球桌 0.4 秒进入精瞄</label> <label><input data-pref="indicator" type="checkbox"/> 显示精瞄提示</label> <label>普通灵敏度<input data-pref="aim" max="200" min="5" step="5" type="range"/><output></output></label> <label>精瞄灵敏度<input data-pref="fine" max="100" min="5" step="5" type="range"/><output></output></label> <label>微调轮灵敏度<input data-pref="wheel" max="100" min="5" step="5" type="range"/><output></output></label> <label>震动强度<select data-pref="strength"><option value="0">关闭</option><option value="1">弱</option><option value="2">中</option><option value="3">强</option></select></label>
+                <div class="ms-row"><b>分类震动</b><button data-open="vibrate" data-selected="">选择 ›</button></div>
+              </section>
+              <section data-page="vibrate" hidden><h3><button data-up>‹ 返回</button>分类震动</h3>
+<label><input data-pref="strike" type="checkbox"/> 击球</label> <label><input data-pref="collision" type="checkbox"/> 碰撞与碰库</label> <label><input data-pref="pot" type="checkbox"/> 进球</label> <label><input data-pref="special" type="checkbox"/> 特殊事件</label>
+</section>
+              <section data-page="audio" hidden><h3>声音<small>试听仅本机可听</small></h3>
+                <div class="ms-row"><b>背景音乐</b><button data-open="music" data-selected="bgm-track-selector">选择 ›</button></div>
+                <div class="bgm-volume-row">
+<span class="bgm-vol-label">音乐音量</span>
+<input class="bgm-volume-slider" id="bgm-volume-slider" max="100" min="0" step="1" type="range" value="30"/>
+<strong class="bgm-vol-val" id="bgm-volume-val">30%</strong>
+</div>
+                <div data-show="audience">
+                  <label class="bgm-volume-row applause-toggle">
               联机开场掌声
-              <input type="checkbox" id="opening-applause" checked />
-            </label>
-            <label class="bgm-volume-row applause-toggle">
+              <input checked="" id="opening-applause" type="checkbox"/>
+</label><label class="bgm-volume-row applause-toggle">
               举牌观众声
-              <input type="checkbox" id="judge-sounds" checked />
-            </label>
-            <div class="bgm-volume-row">
-              <span class="bgm-vol-label" id="judge-volume-label">举牌总音量</span>
-              <input type="range" id="judge-volume-slider" class="bgm-volume-slider"
-                min="0" max="100" step="1" aria-labelledby="judge-volume-label" />
-              <strong class="bgm-vol-val" id="judge-volume-val"></strong>
-            </div>
-            <details class="audience-mix">
-              <summary>观众反应 · 分别调音量、时长和试听</summary>
-              <div id="reaction-controls"></div>
-              <p>开场掌声独立调节。试听仅本机可听，调整时长不影响出杆等待时间。</p>
-            </details>
-            <details class="audio-credits">
-              <summary>音乐与音效署名</summary>
-              <p>配乐由 <a href="https://incompetech.com/" target="_blank" rel="noopener">Kevin MacLeod</a> 创作，按
-                <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 授权。曲目已修剪首尾、调整响度并转码。</p>
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300035" target="_blank" rel="noopener">George Street Shuffle</a> ·
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069" target="_blank" rel="noopener">Bossa Antigua</a> ·
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700068" target="_blank" rel="noopener">Backbay Lounge</a> ·
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600048" target="_blank" rel="noopener">Chill Wave</a> ·
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900056" target="_blank" rel="noopener">Night in Venice</a> ·
-              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100339" target="_blank" rel="noopener">Acid Trumpet</a>
-              <p>观众录音经剪辑、均衡和淡入淡出处理。Freesound 的
-                <a href="https://freesound.org/people/tim.kahn/sounds/336997/" target="_blank" rel="noopener">boo 01.wav · tim.kahn</a>
-                使用 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>。</p>
+              <input checked="" id="judge-sounds" type="checkbox"/>
+</label>
+                  <div class="ms-row"><b>观众反应混音<small>欢呼、嘘声、笑声的音量与时长</small></b><button data-open="audience" data-selected="">选择 ›</button></div>
+                </div>
+                <div class="ms-row"><b>音乐与音效署名</b><button data-open="credits" data-selected="">选择 ›</button></div>
+              </section>
+              <section data-page="audience" hidden><h3><button data-up>‹ 返回</button>观众反应</h3>
+<div class="bgm-volume-row">
+<span class="bgm-vol-label" id="judge-volume-label">举牌总音量</span>
+<input aria-labelledby="judge-volume-label" class="bgm-volume-slider" id="judge-volume-slider" max="100" min="0" step="1" type="range"/>
+<strong class="bgm-vol-val" id="judge-volume-val"></strong>
+</div><div class="audience-mix">
+
+<div id="reaction-controls"></div>
+<p>开场掌声独立调节。试听仅本机可听，调整时长不影响出杆等待时间。</p>
+</div>
+</section>
+              <section data-page="credits" hidden><h3><button data-up>‹ 返回</button>音乐与音效署名</h3>
+<div class="audio-credits">
+
+<p>配乐由 <a href="https://incompetech.com/" rel="noopener" target="_blank">Kevin MacLeod</a> 创作，按
+                <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" target="_blank">CC BY 4.0</a> 授权。曲目已修剪首尾、调整响度并转码。</p>
+<a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300035" rel="noopener" target="_blank">George Street Shuffle</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069" rel="noopener" target="_blank">Bossa Antigua</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700068" rel="noopener" target="_blank">Backbay Lounge</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1600048" rel="noopener" target="_blank">Chill Wave</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900056" rel="noopener" target="_blank">Night in Venice</a> ·
+              <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100339" rel="noopener" target="_blank">Acid Trumpet</a>
+<p>观众录音经剪辑、均衡和淡入淡出处理。Freesound 的
+                <a href="https://freesound.org/people/tim.kahn/sounds/336997/" rel="noopener" target="_blank">boo 01.wav · tim.kahn</a>
+                使用 <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" target="_blank">CC BY 4.0</a>。</p>
               CC0 录音来自
-              <a href="https://freesound.org/people/AlaskaRobotics/sounds/221567/" target="_blank" rel="noopener">AlaskaRobotics</a> ·
-              <a href="https://freesound.org/people/NeoSpica/sounds/504621/" target="_blank" rel="noopener">NeoSpica</a> ·
-              <a href="https://freesound.org/people/Kinoton/sounds/371562/" target="_blank" rel="noopener">Kinoton</a> ·
-              <a href="https://opengameart.org/content/applause-in-a-large-hall-or-church" target="_blank" rel="noopener">eXpl0it3r</a>
-            </details>
+              <a href="https://freesound.org/people/AlaskaRobotics/sounds/221567/" rel="noopener" target="_blank">AlaskaRobotics</a> ·
+              <a href="https://freesound.org/people/NeoSpica/sounds/504621/" rel="noopener" target="_blank">NeoSpica</a> ·
+              <a href="https://freesound.org/people/Kinoton/sounds/371562/" rel="noopener" target="_blank">Kinoton</a> ·
+              <a href="https://opengameart.org/content/applause-in-a-large-hall-or-church" rel="noopener" target="_blank">eXpl0it3r</a>
+</div>
+</section>
+              <section data-page="music" hidden><h3><button data-up>‹ 返回</button>背景音乐</h3>
+<div class="segmented segmented-4" id="bgm-track-selector">
+<button class="active" data-bgm="all">全部轮播</button>
+<button data-bgm="george-street-shuffle">A 摇摆爵士</button>
+<button data-bgm="bossa-antigua">B 波萨诺瓦</button>
+<button data-bgm="backbay-lounge">C 夜场球厅</button>
+<button data-bgm="chill-wave">D 电子律动</button>
+<button data-bgm="night-in-venice">E 威尼斯夜</button>
+<button data-bgm="acid-trumpet">F 弱音小号</button>
+<button data-bgm="off">🔇 关闭</button>
+</div><div aria-live="polite" id="bgm-now-playing"></div><p>选择单曲后将循环播放。</p>
+</section>
+              <section data-page="graphics" hidden><h3>画面与性能</h3>
+                <div class="ms-row"><b>画质上限</b><div class="segmented" id="quality-selector">
+<button class="active" data-quality="ultra">极致</button>
+<button data-quality="balanced">均衡</button>
+<button data-quality="saver">省电</button>
+</div></div>
+                <label><input data-pref="adaptive" type="checkbox"/> 自适应画质 · 以上方选择为上限</label>
+                <div class="ms-row"><b>球馆环境</b><button data-open="arena" data-selected="arena-selector">选择 ›</button></div>
+                <div class="ms-row" data-show="referee"><b>裁判形象</b><button data-open="referee" data-selected="referee-selector">选择 ›</button></div>
+              </section>
+              <section data-page="arena" hidden><h3><button data-up>‹ 返回</button>球馆环境</h3>
+<div class="segmented" id="arena-selector">
+<button class="active" data-arena="tournament">🏛 冠军赛事馆</button>
+<button data-arena="cyber-neon">🌌 赛博霓虹</button>
+<button data-arena="vintage-lodge">🪵 复古木屋</button>
+</div>
+</section>
+              <section data-page="referee" hidden><h3><button data-up>‹ 返回</button><span id="referee-selector-label">裁判形象</span></h3>
+<div aria-labelledby="referee-selector-label" class="segmented" id="referee-selector" role="group"></div>
+</section>
+              <section data-page="gear" hidden><h3>我的装扮<small>点击当前装备更换</small></h3>
+                <div class="ms-row"><b>球手与光环</b><button data-open="avatar" data-selected="avatar-emoji-selector">选择 ›</button></div>
+                <div class="ms-row" data-show="cue"><b>球杆</b><button data-open="cue" data-selected="cue-selector">选择 ›</button></div>
+                <div class="ms-row"><b>台呢</b><button data-open="felt" data-selected="felt-selector">选择 ›</button></div>
+                <div class="ms-row" data-show="audience"><b>弹幕</b><button data-open="danmaku" data-selected="danmaku-skin-selector">选择 ›</button></div>
+                <div class="ms-row" data-show="audience"><b>装备熟练度</b><button data-open="mastery" data-selected="">选择 ›</button></div>
+              </section>
+              <section data-page="avatar" hidden><h3><button data-up>‹ 返回</button>球手与光环</h3>
+<div class="avatar-picker-compact">
+<div class="emoji-row" id="avatar-emoji-selector">
+<button class="active" data-emoji="smile" title="经典笑脸" type="button">😃</button>
+<button data-emoji="cool" title="墨镜大佬" type="button">😎</button>
+<button data-emoji="devil" title="搞怪小恶魔" type="button">😈</button>
+<button data-emoji="cowboy" title="西部牛仔" type="button">🤠</button>
+<button data-emoji="robot" title="机械智脑" type="button">🤖</button>
+<button data-emoji="cat" title="橘猫球手" type="button">🐱</button>
+<button class="locked" data-emoji="eclipse" title="曜蚀帝君 · 击败极限大师解锁" type="button"><img alt="曜蚀帝君" class="eclipse-icon" src="/eclipse.png"/></button>
+</div>
+<div class="halo-row" id="avatar-halo-selector">
+<button class="active" data-halo="gold" style="--halo:#facc15" title="锦标金" type="button"></button>
+<button data-halo="emerald" style="--halo:#4ade80" title="翡翠绿" type="button"></button>
+<button data-halo="cyan" style="--halo:#38bdf8" title="赛博青" type="button"></button>
+<button data-halo="violet" style="--halo:#c084fc" title="霓虹紫" type="button"></button>
+<button data-halo="crimson" style="--halo:#f87171" title="烈焰红" type="button"></button>
+</div>
+</div>
+</section>
+              <section data-page="cue" hidden><h3><button data-up>‹ 返回</button>球杆</h3>
+<div class="segmented skin-wrap-grid" id="cue-selector"></div>
+</section>
+              <section data-page="felt" hidden><h3><button data-up>‹ 返回</button>台呢</h3>
+<div class="segmented skin-wrap-grid" id="felt-selector"></div>
+</section>
+              <section data-page="danmaku" hidden><h3><button data-up>‹ 返回</button>弹幕</h3>
+<div class="segmented skin-wrap-grid" id="danmaku-skin-selector"></div>
+</section>
+              <section data-page="mastery" hidden><h3><button data-up>‹ 返回</button>装备熟练度</h3>
+<div class="gear-mastery">
+<span id="felt-mastery-text"></span>
+<input aria-label="调试当前台呢熟练度" class="hidden" id="felt-mastery-input" max="100" min="0" step="1" type="range"/>
+</div><div data-show="cue"><div class="gear-mastery">
+<span id="cue-mastery-text"></span>
+<input aria-label="调试当前球杆熟练度" class="hidden" id="cue-mastery-input" max="100" min="0" step="1" type="range"/>
+</div></div><div class="setting-group mastery-guide">
+<label>联机开场评选</label>
+<div>台呢与球杆分别计分，熟练度占 70%，同类商品价格占 30%。真人选手和观战者都可入选。</div>
+<div>每款单独累计。本人合法出杆 +1，有效进球再 +1，最高 100。</div>
+<div class="hidden" id="mastery-sandbox-tip">调试中可拖动滑块，退出后还原。</div>
+</div>
+</section>
+            </article>
           </div>
-
-          <div class="setting-group" id="setting-rule-group">
-            <label>赛事规则（8 球 / 9 球 / 15 红斯诺克）</label>
-            <div class="segmented" id="rule-selector">
-              <button data-rule="8ball" class="active">🎱 美式 8 球</button>
-              <button data-rule="9ball">🟡 美式 9 球</button>
-              <button data-rule="snooker">🔴 斯诺克</button>
-            </div>
-          </div>
-
-          <div class="setting-group" id="setting-mode-group">
-            <label>游戏模式</label>
-            <div class="segmented" id="mode-selector">
-              <button data-mode="ai" class="active">人机对战</button>
-              <button data-mode="pvp">双人同屏</button>
-              <button data-mode="practice">自由练习</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>AI 难度（中途改档按本场最低难度结算）</label>
-            <div class="segmented segmented-4" id="diff-selector">
-              <button data-diff="easy">新手</button>
-              <button data-diff="normal" class="active">进阶</button>
-              <button data-diff="pro">大师</button>
-              <button data-diff="grandmaster">👑 超级大师</button>
-              <button data-diff="extreme">⚡ 极限大师 · Extreme Master</button>
-            </div>
-          </div>
-
-          <div class="setting-group" id="setting-format-group">
-            <label>比赛赛制（人机 / 双人同屏）</label>
-            <div class="segmented" id="format-selector">
-              <button data-format="1" class="active">单局决胜</button>
-              <button data-format="3">Bo3 · 3局2胜</button>
-              <button data-format="5">Bo5 · 5局3胜</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>我的 3D 动态表情与光环（蓄力 😤 · 进球 🤩 · 犯规 😱 · 绝杀 🥳）</label>
-            <div class="avatar-picker-compact">
-              <div class="emoji-row" id="avatar-emoji-selector">
-                <button type="button" data-emoji="smile" class="active" title="经典笑脸">😃</button>
-                <button type="button" data-emoji="cool" title="墨镜大佬">😎</button>
-                <button type="button" data-emoji="devil" title="搞怪小恶魔">😈</button>
-                <button type="button" data-emoji="cowboy" title="西部牛仔">🤠</button>
-                <button type="button" data-emoji="robot" title="机械智脑">🤖</button>
-                <button type="button" data-emoji="cat" title="橘猫球手">🐱</button>
-              </div>
-              <div class="halo-row" id="avatar-halo-selector">
-                <button type="button" data-halo="gold" class="active" style="--halo:#facc15" title="锦标金"></button>
-                <button type="button" data-halo="emerald" style="--halo:#4ade80" title="翡翠绿"></button>
-                <button type="button" data-halo="cyan" style="--halo:#38bdf8" title="赛博青"></button>
-                <button type="button" data-halo="violet" style="--halo:#c084fc" title="霓虹紫"></button>
-                <button type="button" data-halo="crimson" style="--halo:#f87171" title="烈焰红"></button>
-              </div>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>限定主题球馆（实时切换 3D 灯光与环境）</label>
-            <div class="segmented" id="arena-selector">
-              <button data-arena="tournament" class="active">🏛 冠军赛事馆</button>
-              <button data-arena="cyber-neon">🌌 赛博霓虹</button>
-              <button data-arena="vintage-lodge">🪵 复古木屋</button>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label id="referee-selector-label">裁判形象</label>
-            <div class="segmented" id="referee-selector" role="group" aria-labelledby="referee-selector-label"></div>
-          </div>
-
-          <div class="setting-group">
-            <label>台呢材质与桌底氛围光（含商店限定主题桌）</label>
-            <div class="segmented skin-wrap-grid" id="felt-selector"></div>
-            <div class="gear-mastery">
-              <span id="felt-mastery-text"></span>
-              <input class="hidden" id="felt-mastery-input" type="range" min="0" max="100" step="1" aria-label="调试当前台呢熟练度" />
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label>💬 快捷弹幕皮肤（含商店限定动态弹幕）</label>
-            <div class="segmented skin-wrap-grid" id="danmaku-skin-selector"></div>
-          </div>
-
-          <div class="setting-group">
-            <label>球杆款式（含商店限定 3D 纹饰球杆）</label>
-            <div class="segmented skin-wrap-grid" id="cue-selector"></div>
-            <div class="gear-mastery">
-              <span id="cue-mastery-text"></span>
-              <input class="hidden" id="cue-mastery-input" type="range" min="0" max="100" step="1" aria-label="调试当前球杆熟练度" />
-            </div>
-          </div>
-
-          <div class="setting-group mastery-guide">
-            <label>联机开场评选</label>
-            <div>台呢与球杆分别计分，熟练度占 70%，同类商品价格占 30%。真人选手和观战者都可入选。</div>
-            <div>每款单独累计。本人合法出杆 +1，有效进球再 +1，最高 100。</div>
-            <div class="hidden" id="mastery-sandbox-tip">调试中可拖动滑块，退出后还原。</div>
-          </div>
-
-          <div class="setting-group">
-            <label>画质分级（移动端省电 / 高帧率优化）</label>
-            <div class="segmented" id="quality-selector">
-              <button data-quality="ultra" class="active">极致</button>
-              <button data-quality="balanced">均衡</button>
-              <button data-quality="saver">省电</button>
-            </div>
-          </div>
-
-          <div class="setting-group" id="setting-call-pocket-group">
-            <label>指袋规则（Call Pocket · 出杆前点击袋口指定）</label>
-            <div class="segmented" id="call-pocket-selector">
-              <button data-cp="off" class="active">关闭</button>
-              <button data-cp="eight-only">仅黑 8 指袋</button>
-              <button data-cp="all">全程指袋</button>
-            </div>
-            <div class="call-pocket-help" id="call-pocket-help"></div>
-          </div>
-
-          <div class="setting-group">
-            <label>瞄准辅助档位</label>
-            <div class="segmented" id="aim-selector">
-              <button data-aim="full" class="active">完全</button>
-              <button data-aim="line-only">仅辅助线</button>
-              <button data-aim="off">无辅助</button>
-            </div>
-          </div>
-          </div>
-
-          <div class="modal-footer">
-            <button class="secondary-btn" id="btn-back-home">返回主页</button>
-            <button class="secondary-btn" id="btn-restart-match">重新开局</button>
-            <button class="primary-btn" id="btn-apply-close">确定</button>
-          </div>
+          <footer>
+            <button id="btn-restart-match"></button>
+            <button id="btn-snooker-concede">认输本局</button>
+            <button id="btn-back-home"></button>
+            <button id="btn-settings-replays" data-show="home">回放库</button>
+            <button data-link="btn-replay-exit" data-show="replay">退出回放</button>
+            <small>偏好即时生效</small><button id="btn-apply-close"></button>
+          </footer>
+          <div id="ms-confirm" hidden><div><h2></h2><p>将结束当前比赛并清空比分。</p>
+            <button data-cancel>取消</button> <button data-confirm>确认开局</button></div></div>
         </div>
       </div>
 
@@ -1043,6 +1057,7 @@
             </div>
           </div>
           <div class="modal-footer">
+            <button class="secondary-btn hidden" id="btn-result-settings">设置</button>
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
             <button class="secondary-btn hidden" id="btn-gameover-puzzle-select">📋 选关</button>
             <button class="secondary-btn hidden" id="btn-gameover-edit-puzzle">✏️ 返回编辑</button>
@@ -1267,6 +1282,7 @@
               <span>我的加密奖励币余额：<strong id="bet-my-balance">0</strong> 🪙</span>
               <span class="bet-rule-note">仅观战者可下注 · 锁定后立即扣币</span>
             </div>
+            <div id="bet-tax" class="hidden" role="status"></div>
             <div class="bet-pick-row">
               <button type="button" class="bet-pick-btn active" id="btn-bet-pick-0">支持选手 1</button>
               <button type="button" class="bet-pick-btn" id="btn-bet-pick-1">支持选手 2</button>
@@ -1312,6 +1328,7 @@
                 <canvas id="shop-3d-canvas"></canvas>
                 <div class="shop-danmaku-overlay hidden" id="shop-danmaku-overlay" aria-hidden="true"></div>
                 <span class="shop-rarity-badge" id="shop-preview-rarity">典藏</span>
+                <button type="button" id="shop-player-mood" class="hidden" title="点击切换表情">待机 ›</button>
                 <span class="shop-drag-hint">🔄 拖拽 360° 赏析</span>
               </div>
 
@@ -1332,6 +1349,7 @@
               <div class="shop-tabs" id="shop-tabs">
                 <button type="button" data-cat="cue" class="active">🎱 球杆 <span class="shop-count"></span></button>
                 <button type="button" data-cat="felt">🟩 球桌 <span class="shop-count"></span></button>
+                <button type="button" data-cat="avatar">😃 球手 <span class="shop-count"></span></button>
                 <button type="button" data-cat="danmaku">💬 弹幕 <span class="shop-count"></span></button>
               </div>
               <div class="shop-item-grid" id="shop-item-grid"></div>

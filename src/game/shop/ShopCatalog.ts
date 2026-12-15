@@ -4,14 +4,16 @@
  * SecureWallet.ts (Web) and SecureWalletPlugin.java (Android Keystore native vault).
  */
 
-export type ShopCategory = 'cue' | 'felt' | 'danmaku';
+import { PLAYER_SKINS, playerSkinIds } from './PlayerSkins';
+
+export type ShopCategory = 'avatar' | 'cue' | 'felt' | 'danmaku';
 export type ShopRarity = 'rare' | 'epic' | 'legendary';
 
 export interface ShopItemDef {
   /** Canonical ID stored inside encrypted wallet `ownedSkins` (e.g. 'cue:frost-dragon') */
   id: string;
   category: ShopCategory;
-  /** Underlying skin ID matching CueSkin | FeltTheme | DanmakuSkinId */
+  /** Underlying skin ID matching CueSkin | FeltTheme | DanmakuSkinId | PlayerSkin */
   skinId: string;
   icon: string;
   name: string;
@@ -460,6 +462,13 @@ export const SHOP_CATALOG: readonly ShopItemDef[] = [
     rarity: 'legendary',
     accentColor: '#ffcf5d',
   },
+  ...playerSkinIds.map((skinId): ShopItemDef => {
+    const skin = PLAYER_SKINS[skinId];
+    return {
+      ...skin, id: 'avatar:' + skinId, category: 'avatar', skinId,
+      rarity: skin.price >= 880 ? 'legendary' : skin.price >= 620 ? 'epic' : 'rare',
+    };
+  }),
 ];
 
 export const SHOP_PRICE_MAP: Readonly<Record<string, number>> = Object.fromEntries(

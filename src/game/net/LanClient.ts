@@ -37,6 +37,7 @@ export interface HostInfo {
 export type LanSeatRole = 'player0' | 'player1' | 'spectator';
 
 export interface LanRoomMember {
+  consent?: boolean;
   equipment?: Equipment;
   clientId: string;
   name: string;
@@ -73,13 +74,15 @@ export interface SyncedBallData {
 export const LAN_GRACE_MS = 20_000;
 
 export type LanMessage =
+  | { type:'intro-skip' | 'intro-end'; matchId:string; rackNumber:number }
   | { type: 'equipment'; clientId: string; equipment: Equipment }
-  | { type: 'request-rack' | 'request-rematch' }
+  | import('./MatchConsent').ConsentMessage
   | { type: 'room-closed' }
   | { type: 'seat-away' | 'seat-back' | 'leave-room'; clientId: string }
-  | { type: 'heartbeat' | 'heartbeat-ack' }
+  | { type: 'heartbeat' | 'heartbeat-ack'; clientId?:string; sent?:number; rtt?:number }
   | {
       type: 'hello';
+      consent?: boolean;
       equipment?: Equipment;
       heartbeatEnabled?: boolean;
       roomCode?: string;
@@ -91,6 +94,7 @@ export type LanMessage =
     }
   | {
       type: 'reconnect-request';
+      consent?: boolean;
       equipment?: Equipment;
       heartbeatEnabled?: boolean;
       roomCode?: string;
@@ -108,6 +112,8 @@ export type LanMessage =
   | { type: 'select-role'; clientId: string; desired: 'player' | 'spectator' }
   | {
       type: 'room-roster';
+      consent?: boolean;
+      hostId?:string;
       roomCode?: string;
       members: LanRoomMember[];
       matchStarted: boolean;
@@ -143,6 +149,8 @@ export type LanMessage =
     }
   | {
       type: 'midgame-sync';
+      generation?: number;
+      opening?:boolean;
       aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
       shotInProgress?: boolean;
       matchId?: string;
@@ -210,6 +218,7 @@ export type LanMessage =
     }
   | {
       type: 'state-sync';
+      matchId?:string;
       balls: SyncedBallData[];
       currentPlayer: number;
       playerGroups: [PlayerGroup, PlayerGroup];
@@ -233,13 +242,6 @@ export type LanMessage =
       message: string;
       foul: boolean;
       pottedOwnCount: number;
-    }
-  | {
-      type: 'next-rack';
-      showcase?: EquipmentShowcase;
-      rackNumber: number;
-      breaker: number;
-      matchScores: [number, number];
     }
   | {
       type: 'spectator-pose';
@@ -301,6 +303,7 @@ export type LanMessage =
       p1Name: string;
       p0Avatar?: AvatarEmoji;
       p1Avatar?: AvatarEmoji;
+      aiOnly?: boolean;
       p0Streak?: number;
       durationSec: number;
     }
@@ -354,10 +357,11 @@ export type LanMessage =
       label: string;
       durationSec?: number;
     }
-  | { type: 'rematch'; showcase?: EquipmentShowcase; matchId?: string }
+
   | { type: 'peer-left'; clientId?: string };
 
 export interface LanClientCallbacks {
+  onLatency?:(id:string,rtt:number)=>void;
   getEquipment?: () => Equipment;
   onRoomsUpdated?: (rooms: DiscoveredRoom[]) => void;
   onMessage?: (msg: LanMessage) => void;
@@ -372,6 +376,7 @@ export class LanClient {
   public role: 'none' | 'host' | 'guest' = 'none';
   public hostInfo: HostInfo | null = null;
   public connected = false;
+  public syncedIntro = false;
   public readonly isNative = Capacitor.isNativePlatform();
 
   private ws: WebSocket | null = null;
@@ -382,6 +387,7 @@ export class LanClient {
   // Seamless auto-reconnect state (for guests backgrounding/locking phone mid-match)
   private lastUrl = '';
   private roomCode?: string;
+  get activeCode(){return this.hostInfo?.roomCode || this.roomCode || '';}
   private lastName = '球手';
   private lastAvatar: AvatarEmoji = 'smile';
   private lastHalo: AvatarHaloColor = 'gold';
@@ -393,6 +399,24 @@ export class LanClient {
   private scanGeneration = 0;
   private heartbeatTimer: number | null = null;
   private lastReply = 0;
+  private rtt?:number;
+  private attemptReconnect?:()=>void;
+  private retryImmediately=false;
+  public get secondsLeft():number { return Math.max(0,Math.ceil((this.reconnectDeadline-Date.now())/1000)); }
+  public retryNow():void {
+    if(!this.reconnecting||this.connected)return;
+    if(this.reconnectTimer!==null){
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer=null;
+      this.attemptReconnect?.();
+    } else if(this.ws) {
+      this.retryImmediately=true;
+      this.ws.close();
+    }
+  }
+  private ping(){
+    this.send({type:'heartbeat',clientId:this.clientId,sent:performance.now(),rtt:this.rtt});
+  }
 
   constructor(private readonly callbacks: LanClientCallbacks) {
     if (typeof document !== 'undefined') {
@@ -415,7 +439,7 @@ export class LanClient {
       this.startAutoReconnect();
     } else if (this.connected) {
       this.lastReply = Date.now();
-      this.send({ type: 'heartbeat' });
+      this.ping();
     }
   }
 
@@ -537,7 +561,7 @@ export class LanClient {
         const profile = {
           clientId: this.clientId, name: myName, avatarEmoji: this.lastAvatar, haloColor: this.lastHalo,
           equipment: this.callbacks.getEquipment?.(),
-          heartbeatEnabled: !isHost, roomCode: this.roomCode,
+          consent:true, heartbeatEnabled: !isHost, roomCode: this.roomCode,
         };
         this.send(isReconnect ? { type: 'reconnect-request', ...profile } : { type: 'hello', isHost, ...profile });
         if (isHost) accept();
@@ -548,14 +572,23 @@ export class LanClient {
         let msg: LanMessage;
         try { msg = JSON.parse(String(ev.data)); } catch { return; }
         if (msg.type === 'heartbeat') {
-          if (isHost) this.send({ type: 'heartbeat-ack' });
+          if(msg.clientId && typeof msg.rtt==='number' && Number.isFinite(msg.rtt)){
+            this.callbacks.onLatency?.(msg.clientId,msg.rtt);
+          }
+          if (isHost) this.send({ type: 'heartbeat-ack',clientId:msg.clientId,sent:msg.sent });
           return;
         }
         if (msg.type === 'heartbeat-ack') {
+          if(msg.clientId && msg.clientId!==this.clientId)return;
+          if(typeof msg.sent==='number'){
+            this.rtt=Math.max(1,Math.round(performance.now()-msg.sent));
+            this.callbacks.onLatency?.(this.clientId,this.rtt);
+          }
           this.lastReply = Date.now();
           return;
         }
         // The TCP upgrade alone cannot confirm that the host still has this room or seat.
+        if(msg.type==='room-roster' && !isHost)this.syncedIntro=!!msg.hostId;
         if (!settled) {
           if (msg.type === 'room-closed') {
             if (isReconnect) this.reconnectDeadline = 0;
@@ -590,6 +623,8 @@ export class LanClient {
   private startHeartbeat(ws: WebSocket): void {
     this.stopHeartbeat();
     this.lastReply = Date.now();
+    this.rtt=undefined;
+    this.ping();
     this.heartbeatTimer = window.setInterval(() => {
       if (this.ws !== ws) return;
       if (Date.now() - this.lastReply > 6500) {
@@ -598,7 +633,7 @@ export class LanClient {
         this.connected = false;
         ws.close();
         this.startAutoReconnect();
-      } else this.send({ type: 'heartbeat' });
+      } else this.ping();
     }, 2000);
   }
 
@@ -608,6 +643,7 @@ export class LanClient {
     this.reconnectDeadline = Date.now() + LAN_GRACE_MS;
     const generation = this.generation;
     const attempt = () => {
+      this.reconnectTimer=null;
       if (generation !== this.generation || this.connected) return;
       const remaining = this.reconnectDeadline - Date.now();
       if (remaining <= 0) {
@@ -619,10 +655,13 @@ export class LanClient {
       this.callbacks.onStatusChange?.('reconnecting', `正在重连房主，剩余 ${Math.ceil(remaining / 1000)} 秒…`);
       this.connectWebSocket(this.lastUrl, this.lastName, false, true).catch(() => {
         if (generation === this.generation && !this.connected) {
-          this.reconnectTimer = window.setTimeout(attempt, Math.max(0, Math.min(1000, this.reconnectDeadline - Date.now())));
+          const delay=this.retryImmediately?0:Math.max(0,Math.min(1000,this.reconnectDeadline-Date.now()));
+          this.retryImmediately=false;
+          this.reconnectTimer=window.setTimeout(attempt,delay);
         }
       });
     };
+    this.attemptReconnect=attempt;
     attempt();
   }
 
@@ -706,8 +745,10 @@ export class LanClient {
 
   public async disconnect(): Promise<void> {
     this.manualDisconnect = true;
+    this.syncedIntro = false;
     this.reconnecting = false;
     this.generation++;
+    this.retryImmediately=false;
     this.stopHeartbeat();
     this.reconnectDeadline = 0;
     if (this.reconnectTimer !== null) {

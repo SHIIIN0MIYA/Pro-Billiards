@@ -1,11 +1,13 @@
 // Run with node tests/career.mjs. Each import gets a fresh memory-only vault.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
 const bundle = await build({
   stdin: {
     contents: `
       export * from './src/game/career/CareerManager';
+      export { getShopItemsByCategory } from './src/game/shop/ShopCatalog';
       export { SecureWallet, getAiWinCoinReward } from './src/game/wallet/SecureWallet';
     `,
     resolveDir: process.cwd(),
@@ -24,13 +26,16 @@ for (const [format, base, grand] of [[1, 500, 180], [3, 750, 270], [5, 1000, 360
   await wallet.init();
   assert.equal(getAiWinCoinReward('grandmaster', format), grand);
   assert.equal(getAiWinCoinReward('extreme', format), base);
+  assert.equal(wallet.hasMasterSkin(), false);
   wallet.enterTestMode();
   await wallet.claimAiWinReward('extreme', format, 'sandbox-match');
+  assert.equal(wallet.hasMasterSkin(), false);
   await wallet.exitTestMode();
   const results = await Promise.all(['match_1', 'match_1', 'match_2'].map(id =>
     wallet.claimAiWinReward('extreme', format, id)));
   assert.deepEqual(results.map(r => r.delta), [base + 1000, 0, base]);
   assert.equal(results[2].extremeWins, 2);
+  assert.equal(wallet.hasMasterSkin(), true);
   assert.equal(results[2].recentLedger.filter(l => l.reason === 'achievement').length, 1);
   assert.equal(results[2].balance, 2 * base + 1000);
 }
@@ -57,9 +62,54 @@ await SecureWallet.claimAiWinReward('extreme', 1, 'first-match');
 assert.deepEqual(evaluateCareerAchievements(stats).map(a => a.id), ['god_slayer']);
 assert.equal(stats.slayerFrame, true);
 assert.deepEqual(evaluateCareerAchievements(loadCareerStats()), []);
+// Even a stale host paying 5x must not bypass the AI-only flag stored at lock time.
+for (const sandbox of [false, true]) {
+  if (sandbox) SecureWallet.enterTestMode();
+  const before = SecureWallet.getCachedSummary().balance;
+  for (const stake of [20, 50, 100, 200]) {
+    const id = 'ai_table_' + stake;
+    const lock = await SecureWallet.lockBet(id, stake, 0, true);
+    assert.equal(lock.delta, -stake);
+    assert.equal((await SecureWallet.lockBet(id, stake, 1, false)).ok, false);
+    const paid = await SecureWallet.settleBet(id, true, stake * 5);
+    assert.equal(paid.delta, stake + 1);
+    assert.match(paid.recentLedger[0].note, /税后净赚 1 币/);
+    assert.equal((await SecureWallet.settleBet(id, true, stake * 5)).delta, 0);
+  }
+  await SecureWallet.lockBet('human_table', 100, 0, false);
+  assert.equal((await SecureWallet.settleBet('human_table', true, 180)).delta, 180);
+  await SecureWallet.lockBet('miss_table', 50, 1, true);
+  assert.equal((await SecureWallet.settleBet('miss_table', false, 250)).delta, 0);
+  if (!sandbox) assert.equal(SecureWallet.getCachedSummary().balance, before + 34);
+  else await SecureWallet.exitTestMode();
+}
 const full = loadCareerStats();
 for (const key of Object.keys(full)) if (typeof full[key] === 'number') full[key] = 999;
 full.defeatedAI = ['easy', 'normal', 'pro', 'grandmaster', 'extreme'];
 evaluateCareerAchievements(full);
 assert.equal(full.unlockedAchievements.length, 40);
 console.log('Career milestones, migration, sandbox isolation and all three reward formats passed.');
+
+const { SecureWallet: shop, getShopItemsByCategory } = await import(code + '#players');
+const native = readFileSync('android/app/src/main/java/com/probilliards/pool/SecureWalletPlugin.java','utf8');
+const players = getShopItemsByCategory('avatar');
+assert.equal(new Set(players.map(it => it.id)).size, 12);
+assert.deepEqual(players.map(it => it.price), [280,420,620,880].flatMap(p => [p,p,p]));
+await shop.init();
+assert.equal((await shop.purchaseShopItem(players[0].id)).ok, false);
+assert.equal((await shop.purchaseShopItem('avatar:eclipse')).ok, false);
+shop.enterTestMode();
+const sandboxItems = shop.unlockAllSandboxShopItems().ownedSkins;
+assert.ok(players.every(it => sandboxItems.includes(it.id)));
+assert.equal(shop.hasMasterSkin(), false);
+assert.deepEqual((await shop.exitTestMode()).ownedSkins, []);
+for (let i=0; i<6; i++) await shop.claimAiWinReward('extreme',5,'fund_players_'+i);
+for (const it of players) {
+  assert.ok(native.includes(`case "${it.id}": return ${it.price};`),it.id);
+  assert.ok(readFileSync('public/avatars/' + it.skinId + '.png').length > 1000);
+  assert.equal((await shop.purchaseShopItem(it.id)).delta, -it.price);
+  assert.equal((await shop.purchaseShopItem(it.id)).delta, 0);
+}
+assert.equal(shop.getCachedSummary().balance, 400);
+assert.equal(shop.getCachedSummary().ownedSkins.length,12);
+console.log('12 player skins, native prices, portraits, test-mode isolation and duplicate purchases passed.');

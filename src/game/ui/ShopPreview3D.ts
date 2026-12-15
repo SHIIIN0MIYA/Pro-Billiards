@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import type { AvatarMood } from '../constants';
+import { isPlayerSkin, type PlayerSkin } from '../shop/PlayerSkins';
+import { createAvatarHead, getAvatarFaceTexture } from '../graphics/AvatarArt';
+import { buildPlayerAccessories, type PlayerMotion } from '../graphics/PlayerSkins3D';
 import { CUE_SKINS, CueSkin, FELT_THEMES, FeltTheme } from '../constants';
 import {
   createBallTexture,
@@ -10,8 +14,17 @@ import {
 import { DanmakuEngine, DanmakuSkinId } from './DanmakuEngine';
 import { ShopItemDef } from '../shop/ShopCatalog';
 
+const reactions: {mood:AvatarMood; label:string; start:number}[] = [
+  { mood:'base', label:'待机', start:0 },
+  { mood:'charge', label:'蓄力', start:3 },
+  { mood:'happy', label:'进球', start:4.5 },
+  { mood:'shock', label:'犯规', start:6.6 },
+  { mood:'win', label:'获胜', start:7.9 },
+];
+
 /**
  * Dedicated Interactive 3D Showroom Renderer embedded inside the Boutique Shop Modal!
+ * - Players use the same animated accessories and mood textures as the table.
  * - Cue skins: museum-lit full 3D cue stick with procedural patterns, glowing rings & 360° touch/mouse orbit!
  * - Table felt skins: live miniature 3D championship pool table with bespoke artwork, 15 glossy racked balls & neon underglow!
  * - Danmaku skins: atmospheric 3D mini arena backdrop + real live sliding Danmaku preview stream!
@@ -27,6 +40,14 @@ export class ShopPreview3D {
   private viewportSize = new THREE.Vector2();
   private rootGroup: THREE.Group;
   private cueGroup: THREE.Group;
+  private playerPreview?: {
+    kind: PlayerSkin;
+    head: THREE.Mesh<THREE.SphereGeometry,THREE.MeshPhysicalMaterial>;
+    motion: PlayerMotion;
+    elapsed: number;
+    cycle: number;
+    mood: AvatarMood;
+  };
   private tableGroup: THREE.Group;
   private accentLight: THREE.PointLight;
 
@@ -66,7 +87,14 @@ export class ShopPreview3D {
     '🤝 好球好球，再来一局',
   ];
 
-  constructor(canvas: HTMLCanvasElement, danmakuOverlay: HTMLElement) {
+  constructor(canvas: HTMLCanvasElement, danmakuOverlay: HTMLElement, private moodButton: HTMLButtonElement) {
+    moodButton.addEventListener('click', () => {
+      const preview = this.playerPreview;
+      if (!preview) return;
+      const next = (reactions.findIndex(r => r.mood === preview.mood) + 1) % reactions.length;
+      preview.cycle = reactions[next].start;
+      this.updatePlayer(0);
+    });
     this.canvas = canvas;
     this.danmakuOverlay = danmakuOverlay;
     this.previewDanmaku = new DanmakuEngine(danmakuOverlay);
@@ -337,12 +365,86 @@ export class ShopPreview3D {
     this.canvas.addEventListener('pointercancel', endDrag);
   }
 
+  private clearPlayer(): void {
+    if (!this.playerPreview) return;
+    const {head} = this.playerPreview;
+    this.rootGroup.remove(head);
+    const materials = new Set<THREE.Material>();
+    const geometries = new Set<THREE.BufferGeometry>();
+    head.traverse(obj => {
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
+      if (obj instanceof THREE.Mesh) {
+        materials.add(obj.material);
+        geometries.add(obj.geometry);
+      }
+    });
+    materials.forEach(mat=>mat.dispose());
+    geometries.forEach(geo=>geo.dispose());
+    this.playerPreview = undefined;
+    this.moodButton.classList.add('hidden');
+  }
+
+  private showPlayer(kind: PlayerSkin): void {
+    this.cueGroup.visible = this.tableGroup.visible = false;
+    this.danmakuOverlay.classList.add('hidden');
+    const map = getAvatarFaceTexture(kind,'base');
+    const head = new THREE.Mesh(createAvatarHead(1),new THREE.MeshPhysicalMaterial({
+      map, emissiveMap:map, emissive:'#ffffff', emissiveIntensity:.26, specularIntensity:.3,
+      roughness:.46,clearcoat:.12,clearcoatRoughness:.32,
+    }));
+    head.rotation.y = -Math.PI / 2;
+    head.scale.setScalar(.26);
+    const motion = buildPlayerAccessories(head,kind,1);
+    const bow = new THREE.MeshStandardMaterial({color:this.activeItem!.accentColor,roughness:.33});
+    for (const side of [-1,1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(.2,.38,8),bow);
+      wing.position.set(.42,-1.12,side*.19);
+      wing.rotation.x=-side*Math.PI/2;
+      wing.scale.x=.45;
+      head.add(wing);
+    }
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(.11,10,8),bow);
+    knot.position.set(.47,-1.12,0);
+    head.add(knot);
+    this.rootGroup.add(head);
+    this.playerPreview={kind,head,motion,elapsed:0,cycle:0,mood:'base'};
+    this.moodButton.textContent = reactions[0].label + '  ›';
+    this.moodButton.classList.remove('hidden');
+    this.yaw = .16;
+    this.pitch = .1;
+  }
+
+  private updatePlayer(dt: number): void {
+    const preview = this.playerPreview!;
+    const {head,kind,motion} = preview;
+    const t = preview.elapsed += dt;
+    preview.cycle = (preview.cycle + dt) % 10;
+    let index = reactions.length-1;
+    while (index > 0 && preview.cycle < reactions[index].start) index--;
+    const {mood, label} = reactions[index];
+    if (mood !== preview.mood) {
+      head.material.map = head.material.emissiveMap = getAvatarFaceTexture(kind,mood);
+      preview.mood = mood;
+      this.moodButton.textContent = label + '  ›';
+    }
+    motion(t,mood);
+    head.position.y = Math.sin(t*2.8)*.012;
+    const yaw = this.yaw + .20*Math.sin(.88*t);
+    const dist = 1.44 / Math.min(1,this.camera.aspect);
+    this.camera.position.set(Math.sin(yaw)*Math.cos(this.pitch)*dist,.08+Math.sin(this.pitch)*dist,
+      Math.cos(yaw)*Math.cos(this.pitch)*dist);
+    this.camera.lookAt(0,.08,0);
+  }
+
   public showItem(item: ShopItemDef): void {
+    this.clearPlayer();
     this.activeItem = item;
     this.accentLight.color.set(item.accentColor);
     this.stopDanmakuLoop();
 
-    if (item.category === 'cue') {
+    if (item.category === 'avatar' && isPlayerSkin(item.skinId)) {
+      this.showPlayer(item.skinId);
+    } else if (item.category === 'cue') {
       this.cueGroup.visible = true;
       this.tableGroup.visible = false;
       this.danmakuOverlay.classList.add('hidden');
@@ -460,6 +562,7 @@ export class ShopPreview3D {
 
   public stop(): void {
     this.active = false;
+    this.clearPlayer();
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = 0;
@@ -487,6 +590,11 @@ export class ShopPreview3D {
 
     this.syncSize();
 
+    if (this.playerPreview) {
+      this.updatePlayer(dt);
+      this.renderer?.render(this.scene,this.camera);
+      return;
+    }
     if (!this.dragging) {
       this.yaw += dt * (this.activeItem?.category === 'cue' ? 0.55 : 0.34);
     }

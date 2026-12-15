@@ -3,6 +3,17 @@ import { MatchFormat } from '../constants';
 import { AI_LABELS, AIDifficulty } from '../rules/EightBallRules';
 import { getShopItemById, SHOP_CATALOG, SHOP_PRICE_MAP } from '../shop/ShopCatalog';
 
+// Only the two competitors matter. Freeze this flag at lock time, before any seat rotation.
+export function betReturn(amount: number, gross: number, aiOnly: boolean): number {
+  const cap = aiOnly ? amount + 1 : Math.min(amount * 5, 2500);
+  return Math.max(amount, Math.min(Math.round(gross), cap));
+}
+
+function betReceipt(amount: number, paid: number, aiOnly: boolean): string {
+  return aiOnly ? `全 AI 竞猜 · 返还本金 ${amount} 币 · 税后净赚 ${paid - amount} 币`
+    : `观战竞猜猜中！派彩 +${paid} 币`;
+}
+
 export const TEST_MODE_INFINITE_COINS = 9_999_999;
 
 export interface WalletLedgerItem {
@@ -49,7 +60,7 @@ interface SecureWalletNativePlugin {
     dateKey: string;
   }): Promise<WalletSummary>;
   claimDailyReward(opts: { dateKey: string; stars: number }): Promise<WalletSummary>;
-  lockBet(opts: { matchId: string; amount: number; pick: 0 | 1 }): Promise<WalletSummary>;
+  lockBet(opts: { matchId: string; amount: number; pick: 0 | 1; aiOnly: boolean }): Promise<WalletSummary>;
   settleBet(opts: { matchId: string; won: boolean; payout: number }): Promise<WalletSummary>;
   purchaseShopItem(opts: { itemId: string }): Promise<WalletSummary>;
 }
@@ -115,7 +126,7 @@ interface InternalVaultState {
   extremeWins?: number;
   ownedSkins?: string[];
   localPvpDailyCount: Record<string, number>;
-  pendingBets: Record<string, { amount: number; pick: 0 | 1; ts: number }>;
+  pendingBets: Record<string, { amount: number; pick: 0 | 1; aiOnly?: boolean; ts: number }>;
   processedIds: string[];
   ledger: InternalLedgerEntry[];
   mac: string;
@@ -679,7 +690,7 @@ class WebSecureVault {
     });
   }
 
-  public lockBet(matchId: string, amount: number, pick: 0 | 1): Promise<WalletSummary> {
+  public lockBet(matchId: string, amount: number, pick: 0 | 1, aiOnly = false): Promise<WalletSummary> {
     return this.runSerialized(async () => {
       const st = await this.loadOrCreate();
       if (!matchId || amount < 10 || amount > 500 || !Number.isInteger(amount)) {
@@ -691,7 +702,7 @@ class WebSecureVault {
       if (st.balance < amount) {
         return this.toSummary(st, 0, false, '奖励币余额不足');
       }
-      st.pendingBets[matchId] = { amount, pick, ts: Date.now() };
+      st.pendingBets[matchId] = { amount, pick, aiOnly, ts: Date.now() };
       await this.applyMutation(
         st,
         'bet_lock',
@@ -714,14 +725,13 @@ class WebSecureVault {
       delete st.pendingBets[matchId];
       let safePayout = 0;
       if (won && payout > 0) {
-        const maxAllowed = Math.min(pending.amount * 5, 2500);
-        safePayout = Math.max(pending.amount, Math.min(Math.round(payout), maxAllowed));
+        safePayout = betReturn(pending.amount, payout, !!pending.aiOnly);
         await this.applyMutation(
           st,
           'bet_win',
           `betwin:${matchId}`,
           safePayout,
-          `观战竞猜猜中！派彩 +${safePayout} 币`
+          betReceipt(pending.amount, safePayout, !!pending.aiOnly)
         );
       } else {
         await this.applyMutation(
@@ -788,7 +798,7 @@ let realSummaryCache: WalletSummary = {
 let testModeActive = false;
 let sandboxSummary: WalletSummary | null = null;
 let sandboxSeq = 0;
-let sandboxPendingBets: Record<string, { amount: number; pick: 0 | 1 }> = {};
+let sandboxPendingBets: Record<string, { amount: number; pick: 0 | 1; aiOnly: boolean }> = {};
 
 const listeners = new Set<(summary: WalletSummary) => void>();
 
@@ -837,6 +847,10 @@ function pushSandboxLedger(reason: string, delta: number, note: string): WalletS
 }
 
 export const SecureWallet = Object.freeze({
+  hasMasterSkin(): boolean {
+    return (realSummaryCache.extremeWins ?? 0) > 0;
+  },
+
   isTestMode(): boolean {
     return testModeActive;
   },
@@ -982,7 +996,7 @@ export const SecureWallet = Object.freeze({
     return updateRealCacheAndNotify(res);
   },
 
-  async lockBet(matchId: string, amount: number, pick: 0 | 1): Promise<WalletSummary> {
+  async lockBet(matchId: string, amount: number, pick: 0 | 1, aiOnly = false): Promise<WalletSummary> {
     if (testModeActive && sandboxSummary) {
       if (!matchId || amount < 10 || amount > 500 || !Number.isInteger(amount)) {
         return { ...sandboxSummary, ok: false, delta: 0, message: '下注金额须为 10–500 币整数' };
@@ -990,25 +1004,25 @@ export const SecureWallet = Object.freeze({
       if (sandboxPendingBets[matchId]) {
         return { ...sandboxSummary, ok: false, delta: 0, message: '本局已完成下注，不可重复下注' };
       }
-      sandboxPendingBets[matchId] = { amount, pick };
+      sandboxPendingBets[matchId] = { amount, pick, aiOnly };
       return pushSandboxLedger('bet_lock', -amount, `观战竞猜下注 ${amount} 币（支持选手 ${pick + 1}）`);
     }
     const res = isNative
-      ? await NativeWallet.lockBet({ matchId, amount, pick })
-      : await webVault.lockBet(matchId, amount, pick);
+      ? await NativeWallet.lockBet({ matchId, amount, pick, aiOnly })
+      : await webVault.lockBet(matchId, amount, pick, aiOnly);
     return updateRealCacheAndNotify(res);
   },
 
   async settleBet(matchId: string, won: boolean, payout: number): Promise<WalletSummary> {
     if (testModeActive && sandboxSummary) {
       const pending = sandboxPendingBets[matchId];
-      if (!pending) return sandboxSummary;
+      if (!pending) return { ...sandboxSummary, delta: 0 };
       delete sandboxPendingBets[matchId];
-      const safePayout = won && payout > 0 ? Math.round(payout) : 0;
+      const safePayout = won && payout > 0 ? betReturn(pending.amount, payout, pending.aiOnly) : 0;
       return pushSandboxLedger(
         won ? 'bet_win' : 'bet_loss',
         safePayout,
-        won ? `观战竞猜猜中！派彩 +${safePayout} 币` : `观战竞猜未中（下注 ${pending.amount} 币）`
+        won ? betReceipt(pending.amount, safePayout, !!pending.aiOnly) : `观战竞猜未中（下注 ${pending.amount} 币）`
       );
     }
     const res = isNative

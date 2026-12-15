@@ -1,3 +1,5 @@
+import { PLAYER_SKINS, PlayerSkin } from './shop/PlayerSkins';
+
 export const TABLE = {
   // Standard 9-foot WPA tournament playing surface (meters)
   LENGTH: 2.54,
@@ -578,7 +580,7 @@ export const FELT_THEMES: Record<
   },
 };
 
-export type AvatarEmoji = 'smile' | 'cool' | 'devil' | 'cowboy' | 'robot' | 'cat';
+export type AvatarEmoji = PlayerSkin | 'smile' | 'cool' | 'devil' | 'cowboy' | 'robot' | 'cat' | 'eclipse';
 export type AvatarMood = 'base' | 'charge' | 'happy' | 'shock' | 'win';
 export type AvatarHaloColor = 'gold' | 'emerald' | 'cyan' | 'violet' | 'crimson';
 export type MatchFormat = 1 | 3 | 5;
@@ -601,6 +603,8 @@ export const AVATAR_EMOJIS: Record<AvatarEmoji, { icon: string; name: string }> 
   cowboy: { icon: '🤠', name: '牛仔' },
   robot: { icon: '🤖', name: '机甲' },
   cat: { icon: '🐱', name: '橘猫' },
+  ...PLAYER_SKINS,
+  eclipse: { icon: '🌘', name: '曜蚀帝君' },
 };
 
 export const AVATAR_HALOS: Record<AvatarHaloColor, { hex: string; name: string }> = {

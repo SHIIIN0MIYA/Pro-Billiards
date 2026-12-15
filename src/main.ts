@@ -1,4 +1,8 @@
+import { MatchConsent, canAsk, type Invite, type Request, type Table, type Result, type Notice } from './game/net/MatchConsent';
+import { comfort, saveComfort } from './game/Comfort';
 import './styles.css';
+import './match-settings.css';
+import { MatchSettings } from './game/ui/MatchSettings';
 import { INTRO, EquipmentShowcase, selectShowcase } from './game/career/EquipmentMastery';
 import {
   ArenaTheme,
@@ -42,7 +46,7 @@ import {
   saveCustomPuzzle,
 } from './game/puzzle/CustomPuzzleCodec';
 import { PRACTICE_DRILLS, PracticeDrillId } from './game/practice/PracticeDrills';
-import { getPuzzleMaxCoinReward, SecureWallet } from './game/wallet/SecureWallet';
+import { betReturn, getPuzzleMaxCoinReward, SecureWallet } from './game/wallet/SecureWallet';
 import {
   ALL_MINIGAME_KINDS,
   MINIGAME_META,
@@ -70,6 +74,7 @@ import {
   ShopCategory,
   ShopItemDef,
 } from './game/shop/ShopCatalog';
+import { isPlayerSkin, playerSkinIds } from './game/shop/PlayerSkins';
 import { ShopPreview3D } from './game/ui/ShopPreview3D';
 import { AI_LABELS, AIDifficulty, GameMode } from './game/rules/EightBallRules';
 
@@ -79,6 +84,21 @@ const container = document.getElementById('canvas-container')!;
 const homeOverlay = document.getElementById('home-overlay')!;
 const gameHud = document.getElementById('game-hud')!;
 const nicknameInput = document.getElementById('nickname-input') as HTMLInputElement;
+const masterButtons = document.querySelectorAll<HTMLButtonElement>('button[data-emoji="eclipse"]');
+const shopAvatarButtons: HTMLButtonElement[] = [];
+for (const id of ['avatar-emoji-selector', 'lan-emoji-selector']) {
+  const list = document.getElementById(id)!;
+  for (const kind of playerSkinIds) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.emoji = kind;
+    btn.title = AVATAR_EMOJIS[kind].name;
+    btn.innerHTML = avatarMarkup(kind);
+    btn.classList.add('hidden');
+    list.append(btn);
+    shopAvatarButtons.push(btn);
+  }
+}
 const homeAvatarIcon = document.getElementById('home-avatar-icon')!;
 const homeAiTag = document.getElementById('home-ai-tag')!;
 const btnHomeCareer = document.getElementById('btn-home-career')!;
@@ -180,9 +200,6 @@ const turnStatus = document.getElementById('turn-status')!;
 const reconnectBanner = document.getElementById('reconnect-banner')!;
 const reconnectText = document.getElementById('reconnect-text')!;
 const btnReconnectAbort = document.getElementById('btn-reconnect-abort')!;
-const settingRuleGroup = document.getElementById('setting-rule-group')!;
-const settingFormatGroup = document.getElementById('setting-format-group')!;
-const settingCallPocketGroup = document.getElementById('setting-call-pocket-group')!;
 const pushoutOfferBar = document.getElementById('pushout-offer-bar')!;
 const pushoutOfferText = document.getElementById('pushout-offer-text')!;
 const btnDeclarePushout = document.getElementById('btn-declare-pushout')!;
@@ -462,7 +479,6 @@ const btnLanStartMatch = document.getElementById('btn-lan-start-match') as HTMLB
 const lanError = document.getElementById('lan-error')!;
 
 // Settings & Gameover Modal refs
-const settingsModal = document.getElementById('settings-modal')!;
 const refereeSelector = document.getElementById('referee-selector')!;
 for (const [style, { label }] of Object.entries(REFEREE_STYLES)) {
   const button = document.createElement('button');
@@ -472,7 +488,6 @@ for (const [style, { label }] of Object.entries(REFEREE_STYLES)) {
   button.setAttribute('aria-pressed', 'false');
   refereeSelector.appendChild(button);
 }
-const settingModeGroup = document.getElementById('setting-mode-group')!;
 const btnCloseSettings = document.getElementById('btn-close-settings')!;
 const btnApplyClose = document.getElementById('btn-apply-close')!;
 const btnRestartMatch = document.getElementById('btn-restart-match')!;
@@ -678,6 +693,19 @@ function updateEquipmentSettings(snap: HudSnapshot): void {
   pocketHelp.forEach(el => { if (el.textContent !== note) el.textContent = note; });
 }
 
+function avatarMarkup(kind: AvatarEmoji = 'smile'): string {
+  if (isPlayerSkin(kind)) {
+    return `<img class="player-icon" src="/avatars/${kind}.png" alt="${AVATAR_EMOJIS[kind].name}">`;
+  }
+  return kind === 'eclipse' ? '<img class="eclipse-icon" src="/eclipse.png" alt="曜蚀帝君">' : AVATAR_EMOJIS[kind]?.icon || '😃';
+}
+
+function showAvatar(el: HTMLElement, kind: AvatarEmoji): void {
+  if (el.dataset.avatar === kind) return;
+  el.dataset.avatar = kind;
+  el.innerHTML = avatarMarkup(kind);
+}
+
 function updateHud(snap: HudSnapshot): void {
   updateEquipmentSettings(snap);
   // Toggle Home Landing Overlay vs In-Game HUD
@@ -687,13 +715,12 @@ function updateHud(snap: HudSnapshot): void {
   const badge = snap.difficulty === 'extreme' ? '⚡' : snap.difficulty === 'grandmaster' ? '👑' : '';
   const diffLabel = badge + AI_LABELS[snap.difficulty];
   homeAiTag.textContent = snap.matchFormat > 1 ? `${diffLabel}·Bo${snap.matchFormat}` : diffLabel;
-  const face = AVATAR_EMOJIS[snap.avatarEmoji]?.icon || '😃';
-  if (homeAvatarIcon.textContent !== face) homeAvatarIcon.textContent = face;
+  showAvatar(homeAvatarIcon, snap.avatarEmoji);
   homeAvatarIcon.classList.toggle('slayer-frame', Boolean(snap.equipment.slayerFrame));
   hudFrames.forEach((el, i) => {
     const show = snap.equipment.slayerFrame && snap.localPlayerIndex === i && !snap.isReplaying;
     el.classList.toggle('hidden', !show);
-    if (show && el.textContent !== face) el.textContent = face;
+    if (show) showAvatar(el, snap.avatarEmoji);
   });
   homeReplayCount.textContent = String(snap.savedReplayCount);
   homeReplayCount.classList.toggle('hidden', snap.savedReplayCount <= 0);
@@ -714,23 +741,13 @@ function updateHud(snap: HudSnapshot): void {
     homeDailyTag.textContent = `🪙 +100`;
   }
   btnHomeMute.textContent = snap.muted ? '🔇' : '🔊';
-  btnMute.textContent = snap.muted ? '🔇 音效：关' : '🔊 音效：开';
-
-  // Hide mode/rule/format/call-pocket switching inside settings while in LAN match
-  settingRuleGroup.classList.toggle('hidden', snap.mode === 'lan' && !snap.inMenu);
-  settingModeGroup.classList.toggle('hidden', snap.inMenu || snap.mode === 'lan');
-  settingFormatGroup.classList.toggle('hidden', snap.mode === 'lan');
-  settingCallPocketGroup.classList.toggle('hidden', snap.mode === 'lan');
-  btnRestartMatch.classList.toggle('hidden', snap.inMenu);
-  btnBackHome.classList.toggle('hidden', snap.inMenu);
-  btnBackHome.textContent = snap.mode === 'lan' && snap.phase !== 'game-over'
-    ? '暂离至主页（保留 20 秒）' : '返回主页';
+  btnMute.textContent = snap.muted ? '已静音' : '音效已开';
 
   // Sync settings & LAN rule/avatar/format/call-pocket selectors
   syncSegmented('home-rule-selector', 'rule', snap.ruleVariant);
   syncSegmented('rule-selector', 'rule', snap.ruleVariant);
   syncSegmented('lan-rule-selector', 'rule', snap.ruleVariant);
-  syncSegmented('mode-selector', 'mode', snap.mode);
+
   syncSegmented('diff-selector', 'diff', snap.difficulty);
   syncSegmented('format-selector', 'format', String(snap.matchFormat));
   syncSegmented('lan-format-selector', 'format', String(snap.matchFormat));
@@ -738,6 +755,15 @@ function updateHud(snap: HudSnapshot): void {
   syncSegmented('lan-call-pocket-selector', 'cp', snap.callPocketMode);
   syncSegmented('lan-judge-limit-selector', 'limit', String(snap.judgeLimitPerMatch));
   syncSegmented('danmaku-skin-selector', 'dskin', getActiveDanmakuSkinId());
+  const ownedSet = new Set(snap.walletSummary.ownedSkins ?? []);
+  const locked = !SecureWallet.hasMasterSkin();
+  masterButtons.forEach(btn => {
+    btn.classList.toggle('locked', locked);
+  });
+  for (const btn of shopAvatarButtons) {
+    const owned = ownedSet.has('avatar:' + btn.dataset.emoji);
+    btn.classList.toggle('hidden', !owned && !snap.testModeActive);
+  }
   syncSegmented('avatar-emoji-selector', 'emoji', snap.avatarEmoji);
   syncSegmented('avatar-halo-selector', 'halo', snap.avatarHalo);
   syncSegmented('lan-emoji-selector', 'emoji', snap.avatarEmoji);
@@ -758,7 +784,6 @@ function updateHud(snap: HudSnapshot): void {
   bgmVolumeVal.textContent = `${bgmPct}%`;
 
   // Verify active Danmaku skin ownership against encrypted wallet (prevents localStorage tampering)
-  const ownedSet = new Set(snap.walletSummary.ownedSkins ?? []);
   const curDanmaku = getDanmakuSkin(getActiveDanmakuSkinId());
   if (!snap.testModeActive && curDanmaku.shopItemId && !ownedSet.has(curDanmaku.shopItemId)) {
     setActiveDanmakuSkin('classic-glass');
@@ -800,7 +825,7 @@ function updateHud(snap: HudSnapshot): void {
   }
 
   // Reconnect / Peer Grace Period Banner
-  if (snap.reconnectNotice && !snap.inMenu) {
+  if (snap.reconnectNotice && (!snap.inMenu || openBet || lanClient.secondsLeft)) {
     reconnectText.textContent = snap.reconnectNotice;
     reconnectBanner.classList.remove('hidden');
   } else {
@@ -889,11 +914,6 @@ function updateHud(snap: HudSnapshot): void {
           ? `🔥 x${snap.streaks[0]}`
           : '';
   p1Streak.textContent = isSnooker ? '' : snap.streaks[1] >= 2 ? `🔥 x${snap.streaks[1]}` : '';
-
-  btnSnookerConcede.classList.toggle(
-    'hidden',
-    !isSnooker || isPractice || snap.inMenu || snap.isReplaying || snap.isSpectator || snap.phase === 'game-over'
-  );
 
   if (isPuzzle && snap.activePuzzle) {
     nineballStrip.classList.add('hidden');
@@ -1178,6 +1198,8 @@ function updateHud(snap: HudSnapshot): void {
   btnReplayShot.classList.toggle('hidden', !snap.canReplay);
   btnGameoverReplay.classList.toggle('hidden', !snap.canReplay);
   btnGameoverReplayFull.classList.toggle('hidden', !snap.canReplay);
+  btnReplayTakeover.classList.toggle('hidden',snap.mode==='lan'||snap.arenaModeActive);
+  btnReplayMiniTakeover.classList.toggle('hidden',snap.mode==='lan'||snap.arenaModeActive);
   replayBar.classList.toggle('hidden', !snap.isReplaying);
   replayMiniPill.classList.toggle('hidden', !snap.isReplaying);
   if (!snap.isReplaying) {
@@ -1456,22 +1478,16 @@ function updateHud(snap: HudSnapshot): void {
           : '';
       winnerTitle.textContent = `🏆 ${snap.playerNames[snap.winner]} 夺得胜利${scoreSuffix}`;
       winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
-      if ((snap.mode === 'lan' || snap.arenaModeActive) && kothEnabled && kothQueue.length > 0 && isRoomHost()) {
-        const nextChal = roomMembers.find((m) => m.clientId === kothQueue[0]);
-        btnPlayAgain.textContent = `👑 擂台轮换：${nextChal?.name || '下位挑战者'}上桌！`;
-      } else if (snap.arenaModeActive) {
-        const p0 = roomMembers.find((m) => m.role === 'player0');
-        const p1 = roomMembers.find((m) => m.role === 'player1');
-        btnPlayAgain.textContent = `👑 擂台下轮：${p1?.name || '挑战者'} 挑战 ${p0?.name || '擂主'}！`;
-      } else {
-        btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
-      }
+      btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
     }
   } else {
     gameoverModal.classList.add('hidden');
     btnGameoverPuzzleSelect.classList.add('hidden');
   }
 
+  document.getElementById('btn-result-settings')!.classList.toggle('hidden',!(snap.mode==='lan'||snap.arenaModeActive));
+  if(snap.phase==='game-over' && (snap.mode==='lan'||snap.arenaModeActive))refreshPlayAgain();
+  else btnPlayAgain.removeAttribute('disabled');
   // Dedicated gleaming Gold Coin Reward Card inside Game Over / Clear modal!
   if (!gameoverModal.classList.contains('hidden') && snap.lastMatchCoinReward && snap.lastMatchCoinReward.delta > 0) {
     const r = snap.lastMatchCoinReward;
@@ -1561,6 +1577,7 @@ const introAward = document.getElementById('intro-award')!;
 const introItem = document.getElementById('intro-item')!;
 const introOwner = document.getElementById('intro-owner')!;
 const introLevel = document.getElementById('intro-level')!;
+document.getElementById('skip-intro')!.addEventListener('click',()=>game.skipIntro());
 let captionKind = '';
 
 function renderShowcase(awards: EquipmentShowcase | null, t: number): void {
@@ -1692,6 +1709,9 @@ let activeBetP1Id = '';
 let activeBetP0Name = '选手 1';
 let activeBetP1Name = '选手 2';
 let activeBetList: BetRecord[] = [];
+// openBet is cleared on entering the table. Keep the policy until the series settles.
+let activeBetAiOnly = false;
+const betTax = document.getElementById('bet-tax')!;
 let selectedBetPick: 0 | 1 = 0;
 let selectedBetAmount = 20;
 let localBetLocked = false;
@@ -1705,7 +1725,7 @@ function broadcastRosterFromHost(): void {
   if (me) me.equipment = game.equipment;
   if (lanClient.role === 'host' && !localHostRoomMode) {
     lanClient.send({
-      type: 'room-roster',
+      type: 'room-roster', consent:true, hostId:lanClient.clientId,
       roomCode: lanClient.hostInfo?.roomCode,
       members: roomMembers,
       matchStarted: lanMatchStarted,
@@ -1773,6 +1793,7 @@ function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): v
 }
 
 function renderRoomRoster(): void {
+  const incompatible=isRoomHost()?roomMembers.some(m=>!m.isAI&&m.clientId!==lanClient.clientId&&!m.consent):!hostConsent;
   const lacksIntro = isRoomHost()
     ? roomMembers.some(m => !m.isAI && m.clientId !== lanClient.clientId && !m.equipment)
     : !roomMembers.find(m => m.clientId === lanClient.clientId)?.equipment;
@@ -1782,13 +1803,19 @@ function renderRoomRoster(): void {
       ? '有设备未同步装备。请让所有人更新至 v1.2.2 或更高版本，以观看相同的开场动画。'
       : '房主未同步装备，开场将展示你的装备。请让房主更新至 v1.2.2 或更高版本。';
   }
+  if(incompatible){
+    introCompat.classList.remove('hidden');
+    introCompat.textContent='房间中有旧版本，双方确认功能需全员更新至 v1.6.2。';
+  }
   const p0 = roomMembers.find((m) => m.role === 'player0');
   const p1 = roomMembers.find((m) => m.role === 'player1');
   const specs = roomMembers.filter((m) => m.role === 'spectator');
   const aiCount = roomMembers.filter((m) => m.isAI).length;
+  if(p0 && p1 && game.inMenu && !lanRoomLobby.classList.contains('hidden')){
+    game.scene.matchStage.prepare(game.scene.renderer,[p0.avatarEmoji||'smile',p1.avatarEmoji||'cool']);
+  }
 
-  const iconOf = (m?: LanRoomMember) =>
-    (m?.avatarEmoji && AVATAR_EMOJIS[m.avatarEmoji]?.icon) || '😃';
+  const iconOf = (m: LanRoomMember) => avatarMarkup(m.avatarEmoji);
   const labelOf = (m: LanRoomMember) => {
     const suffix =
       m.clientId === lanClient.clientId
@@ -1797,7 +1824,8 @@ function renderRoomRoster(): void {
           ? ` [${AI_LABELS[m.difficulty || 'normal']}]`
           : '';
     const icon = m.equipment?.slayerFrame ? '<span class="slayer-frame roster-frame">' + iconOf(m) + '</span>' : iconOf(m);
-    return icon + ' ' + escapeHtml(m.name + suffix);
+    return icon + ' ' + escapeHtml(m.name + suffix) +
+      '<small class="net-chip" data-member="'+escapeHtml(m.clientId)+'"></small>';
   };
 
   rosterP0.classList.toggle('filled', Boolean(p0));
@@ -1813,6 +1841,7 @@ function renderRoomRoster(): void {
       .join('');
   }
 
+  paintNetwork();
   // KOTH Mode, Judge Quota & Queue strip sync
   lanKothSelector.querySelectorAll('button').forEach((b) => {
     b.classList.toggle('active', (b.dataset.koth === '1') === kothEnabled);
@@ -1890,9 +1919,59 @@ const lanHomeDesc = btnPlayLan.querySelector('.mode-card-desc')!;
 const lanHomeTag = btnPlayLan.querySelector('.mode-card-tag')!;
 const lanHomeLabels = [lanHomeTitle.textContent, lanHomeDesc.textContent, lanHomeTag.textContent];
 const awayUntil = new Map<string, number>();
+let hostId='';
+const latencies=new Map<string,{ms:number,time:number}>();
+const netLog=document.getElementById('net-log')!;
+const netLive=document.getElementById('net-live')!;
+const retryNow=document.getElementById('retry-now') as HTMLButtonElement;
+const networkTime=document.getElementById('network-time') as HTMLProgressElement;
+function logNetwork(id:string,event:string){
+  if(lanClient.role!=='host')return;
+  const row=document.createElement('div');
+  row.textContent=new Date().toLocaleTimeString()+' · '+(roomMembers.find(m=>m.clientId===id)?.name||'玩家')+' '+event;
+  const list=netLog.lastElementChild!;
+  list.prepend(row);
+  if(list.childElementCount>12)list.lastChild?.remove();
+}
+function networkLabel(member:LanRoomMember){
+  const id=member.clientId, until=awayUntil.get(id);
+  if(member.isAI)return '本地 AI';
+  if(until)return '🔴 重连 '+Math.max(0,Math.ceil((until-Date.now())/1000))+'s';
+  if(id===(isRoomHost()?lanClient.clientId:hostId))return '房主';
+  const rec=latencies.get(id);
+  if(!rec)return '测量中';
+  if(Date.now()-rec.time>6500)return '🔴 等待响应';
+  const ms=rec.ms;
+  return (ms<=60?'🟢 流畅':ms<=120?'🟡 良好':ms<=200?'🟠 较慢':'🔴 不稳定')+' '+ms+'ms';
+}
+function paintNetwork(){
+  netLog.classList.toggle('hidden',lanClient.role!=='host');
+  for(const chip of lanRoomLobby.querySelectorAll<HTMLElement>('.net-chip')){
+    const m=roomMembers.find(member=>member.clientId===chip.dataset.member);
+    if(m && chip.textContent!==networkLabel(m))chip.textContent=networkLabel(m);
+  }
+  const live=!openBet && lanMatchStarted && !game.inMenu && !game.showingIntro && !awayUntil.has(lanClient.clientId) && game.phase!=='game-over' && lanClient.connected;
+  netLive.classList.toggle('hidden',!live);
+  if(live){
+    const labels=roomMembers.filter(m=>!m.isAI && m.clientId!==(isRoomHost()?lanClient.clientId:hostId))
+      .map(m=>m.name+' '+networkLabel(m));
+    const summary=labels.join('　');
+    if(netLive.textContent!==summary)netLive.textContent=summary;
+  }
+}
+retryNow.addEventListener('click',()=>lanClient.retryNow());
+window.setInterval(()=>{
+  if(!roomMembers.length)return;
+  paintNetwork();
+  if(!lanClient.connected && lanClient.secondsLeft){
+    networkTime.value=lanClient.secondsLeft;
+    reconnectText.textContent='正在重连房主，剩余 '+lanClient.secondsLeft+' 秒';
+  }
+},500);
 let graceTimer: number | null = null;
 let roomAction = 0;
 let roomBusy = false;
+let lastSeriesFinished='';
 let openBet: Extract<LanMessage, { type: 'bet-open' }> | null = null;
 
 function showRoomControls(inRoom: boolean): void {
@@ -1913,6 +1992,10 @@ function showRoomControls(inRoom: boolean): void {
 }
 
 function leaveLanRoom(message?: string): void {
+  dismissVote();
+  consent.reset();
+  hostConsent=false;
+  approvedMatchId=undefined;
   closeJudgeScorePopover(true);
   roomAction++;
   roomBusy = false;
@@ -1921,6 +2004,13 @@ function leaveLanRoom(message?: string): void {
   if (graceTimer !== null) window.clearInterval(graceTimer);
   graceTimer = null;
   awayUntil.clear();
+  game.setExternalReconnectNotice(null);
+  latencies.clear();
+  hostId='';
+  netLog.lastElementChild!.replaceChildren();
+  netLive.classList.add('hidden');
+  reconnectBanner.classList.add('hidden');
+  retryNow.classList.add('hidden');
   [lanHomeTitle.textContent, lanHomeDesc.textContent, lanHomeTag.textContent] = lanHomeLabels;
   clearMiniGameTimers();
   activeMiniGameRoundId = '';
@@ -1943,6 +2033,7 @@ function leaveLanRoom(message?: string): void {
   } else {
     void lanClient.disconnect();
   }
+  game.scene.matchStage.clear();
   showRoomControls(false);
   if (!lanModal.classList.contains('hidden')) void lanClient.startDiscovery();
   if (message) showToast(message, 'info');
@@ -1972,8 +2063,11 @@ function updateLanGrace(): void {
     [lanHomeTitle.textContent, lanHomeDesc.textContent, lanHomeTag.textContent] = lanHomeLabels;
   }
   if (lanClient.connected) {
+    const waiting=roomMembers.filter(m=>awayUntil.has(m.clientId)&&m.clientId!==lanClient.clientId).map(m=>m.name).join('、');
+    networkTime.value=isFinite(nextDeadline)?Math.ceil((nextDeadline-now)/1000):0;
+    if(openBet)reconnectBanner.classList.toggle('hidden',!waiting);
     game.setExternalReconnectNotice(isFinite(nextDeadline)
-      ? `⏳ 等待球友返回，剩余 ${Math.ceil((nextDeadline - now) / 1000)} 秒` : null);
+      ? `⏳ 等待 ${waiting} 返回，剩余 ${Math.ceil((nextDeadline - now) / 1000)} 秒` : null);
   }
   if (awayUntil.size && graceTimer === null) graceTimer = window.setInterval(updateLanGrace, 250);
   if (!awayUntil.size && graceTimer !== null) {
@@ -1983,17 +2077,162 @@ function updateLanGrace(): void {
 }
 
 function markAway(id: string): void {
-  if (!awayUntil.has(id)) awayUntil.set(id, Date.now() + LAN_GRACE_MS);
+  if(isRoomHost())cancelVote();
+  if (!awayUntil.has(id)){
+    logNetwork(id,'暂时离开');
+    awayUntil.set(id, Date.now() + LAN_GRACE_MS);
+  }
   updateLanGrace();
 }
 
 function resumeSeat(id: string): void {
   if (!awayUntil.delete(id)) return;
+  logNetwork(id,'恢复连接');
   updateLanGrace();
   if (id === lanClient.clientId) game.setLanAway(false);
 }
 
-function enterLanTable(): void {
+const consent = new MatchConsent();
+let generation = 0;
+let approvedMatchId: string | undefined;
+let hostConsent = false;
+let vote: Invite | undefined;
+let voteClock = 0;
+const votePanel = document.getElementById('table-vote')!;
+const voteNo = document.getElementById('vote-no')!;
+const voteYes = document.getElementById('vote-yes')!;
+const voteTime = votePanel.querySelector('progress')!;
+const voteTitle = votePanel.querySelector('h2')!;
+const voteMessage = votePanel.querySelector('p')!;
+const voteCounter = votePanel.querySelector('small')!;
+
+function tableState(): Table {
+  const pair = ['player0','player1'].flatMap(role=>roomMembers.filter(m=>m.role===role));
+  const players = pair.map(m=>m.clientId);
+  const kind = game.phase !== 'game-over' ? 'restart' : game.matchWinner === null ? 'next' : 'rematch';
+  const key = JSON.stringify([game.currentMatchId,game.rackNumber,generation,players]);
+  return {key,kind,players,humans:pair.filter(m=>!m.isAI).map(m=>m.clientId),host:isRoomHost()?lanClient.clientId:hostId};
+}
+function tableAvailable() {
+  return lanMatchStarted && !openBet && (localHostRoomMode || lanClient.connected) &&
+    !awayUntil.size && game.canResetTable;
+}
+function voteButton(){
+  const t=tableState();
+  const text=t.kind==='next'?'准备下一局':t.kind==='rematch'?'邀请再战':'申请重开本局';
+  return canAsk(t,lanClient.clientId)?text:'等待选手确认';
+}
+function refreshPlayAgain(){
+  if(!lanMatchStarted || game.phase!=='game-over') return;
+  btnPlayAgain.textContent=voteButton();
+  btnPlayAgain.toggleAttribute('disabled',!canAsk(tableState(),lanClient.clientId));
+  if(openBet)gameoverModal.classList.add('hidden');
+}
+function dismissVote(){
+  window.clearInterval(voteClock);
+  vote=undefined;
+  game.votePending=false;
+  votePanel.classList.add('hidden');
+}
+function cancelVote(){
+  if(isRoomHost() && consent.pending) publishVote(consent.finish('cancelled'));
+  else dismissVote();
+}
+function handleVote(msg:Invite | Result | Notice){
+  if(msg.type==='table-notice'){
+    if(msg.target===lanClient.clientId)showToast(msg.text,'info');
+    return;
+  }
+  if(!lanMatchStarted || (msg.key!==tableState().key && msg.key!==vote?.key))return;
+  if(msg.type==='table-result'){
+    if(vote && vote.id!==msg.id)return;
+    dismissVote();
+    generation++;
+    if(msg.outcome!=='approved'){
+      showToast(({expired:'邀请超时',declined:'对方已拒绝',cancelled:'邀请已取消'})[msg.outcome]+'，保留当前对局','info');
+      return;
+    }
+    closeSettings();
+    gameoverModal.classList.add('hidden');
+    if(msg.kind==='rematch'){
+      approvedMatchId=msg.nextMatchId;
+      if(isRoomHost() && approvedMatchId)launchLanMatchFromHost(true);
+    }else {
+      if(msg.scores)game.matchScores=[...msg.scores];
+      game.startNextRack(msg.kind==='restart',msg.showcase);
+    }
+    return;
+  }
+  dismissVote();
+  vote=msg;
+  clearGestures();
+  game.votePending=true;
+  const own=msg.from===lanClient.clientId;
+  const watch=!canAsk(tableState(),lanClient.clientId);
+  const peer=roomMembers.find(m=>m.clientId===msg.from);
+  const title=msg.kind==='restart'?'重开第 '+game.rackNumber+' 局':msg.kind==='next'?'准备下一局':'再战一场';
+  if(!watch){closeSettings();if(game.isReplaying)game.exitInstantReplay();}
+  votePanel.classList.toggle('watching',watch);
+  votePanel.classList.remove('hidden');
+  voteTitle.textContent=watch?'等待双方确认 · '+title:title;
+  votePanel.querySelector('strong')!.innerHTML=avatarMarkup(peer?.avatarEmoji)+' '+escapeHtml(own?'我已发起邀请':(peer?.name||'对方')+' 发起邀请');
+  voteMessage.textContent=msg.kind==='rematch'?'保留上一场赛果和奖励。有观众时将重新开启竞猜。':
+    (msg.kind==='next'?'双方准备后进入下一局':'仅重置本局球位')+'，保留大比分 '+game.matchScores.join(' : ')+(game.currentMatchId===activeBetMatchId?' 和本场竞猜，不重复扣币。':'。');
+  voteNo.textContent=own?'撤回邀请':'拒绝';
+  voteYes.textContent=msg.kind==='next'?'我已准备':msg.kind==='restart'?'同意重开':'同意再战';
+  voteYes.classList.toggle('hidden',own);
+  const end=Date.now()+msg.seconds*1000;
+  const tick=()=>{
+    if(isRoomHost()){
+      const result=consent.check(tableAvailable()?tableState():null);
+      if(result){publishVote(result);return;}
+    }
+    const left=Math.max(0,end-Date.now());
+    voteCounter.textContent=(own?'等待对方同意':'双方确认')+' · '+Math.ceil(left/1000)+' 秒';
+    voteTime.value=left/1000;
+    if(!left && !isRoomHost())dismissVote();
+  };
+  voteClock=window.setInterval(tick,200);
+  tick();
+}
+function publishVote(msg: Invite | Result | Notice){
+  if(msg.type==='table-result' && msg.outcome==='approved'){
+    if(msg.kind==='rematch') msg.nextMatchId=newRoomMatchId();
+    else {
+      msg.showcase=roomShowcase(game.rackNumber+(msg.kind==='next'?1:0));
+      msg.scores=[...game.matchScores];
+    }
+  }
+  if(!localHostRoomMode)lanClient.send(msg);
+  handleVote(msg);
+}
+function receiveVote(r:Request){
+  if(!isRoomHost())return;
+  const ready=tableAvailable() && roomMembers.every(m=>m.isAI || m.clientId===lanClient.clientId || m.consent);
+  if(!ready && r.vote==='ask'){
+    publishVote({type:'table-notice',target:r.clientId,text:tableAvailable()?'请先让所有成员更新至 v1.6.2':'请等击球、开场或重连结束后再试'});
+    return;
+  }
+  for(const msg of consent.receive(r,ready?tableState():null))publishVote(msg);
+}
+function sendVote(action:Request['vote']){
+  const t=tableState();
+  if(!isRoomHost() && !hostConsent){showToast('房主需要更新至 v1.6.2','info');return;}
+  if(action==='ask' && !tableAvailable()){showToast('请等击球、开场或重连结束后再试','info');return;}
+  if(!canAsk(t,lanClient.clientId) || (action!=='ask' && !vote))return;
+  const request:Request={type:'table-request',clientId:lanClient.clientId,key:t.key,kind:t.kind,vote:action,id:vote?.id};
+  if(isRoomHost())receiveVote(request);
+  else lanClient.send(request);
+}
+voteNo.onclick=()=>sendVote(vote?.from===lanClient.clientId?'withdraw':'no');
+voteYes.onclick=()=>sendVote('yes');
+
+
+function enterLanTable(nextGeneration=0): void {
+  dismissVote();
+  generation=nextGeneration;
+  approvedMatchId=undefined;
+  consent.reset();
   clearMiniGameTimers();
   miniGameCtrl.stop();
   minigameModal.classList.add('hidden');
@@ -2004,6 +2243,9 @@ function enterLanTable(): void {
 }
 
 const lanClient = new LanClient({
+  onLatency:(id,ms)=>{
+    if(roomMembers.some(m=>m.clientId===id))latencies.set(id,{ms,time:Date.now()});
+  },
   getEquipment: () => game.equipment,
   onRoomsUpdated: (rooms) => renderLanRoomList(rooms),
   onMessage: (msg: LanMessage) => {
@@ -2018,15 +2260,9 @@ const lanClient = new LanClient({
       }
       return;
     }
-    if (msg.type === 'request-rack' || msg.type === 'request-rematch') {
-      if (lanClient.role !== 'host' || !lanMatchStarted || game.showingIntro || openBet || game.inMenu) return;
-      if (msg.type === 'request-rack') {
-        if (game.phase === 'game-over' && game.matchWinner === null) game.startNextRack();
-      } else if (game.phase === 'game-over' && (kothEnabled || roomMembers.some(m => m.role === 'spectator'))) {
-        launchLanMatchFromHost(true);
-      } else {
-        game.requestLanRematch();
-      }
+    if(msg.type==='table-request'){receiveVote(msg);return;}
+    if(msg.type==='table-invite'||msg.type==='table-result'||msg.type==='table-notice'){
+      if(lanClient.role==='guest')handleVote(msg);
       return;
     }
     if (msg.type === 'room-closed') {
@@ -2060,7 +2296,10 @@ const lanClient = new LanClient({
         roomMembers.push(member);
         if (kothEnabled && role === 'spectator' && !kothQueue.includes(msg.clientId)) kothQueue.push(msg.clientId);
       }
+      if(msg.type==='reconnect-request')logNetwork(msg.clientId,'重新加入');
       member.equipment = msg.equipment;
+      member.consent=msg.consent;
+      if(msg.type==='reconnect-request' && tableState().players.includes(msg.clientId))cancelVote();
       // Always acknowledge an existing id too. Rejoining the same seat must receive the current phase.
       broadcastRosterFromHost();
       if (openBet) {
@@ -2068,7 +2307,7 @@ const lanClient = new LanClient({
         broadcastBetPoolFromHost();
       } else if (lanMatchStarted) {
         if (msg.type === 'reconnect-request') game.recoverInterruptedShot(msg.clientId);
-        lanClient.send(game.createMidgameSyncPacket(msg.clientId));
+        lanClient.send({...game.createMidgameSyncPacket(msg.clientId),generation});
       }
       return;
     }
@@ -2096,6 +2335,8 @@ const lanClient = new LanClient({
 
     if (msg.type === 'room-roster') {
       if (lanClient.role !== 'guest' || !msg.members.some(m => m.clientId === lanClient.clientId)) return;
+      hostConsent=!!msg.consent;
+      hostId=msg.hostId||'';
       roomMembers = msg.members;
       lanMatchStarted = msg.matchStarted;
       if (msg.kothEnabled !== undefined) kothEnabled = msg.kothEnabled;
@@ -2103,7 +2344,7 @@ const lanClient = new LanClient({
       if (Array.isArray(msg.kothQueue)) kothQueue = [...msg.kothQueue];
       if (msg.kothDefenderId !== undefined) kothDefenderId = msg.kothDefenderId;
       if (msg.kothDefenderStreak !== undefined) kothDefenderStreak = msg.kothDefenderStreak;
-      if (lanMatchStarted && !game.inMenu) return;
+      if (lanMatchStarted && !game.inMenu) { refreshPlayAgain(); return; }
       if (msg.matchFormat) {
         game.setMatchFormat(msg.matchFormat);
       }
@@ -2173,6 +2414,8 @@ const lanClient = new LanClient({
     }
 
     if (msg.type === 'bet-open') {
+      if(lanClient.role!=='guest')return;
+      if(!game.inMenu && lanMatchStarted && !msg.targetClientId && approvedMatchId!==msg.matchId)return;
       if (msg.targetClientId && msg.targetClientId !== lanClient.clientId) return;
       offlineBetMode = false;
       openBettingModalFromPacket(msg);
@@ -2216,6 +2459,9 @@ const lanClient = new LanClient({
     }
 
     if (msg.type === 'start-match') {
+      if(lanClient.role!=='guest')return;
+      if(!game.inMenu && (msg.matchId===game.currentMatchId ||
+         (lanMatchStarted && approvedMatchId!==msg.matchId && openBet?.matchId!==msg.matchId)))return;
       enterLanTable();
       const mySeat =
         msg.p0ClientId === lanClient.clientId
@@ -2240,8 +2486,9 @@ const lanClient = new LanClient({
     }
 
     if (msg.type === 'midgame-sync') {
+      if(lanClient.role!=='guest')return;
       if (!msg.targetClientId || msg.targetClientId === lanClient.clientId) {
-        enterLanTable();
+        enterLanTable(msg.generation);
         game.applyLanMidgameSync(msg, lanClient);
         if (awayUntil.has(lanClient.clientId) && game.lanSeat !== 'spectator') {
           lanClient.send({ type: 'seat-away', clientId: lanClient.clientId });
@@ -2254,15 +2501,17 @@ const lanClient = new LanClient({
     if ((msg.type === 'peer-left' || msg.type === 'leave-room') && msg.clientId) {
       const member = roomMembers.find(m => m.clientId === msg.clientId);
       if (!member) return;
-      if (lanMatchStarted && member.role !== 'spectator') {
-        if (msg.type === 'leave-room' || game.phase === 'game-over') {
+      if ((openBet || lanMatchStarted) && member.role !== 'spectator') {
+        if (msg.type === 'leave-room') {
           leaveLanRoom('参赛选手已退出房间');
         } else {
-          game.handleLanMessage(msg);
+          if(!openBet)game.handleLanMessage(msg);
           markAway(msg.clientId);
         }
         return;
       }
+      latencies.delete(msg.clientId);
+      logNetwork(msg.clientId,'离开房间');
       resumeSeat(msg.clientId);
       if (lanMatchStarted) game.handleLanMessage({ type: 'peer-left', clientId: msg.clientId });
       if (lanClient.role !== 'host') return;
@@ -2294,13 +2543,26 @@ const lanClient = new LanClient({
       }
     }
 
-    if (lanMatchStarted && !game.inMenu && msg.type !== 'peer-left') game.handleLanMessage(msg);
+    if (lanMatchStarted && !game.inMenu && msg.type !== 'peer-left') {
+      game.handleLanMessage(msg);
+      if(isRoomHost() && vote && (!tableAvailable() || tableState().kind!==vote.kind))cancelVote();
+    }
   },
   onStatusChange: (status, detail) => {
     if (status === 'reconnecting') {
-      if (!game.inMenu) game.setExternalReconnectNotice(detail || '正在自动重连…');
-      else showLanError(detail || '正在自动重连…');
+      dismissVote();
+      retryNow.classList.remove('hidden');
+      networkTime.value=lanClient.secondsLeft;
+      reconnectText.textContent=detail||'正在自动重连…';
+      game.setExternalReconnectNotice(reconnectText.textContent);
+      reconnectBanner.classList.remove('hidden');
     } else if (status === 'connected') {
+      retryNow.classList.add('hidden');
+      reconnectBanner.classList.add('hidden');
+      if(detail==='重连成功'){
+        game.setExternalReconnectNotice(null);
+        showToast('连接已恢复','good');
+      }
       showLanError(null);
     } else if (status === 'disconnected') {
       leaveLanRoom(detail || '局域网连接已断开');
@@ -2485,8 +2747,8 @@ function addRoomAi(difficulty: AIDifficulty): void {
     clientId: nextAi.clientId,
     name: nextAi.name,
     role,
-    avatarEmoji: nextAi.avatarEmoji,
-    haloColor: nextAi.haloColor,
+    avatarEmoji: difficulty === 'extreme' ? 'eclipse' : nextAi.avatarEmoji,
+    haloColor: difficulty === 'extreme' ? 'gold' : nextAi.haloColor,
     isAI: true,
     difficulty,
   });
@@ -2508,7 +2770,8 @@ function renderBotEditor(): void {
     el.setAttribute('role', 'group');
     el.setAttribute('aria-label', name);
     const title = document.createElement('strong');
-    title.textContent = name;
+    if (bot) title.innerHTML = avatarMarkup(bot.avatarEmoji) + ' ' + escapeHtml(bot.name);
+    else title.textContent = name;
     const role = document.createElement('small');
     role.textContent = !bot ? '点选难度加入' : bot.role === 'spectator' ? '观战候补' : bot.role === 'player0' ? '选手 1' : '选手 2';
     title.appendChild(role);
@@ -2526,6 +2789,9 @@ function renderBotEditor(): void {
           lanBots.close();
         } else if (roomMembers.includes(bot) && bot.difficulty !== level) {
           bot.difficulty = level;
+          const original = AI_ROSTER_POOL.find(a => a.clientId === bot.clientId);
+          bot.avatarEmoji = level === 'extreme' ? 'eclipse' : original?.avatarEmoji ?? 'robot';
+          bot.haloColor = level === 'extreme' ? 'gold' : original?.haloColor ?? 'cyan';
           broadcastRosterFromHost();
         }
       };
@@ -2617,8 +2883,11 @@ function isSoloArena(): boolean {
   return localHostRoomMode || !roomMembers.some(m => !m.isAI && m.clientId !== lanClient.clientId);
 }
 
+function newRoomMatchId(){
+  return (isSoloArena()?'arena_':'lan_')+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+}
 function launchLanMatchFromHost(allowPreMatchBet = true): void {
-  if (!isRoomHost()) return;
+  if (!isRoomHost() || openBet || (lanMatchStarted && !approvedMatchId)) return;
   const p0 = roomMembers.find((m) => m.role === 'player0');
   const p1 = roomMembers.find((m) => m.role === 'player1');
   if (!p0 || !p1) {
@@ -2633,7 +2902,7 @@ function launchLanMatchFromHost(allowPreMatchBet = true): void {
     void lanClient.disconnect();
   }
   offlineBetMode = useLocalAiEngine;
-  const matchId = `${useLocalAiEngine ? 'arena' : 'lan'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const matchId = approvedMatchId ?? newRoomMatchId();
   const specs = roomMembers.filter((m) => m.role === 'spectator');
 
   if (allowPreMatchBet && specs.length > 0) {
@@ -2656,6 +2925,7 @@ function launchLanMatchFromHost(allowPreMatchBet = true): void {
       p1Name: p1.name,
       p0Avatar: p0.avatarEmoji || 'smile',
       p1Avatar: p1.avatarEmoji || 'cool',
+      aiOnly: Boolean(p0.isAI && p1.isAI),
       p0Streak: kothEnabled && kothDefenderId === p0.clientId ? kothDefenderStreak : 0,
       durationSec: 12,
     };
@@ -2679,6 +2949,7 @@ function launchLanMatchFromHost(allowPreMatchBet = true): void {
 
     if (hostBetCountdownTimer) window.clearInterval(hostBetCountdownTimer);
     hostBetCountdownTimer = window.setInterval(() => {
+      if(awayUntil.size)return;
       hostBetSecondsLeft--;
       if (useLocalAiEngine) renderBettingModalState(hostBetSecondsLeft);
       else broadcastBetPoolFromHost();
@@ -2697,6 +2968,8 @@ function launchLanMatchFromHost(allowPreMatchBet = true): void {
 }
 
 function startLanMatchImmediatelyFromHost(matchId: string): void {
+  if(!isRoomHost() || (lanMatchStarted && approvedMatchId!==matchId))return;
+  if(awayUntil.size){showToast('正在等待选手重新连接','info');return;}
   if (hostBetCountdownTimer) {
     window.clearInterval(hostBetCountdownTimer);
     hostBetCountdownTimer = null;
@@ -2970,7 +3243,7 @@ function renderMiniGameReadyState(): void {
   mgReadyRoster.innerHTML = activeMiniGameParticipants
     .map((p) => {
       const ok = activeMiniGameReadyIds.has(p.clientId);
-      const emo = (p.avatarEmoji && AVATAR_EMOJIS[p.avatarEmoji]?.icon) || '😃';
+      const emo = avatarMarkup(p.avatarEmoji);
       return `<span class="mg-ready-chip ${ok ? 'is-ready' : ''}">${ok ? '✅' : '⏳'} ${emo} ${escapeHtml(p.name)}</span>`;
     })
     .join('');
@@ -3388,6 +3661,10 @@ function openBettingModalFromPacket(msg: Extract<LanMessage, { type: 'bet-open' 
   minigameModal.classList.add('hidden');
   miniGameCtrl.stop();
   activeBetMatchId = msg.matchId;
+  activeBetAiOnly = msg.aiOnly ?? [msg.p0ClientId, msg.p1ClientId].every(
+    id => roomMembers.some(member => member.clientId === id && member.isAI)
+  );
+  betTax.classList.toggle('hidden', !activeBetAiOnly);
   activeBetP0Id = msg.p0ClientId;
   activeBetP1Id = msg.p1ClientId;
   activeBetP0Name = msg.p0Name;
@@ -3396,8 +3673,8 @@ function openBettingModalFromPacket(msg: Extract<LanMessage, { type: 'bet-open' 
   localBetLocked = false;
   selectedBetPick = 0;
 
-  betP0Avatar.textContent = (msg.p0Avatar && AVATAR_EMOJIS[msg.p0Avatar]?.icon) || '😃';
-  betP1Avatar.textContent = (msg.p1Avatar && AVATAR_EMOJIS[msg.p1Avatar]?.icon) || '😎';
+  showAvatar(betP0Avatar, msg.p0Avatar || 'smile');
+  showAvatar(betP1Avatar, msg.p1Avatar || 'cool');
   betP0Name.textContent = `${msg.p0Name}${msg.p0Streak && msg.p0Streak > 0 ? ` 👑${msg.p0Streak}连擂` : ''}`;
   betP1Name.textContent = msg.p1Name;
   btnBetPick0.textContent = `支持 ${msg.p0Name}`;
@@ -3428,8 +3705,14 @@ function computeBetMultipliers(bets: BetRecord[]): [number, number, number, numb
 function renderBettingModalState(secondsLeft: number): void {
   betTimerPill.textContent = `⏳ ${Math.max(0, secondsLeft)}s 后开球`;
   const [pool0, pool1, mult0, mult1] = computeBetMultipliers(activeBetList);
-  betP0Pool.textContent = `彩池 ${pool0} 币 · 预计 ${mult0.toFixed(2)}×`;
-  betP1Pool.textContent = `彩池 ${pool1} 币 · 预计 ${mult1.toFixed(2)}×`;
+  const poolLabel = (pool: number, mult: number) => activeBetAiOnly
+    ? `彩池 ${pool} 币 · 税后最多 +1 币`
+    : `彩池 ${pool} 币 · 预计 ${mult.toFixed(2)}×`;
+  betP0Pool.textContent = poolLabel(pool0, mult0);
+  betP1Pool.textContent = poolLabel(pool1, mult1);
+  if (activeBetAiOnly) {
+    betTax.textContent = `全 AI 竞猜收税 · 猜中返 ${selectedBetAmount} 币本金，盈利超过 1 币全扣。猜错损失本金。`;
+  }
 
   const wSummary = SecureWallet.getCachedSummary();
   const bal = wSummary.balance;
@@ -3492,13 +3775,19 @@ betChipsRow.addEventListener('click', (e) => {
   renderBettingModalState(hostBetSecondsLeft || 10);
 });
 btnBetLock.addEventListener('click', async () => {
-  if (localBetLocked || !activeBetMatchId) return;
-  const res = await SecureWallet.lockBet(activeBetMatchId, selectedBetAmount, selectedBetPick);
+  if (localBetLocked || !openBet || !activeBetMatchId) return;
+  const matchId = activeBetMatchId;
+  localBetLocked = true;
+  renderBettingModalState(hostBetSecondsLeft);
+  const res = await SecureWallet.lockBet(matchId, selectedBetAmount, selectedBetPick, activeBetAiOnly)
+    .catch(() => ({ ok: false, balance: 0, message: '下注失败，请检查本机存储' }));
+  if (matchId !== activeBetMatchId) return;
   if (!res.ok) {
+    localBetLocked = false;
+    renderBettingModalState(hostBetSecondsLeft);
     showToast(`❌ ${res.message || '下注失败'}`, 'foul');
     return;
   }
-  localBetLocked = true;
   const rec: BetRecord = {
     clientId: lanClient.clientId,
     name: game.playerNickname || '观战者',
@@ -3525,37 +3814,24 @@ btnBetLock.addEventListener('click', async () => {
   renderBettingModalState(hostBetSecondsLeft || 5);
 });
 
-function handleLanSeriesFinished(matchId: string, winnerIndex: 0 | 1): void {
-  if (lanClient.role !== 'host') return;
+function settleSpectatorBets(matchId: string, winnerIndex: 0 | 1, broadcast: boolean): void {
+  if (activeBetMatchId !== matchId || !activeBetList.length || pendingBetSettledMatchId === matchId) return;
+  pendingBetSettledMatchId = matchId;
+  const mult = computeBetMultipliers(activeBetList)[winnerIndex + 2];
+  const payouts = activeBetList.map(({ clientId, name, pick, amount }) => {
+    const won = pick === winnerIndex;
+    const payout = won ? betReturn(amount, amount * mult, activeBetAiOnly) : 0;
+    return { clientId, name, pick, wager: amount, won, payout };
+  });
+  const packet = { type: 'bet-settle' as const, matchId, winnerIndex, payouts };
+  if (broadcast) lanClient.send(packet);
+  applyBetSettlementPacket(packet);
+}
 
-  // 1. Authoritatively settle Pre-Match Spectator Betting Pool!
-  if (activeBetMatchId === matchId && activeBetList.length > 0 && pendingBetSettledMatchId !== matchId) {
-    pendingBetSettledMatchId = matchId;
-    const [pool0, pool1, mult0, mult1] = computeBetMultipliers(activeBetList);
-    const winMult = winnerIndex === 0 ? mult0 : mult1;
-    const payouts = activeBetList.map((b) => {
-      const won = b.pick === winnerIndex;
-      const payout = won ? Math.max(b.amount, Math.round(b.amount * winMult)) : 0;
-      return {
-        clientId: b.clientId,
-        name: b.name,
-        pick: b.pick,
-        wager: b.amount,
-        won,
-        payout,
-      };
-    });
-    const settlePkt: Extract<LanMessage, { type: 'bet-settle' }> = {
-      type: 'bet-settle',
-      matchId,
-      winnerIndex,
-      payouts,
-    };
-    lanClient.send(settlePkt);
-    applyBetSettlementPacket(settlePkt);
-    void pool0;
-    void pool1;
-  }
+function handleLanSeriesFinished(matchId: string, winnerIndex: 0 | 1): void {
+  if (lanClient.role !== 'host' || lastSeriesFinished===matchId) return;
+  lastSeriesFinished=matchId;
+  settleSpectatorBets(matchId, winnerIndex, true);
 
   // 2. King of the Hill Automatic Queue Rotation (winner defends, loser joins back of queue, #1 challenger steps up!)
   if (kothEnabled) {
@@ -3591,10 +3867,15 @@ function handleLanSeriesFinished(matchId: string, winnerIndex: 0 | 1): void {
 }
 
 function applyBetSettlementPacket(msg: Extract<LanMessage, { type: 'bet-settle' }>): void {
+  const taxed = msg.matchId === activeBetMatchId && activeBetAiOnly;
   const mine = msg.payouts.find((p) => p.clientId === lanClient.clientId);
   if (mine) {
     SecureWallet.settleBet(msg.matchId, mine.won, mine.payout)
       .then((res) => {
+        if (taxed && mine.won) {
+          if (res.delta > 0) showToast(`全 AI 竞猜猜中！已返还本金 ${mine.wager} 币，税后净赚 ${res.delta - mine.wager} 币`, 'good');
+          return;
+        }
         if (mine.won) {
           if (res.delta > 0) {
             game.sound.playCoinReward(res.delta);
@@ -3614,7 +3895,9 @@ function applyBetSettlementPacket(msg: Extract<LanMessage, { type: 'bet-settle' 
       .catch(() => {});
   }
   const winners = msg.payouts.filter((p) => p.won);
-  if (winners.length > 0 && !mine) {
+  if (winners.length > 0 && !mine && taxed) {
+    showToast('全 AI 竞猜已结算，猜中返还本金，每人税后最多赚 1 币', 'info');
+  } else if (winners.length > 0 && !mine) {
     showToast(
       `🪙 竞猜开奖：${winners.map((w) => `${w.name}(+${w.payout})`).join('、')} 猜中瓜分彩池！`,
       'good'
@@ -3660,36 +3943,7 @@ judgeScoreBtns.addEventListener('click', (e) => {
 btnSpecFast.addEventListener('click', () => game.toggleSpectateFastForward());
 
 function handleUnifiedArenaMatchFinished(matchId: string, winnerIndex: 0 | 1): void {
-  // 1. Settle local human's encrypted SecureWallet bet if they bet as VIP spectator!
-  if (activeBetMatchId === matchId && activeBetList.length > 0 && pendingBetSettledMatchId !== matchId) {
-    pendingBetSettledMatchId = matchId;
-    const [, , mult0, mult1] = computeBetMultipliers(activeBetList);
-    const winMult = winnerIndex === 0 ? mult0 : mult1;
-    const mine = activeBetList.find((b) => b.clientId === lanClient.clientId);
-    if (mine) {
-      const won = mine.pick === winnerIndex;
-      const payout = won ? Math.max(mine.amount, Math.round(mine.amount * winMult)) : 0;
-      SecureWallet.settleBet(matchId, won, payout)
-        .then((res) => {
-          if (won) {
-            if (res.delta > 0) {
-              game.sound.playCoinReward(res.delta);
-              showCoinGainCelebration({
-                delta: res.delta,
-                balance: res.balance,
-                reason: '👑 擂台观战竞猜猜中派彩',
-                isTestMode: Boolean(res.testMode),
-              });
-            } else {
-              showToast(`🎉 擂台竞猜猜中！`, 'win');
-            }
-          } else {
-            showToast(`😅 本轮竞猜未中（押 ${mine.amount} 币），下轮再杀回来！`, 'info');
-          }
-        })
-        .catch(() => {});
-    }
-  }
+  settleSpectatorBets(matchId, winnerIndex, false);
 
   // 2. Automatic King of the Hill Seat Rotation inside unified roomMembers!
   if (kothEnabled) {
@@ -3750,7 +4004,7 @@ btnPlayPractice.addEventListener('click', () => {
   game.startNewMatch('practice');
 });
 btnHomeSettings.addEventListener('click', () => {
-  settingsModal.classList.remove('hidden');
+  matchSettings.open();
 });
 btnHomeMute.addEventListener('click', () => game.toggleMute());
 
@@ -3760,6 +4014,53 @@ let lastPinchDist = 0;
 let lastBihWorldPt: { x: number; z: number } | null = null;
 let canvasTapStart: { pointerId: number; x: number; y: number; multi: boolean } | null = null;
 const canvasEl = game.scene.renderer.domElement;
+const precisionHint=document.getElementById('precision-hint')!;
+for(const input of document.querySelectorAll<HTMLInputElement|HTMLSelectElement>('#settings-modal [data-pref]')){
+  const key=input.dataset.pref as keyof typeof comfort;
+  const toggle=input instanceof HTMLInputElement && input.type==='checkbox';
+  if(toggle)input.checked=Boolean(comfort[key]);
+  else input.value=String(comfort[key]);
+  const value=input.parentElement!.querySelector('output');
+  if(value)value.textContent=input.value+'%';
+  input.addEventListener('input',()=>{
+    Object.assign(comfort,{[key]:toggle?input.checked:Number(input.value)});
+    if(value)value.textContent=input.value+'%';
+    if(key==='adaptive')game.scene.setGraphicsQuality(game.graphicsQuality);
+    saveComfort();
+  });
+}
+let holdTimer=0, precision=false;
+function endPrecision(){
+  clearTimeout(holdTimer);holdTimer=0;
+  precision=false;
+  precisionHint.classList.add('hidden');
+}
+const contacts=new Set<number>();
+let powerOwner:number|null=null, fineOwner:number|null=null;
+function cancelPower(){
+  if(powerOwner!==null)game.setChargingPower(0);
+  powerOwner=null;
+}
+window.addEventListener('pointerdown',e=>{
+  contacts.add(e.pointerId);
+  if(contacts.size>1){
+    endPrecision();
+    fineOwner=null;
+    fineAimThumb.style.transform='translateY(-50%)';
+    cancelPower();
+    if(canvasTapStart)canvasTapStart.multi=true;
+  }
+},true);
+for(const type of ['pointercancel','pointerup'] as const){
+  window.addEventListener(type,e=>contacts.delete(e.pointerId),true);
+}
+function clearGestures(){
+  contacts.clear();activePointers.clear();canvasTapStart=null;
+  endPrecision();cancelPower();fineOwner=null;
+  fineAimThumb.style.transform='translateY(-50%)';
+}
+window.addEventListener('blur',clearGestures);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)clearGestures();});
 
 canvasEl.addEventListener('pointerdown', (e) => {
   if (game.inMenu) return;
@@ -3778,12 +4079,13 @@ canvasEl.addEventListener('pointerdown', (e) => {
     canvasTapStart.multi = true;
   }
 
-  if (activePointers.size === 2) {
+  if (activePointers.size >= 2) {
     const pts = Array.from(activePointers.values());
     lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     return;
   }
 
+  if(contacts.size>1){if(canvasTapStart)canvasTapStart.multi=true;return;}
   if (game.puzzleEditorActive) {
     game.selectEditorBallAtScreen(e.clientX, e.clientY);
     return;
@@ -3794,11 +4096,20 @@ canvasEl.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (contacts.size===1 && comfort.hold && game.phase==='aiming' && game.isHumanTurn() &&
+      !game.cueLocked && game.scene.cameraMode!=='freeroam') {
+    holdTimer=window.setTimeout(()=>{
+      if(!activePointers.has(e.pointerId)||!game.isHumanTurn()||game.phase!=='aiming'||game.cueLocked)return;
+      precision=true;
+      precisionHint.textContent='🎯 精瞄 ×'+comfort.fine/100;
+      precisionHint.classList.toggle('hidden',!comfort.indicator);
+    },400);
+  }
   if (game.phase === 'ball-in-hand') {
     // Trackpad-style relative placement: DO NOT jump the cue ball under the finger!
     // Simply record where the finger started on the table plane.
     lastBihWorldPt = game.scene.screenToTablePoint(e.clientX, e.clientY);
-  } else if (game.phase === 'aiming' && game.scene.cameraMode === 'topdown') {
+  } else if (!comfort.hold && game.phase === 'aiming' && game.scene.cameraMode === 'topdown') {
     // When cue is locked, ignore canvas tap/drag aim changes (fine-aim wheel still adjusts aim!)
     if (!game.cueLocked) {
       // In topdown with Call Pocket active, let direct pocket taps select pocket without jerking aim
@@ -3818,6 +4129,7 @@ canvasEl.addEventListener('pointermove', (e) => {
   prev.x = e.clientX;
   prev.y = e.clientY;
 
+  if(canvasTapStart && !precision && Math.hypot(e.clientX-canvasTapStart.x,e.clientY-canvasTapStart.y)>7){clearTimeout(holdTimer);holdTimer=0;}
   if (activePointers.size >= 2) {
     const pts = Array.from(activePointers.values());
     const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -3861,6 +4173,12 @@ canvasEl.addEventListener('pointermove', (e) => {
     return;
   }
 
+  if(canvasTapStart?.multi || contacts.size>1)return;
+  if(precision && !game.cueLocked){
+    game.adjustAimAngle(dx*.0046*comfort.fine/100);
+    return;
+  }
+  if(comfort.hold && canvasTapStart && Math.hypot(e.clientX-canvasTapStart.x,e.clientY-canvasTapStart.y)<=7 && holdTimer)return;
   if (game.scene.cameraMode === 'topdown') {
     if (!game.cueLocked) {
       const pt = game.scene.screenToTablePoint(e.clientX, e.clientY);
@@ -3877,7 +4195,7 @@ canvasEl.addEventListener('pointermove', (e) => {
   }
 
   const sens = e.shiftKey ? 0.0012 : 0.0046;
-  game.adjustAimAngle(dx * sens);
+  game.adjustAimAngle(dx * sens * comfort.aim / 100);
   game.adjustCameraElevation(dy * 0.0036);
 });
 
@@ -3886,9 +4204,14 @@ const releaseCanvasPointer = (e: PointerEvent) => {
     e.type === 'pointerup' &&
     canvasTapStart &&
     canvasTapStart.pointerId === e.pointerId &&
-    !canvasTapStart.multi
+    !canvasTapStart.multi && !precision
   ) {
     const moveDist = Math.hypot(e.clientX - canvasTapStart.x, e.clientY - canvasTapStart.y);
+    if(moveDist<8 && comfort.hold && !game.cueLocked && game.scene.cameraMode==='topdown' &&
+       !game.practiceEditMode && !game.puzzleEditorActive && !(game.needsCallPocket()&&game.scene.pickPocketAtScreen(e.clientX,e.clientY)!==null)){
+      const pt=game.scene.screenToTablePoint(e.clientX,e.clientY);
+      if(pt)game.aimTowardTablePoint(pt.x,pt.z);
+    }
     if (
       moveDist < 10 &&
       !game.isReplaying &&
@@ -3911,6 +4234,7 @@ const releaseCanvasPointer = (e: PointerEvent) => {
   if (canvasTapStart && canvasTapStart.pointerId === e.pointerId) {
     canvasTapStart = null;
   }
+  endPrecision();
   activePointers.delete(e.pointerId);
   if (activePointers.size < 2) lastPinchDist = 0;
   if (activePointers.size === 0) lastBihWorldPt = null;
@@ -3933,21 +4257,22 @@ canvasEl.addEventListener(
 );
 
 // ==================== FINE AIM WHEEL ====================
-let fineDragging = false;
+
 let fineLastY = 0;
 let tickOffset = 0;
 
 fineAimTrack.addEventListener('pointerdown', (e) => {
-  fineDragging = true;
+  if(contacts.size>1 || fineOwner!==null)return;
+  fineOwner=e.pointerId;
   fineLastY = e.clientY;
   fineAimTrack.setPointerCapture(e.pointerId);
 });
 
 fineAimTrack.addEventListener('pointermove', (e) => {
-  if (!fineDragging) return;
+  if(fineOwner!==e.pointerId || contacts.size>1)return;
   const dy = e.clientY - fineLastY;
   fineLastY = e.clientY;
-  game.adjustAimAngle(dy * 0.0011);
+  game.adjustAimAngle(dy * .0011 * comfort.wheel/30 * (.52+.48*Math.min(1,Math.abs(dy)/8)));
   tickOffset = (tickOffset + dy) % 12;
   fineAimTicks.style.backgroundPosition = `center ${tickOffset}px`;
   const clampedThumb = Math.max(-55, Math.min(55, dy * 3.5));
@@ -3955,7 +4280,8 @@ fineAimTrack.addEventListener('pointermove', (e) => {
 });
 
 const stopFineAim = (e: PointerEvent) => {
-  fineDragging = false;
+  if(fineOwner!==e.pointerId)return;
+  fineOwner=null;
   fineAimThumb.style.transform = 'translateY(-50%)';
   if (fineAimTrack.hasPointerCapture(e.pointerId)) {
     fineAimTrack.releasePointerCapture(e.pointerId);
@@ -3965,7 +4291,7 @@ fineAimTrack.addEventListener('pointerup', stopFineAim);
 fineAimTrack.addEventListener('pointercancel', stopFineAim);
 
 // ==================== PULL-BACK CUE POWER BAR ====================
-let powerDragging = false;
+
 let powerStartY = 0;
 
 powerTrack.addEventListener('pointerdown', (e) => {
@@ -3974,14 +4300,15 @@ powerTrack.addEventListener('pointerdown', (e) => {
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
   closeJudgeScorePopover(true);
-  powerDragging = true;
+  if(contacts.size>1 || powerOwner!==null)return;
+  powerOwner=e.pointerId;
   powerStartY = e.clientY;
   powerTrack.setPointerCapture(e.pointerId);
   game.setChargingPower(0.05);
 });
 
 powerTrack.addEventListener('pointermove', (e) => {
-  if (!powerDragging) return;
+  if(powerOwner!==e.pointerId)return;
   const pullPx = e.clientY - powerStartY;
   const maxPullPx = Math.max(95, (powerTrack.clientHeight || 236) * 0.78);
   const p = Math.max(0, Math.min(1, pullPx / maxPullPx));
@@ -3989,18 +4316,17 @@ powerTrack.addEventListener('pointermove', (e) => {
 });
 
 const endPowerDrag = (e: PointerEvent) => {
-  if (!powerDragging) return;
-  powerDragging = false;
+  if(powerOwner!==e.pointerId)return;
+  powerOwner=null;
   if (powerTrack.hasPointerCapture(e.pointerId)) {
     powerTrack.releasePointerCapture(e.pointerId);
   }
   game.releaseShot();
 };
 powerTrack.addEventListener('pointerup', endPowerDrag);
-powerTrack.addEventListener('pointercancel', () => {
-  powerDragging = false;
-  game.setChargingPower(0);
-});
+powerTrack.addEventListener('pointercancel',cancelPower);
+powerTrack.addEventListener('lostpointercapture',cancelPower);
+fineAimTrack.addEventListener('lostpointercapture',stopFineAim);
 
 // ==================== SPIN / ELEVATION / POWER LOCK ====================
 btnSpin.addEventListener('click', (e) => {
@@ -4144,7 +4470,7 @@ danmakuSkinSelector.addEventListener('click', (e) => {
 });
 
 // ==================== 3D BOUTIQUE SKIN SHOP SYSTEM ====================
-const shopPreview = new ShopPreview3D(shop3dCanvas, shopDanmakuOverlay);
+const shopPreview = new ShopPreview3D(shop3dCanvas, shopDanmakuOverlay, document.querySelector<HTMLButtonElement>('#shop-player-mood')!);
 let activeShopCategory: ShopCategory = 'cue';
 let selectedShopItem: ShopItemDef = SHOP_CATALOG[0];
 
@@ -4160,13 +4486,16 @@ const RARITY_LABELS: Record<ShopItemDef['rarity'], string> = {
 };
 
 function isShopItemEquipped(item: ShopItemDef, snap: HudSnapshot): boolean {
+  if (item.category === 'avatar') return snap.avatarEmoji === item.skinId;
   if (item.category === 'cue') return snap.cueSkin === item.skinId;
   if (item.category === 'felt') return snap.feltTheme === item.skinId;
   return getActiveDanmakuSkinId() === item.skinId;
 }
 
 function equipShopItem(item: ShopItemDef): void {
-  if (item.category === 'cue') {
+  if (item.category === 'avatar' && isPlayerSkin(item.skinId)) {
+    applyLocalEmojiChange(item.skinId);
+  } else if (item.category === 'cue') {
     if (game.setCueSkin(item.skinId as CueSkin)) {
       showToast(`🎱 已装备球杆：${item.icon} ${item.name}`, 'good');
     }
@@ -4216,7 +4545,7 @@ function renderShopModal(): void {
       return `
         <button type="button" class="shop-item-card rarity-${it.rarity} ${selected ? 'selected' : ''} ${owned ? 'is-owned' : ''}" data-shop-id="${escapeHtml(it.id)}" style="--item-accent:${it.accentColor}">
           <div class="shop-item-top">
-            <span class="shop-item-icon">${it.icon}</span>
+            <span class="shop-item-icon">${it.category === 'avatar' && isPlayerSkin(it.skinId) ? avatarMarkup(it.skinId) : it.icon}</span>
             ${statusHtml}
           </div>
           <div class="shop-item-name">${escapeHtml(it.name)}</div>
@@ -4231,7 +4560,7 @@ function renderShopModal(): void {
   const curEquipped = (curOwned || isTest) && isShopItemEquipped(cur, snap);
   shopPreviewRarity.textContent = RARITY_LABELS[cur.rarity];
   shopPreviewRarity.className = `shop-rarity-badge rarity-${cur.rarity}`;
-  shopDetailName.textContent = `${cur.icon} ${cur.name}`;
+  shopDetailName.textContent = cur.category === 'avatar' ? cur.name : `${cur.icon} ${cur.name}`;
   shopDetailTagline.textContent = cur.tagline;
   shopDetailDesc.textContent = cur.desc;
 
@@ -4500,22 +4829,26 @@ btnSettings.addEventListener('click', () => {
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
   closeJudgeScorePopover(true);
-  settingsModal.classList.remove('hidden');
+  matchSettings.open();
 });
 function closeSettings(): void {
-  game.sound.stopAudiencePreview();
-  settingsModal.classList.add('hidden');
+  matchSettings.close();
 }
 btnCloseSettings.addEventListener('click', closeSettings);
 btnApplyClose.addEventListener('click', closeSettings);
 btnRestartMatch.addEventListener('click', () => {
+  if(!lanMatchStarted && game.rules.mode!=='puzzle'){
+    matchSettings.confirm('重新开局？',()=>{
+      closeSettings();
+      game.startNewMatch(game.rules.mode,game.ai.difficulty);
+    });
+    return;
+  }
   closeSettings();
   if (game.rules.mode === 'puzzle') {
     game.retryPuzzleLevel();
-  } else if (game.rules.mode === 'lan') {
-    game.requestLanRematch();
   } else {
-    game.startNewMatch(game.rules.mode, game.ai.difficulty);
+    sendVote('ask');
   }
 });
 function goHome(): void {
@@ -4538,6 +4871,11 @@ btnBackHome.addEventListener('click', () => {
 });
 
 btnPlayAgain.addEventListener('click', () => {
+  if(lanMatchStarted){sendVote('ask');return;}
+  if(game.rules.mode==='lan' && (game.reconnectNotice || awayUntil.size)){
+    showToast('正在等待选手重新连接','info');
+    return;
+  }
   gameoverModal.classList.add('hidden');
   if (game.rules.mode === 'puzzle' && game.activePuzzle) {
     if (!game.isDailyChallenge && !game.isCustomPuzzle && game.puzzleResult === 'won' && game.activePuzzle.id < PUZZLE_LEVELS.length) {
@@ -4553,18 +4891,7 @@ btnPlayAgain.addEventListener('click', () => {
     game.startNextRack();
     return;
   }
-  if (game.rules.mode === 'lan') {
-    if (lanClient.role === 'host' && (kothEnabled || roomMembers.some((m) => m.role === 'spectator'))) {
-      offlineBetMode = false;
-      launchLanMatchFromHost(true);
-    } else {
-      game.requestLanRematch();
-    }
-  } else if (game.arenaModeActive) {
-    launchLanMatchFromHost(true);
-  } else {
-    game.startNewMatch(game.rules.mode, game.ai.difficulty);
-  }
+  game.startNewMatch(game.rules.mode, game.ai.difficulty);
 });
 btnGameoverHome.addEventListener('click', () => {
   gameoverModal.classList.add('hidden');
@@ -4757,6 +5084,7 @@ btnReplayMiniPlayPause.addEventListener('click', () => game.toggleReplayPause())
 btnReplayExit.addEventListener('click', () => game.exitInstantReplay());
 btnReplayMiniExit.addEventListener('click', () => game.exitInstantReplay());
 const handleTakeOverFromReplay = () => {
+  if(lanMatchStarted){showToast('离开联机房间后可在回放库接管练习','info');return;}
   setReplayCollapsed(false);
   game.takeOverFromReplay();
 };
@@ -4807,6 +5135,7 @@ function renderWalletModal(): void {
 async function toggleSandboxTestMode(): Promise<void> {
   if (game.isTestMode()) {
     await game.exitTestMode();
+    syncAvatarProfile();
     renderDanmakuSkinSelector();
     if (!shopModal.classList.contains('hidden')) renderShopModal();
     if (!walletModal.classList.contains('hidden')) renderWalletModal();
@@ -5058,7 +5387,15 @@ const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLan
     if (!btn?.dataset.rule || btn.disabled) return;
     const rule = btn.dataset.rule as RuleVariant;
     if (rule !== '8ball' && rule !== '9ball' && rule !== 'snooker') return;
-    game.setRuleVariant(rule, Boolean(opts.restartIfInGame), !opts.isLanLobby);
+    if(opts.restartIfInGame && !game.inMenu){
+      if(lanMatchStarted||game.isReplaying||game.ruleVariant===rule)return;
+      matchSettings.confirm('切换球局规则并重新开局？',()=>{
+        closeSettings();
+        game.setRuleVariant(rule,true,true);
+      });
+      return;
+    }
+    game.setRuleVariant(rule, false, !opts.isLanLobby);
     if (opts.isLanLobby && isRoomHost()) {
       broadcastRosterFromHost();
     }
@@ -5539,7 +5876,7 @@ function renderCareerModal(snap = game.getHudSnapshot()): void {
     const pct = Math.min(100, Math.round((prog.cur / Math.max(1, prog.target)) * 100));
     return `
       <div class="achievement-card ${isDone ? 'unlocked' : ''} ${featured ? 'slayer-card' : ''}">
-        <div class="${featured ? 'slayer-frame' : 'ach-icon'}">${featured ? AVATAR_EMOJIS[snap.avatarEmoji].icon : ach.icon}</div>
+        <div class="${featured ? 'slayer-frame' : 'ach-icon'}">${featured ? avatarMarkup(snap.avatarEmoji) : ach.icon}</div>
         <div class="ach-body">
           <div class="ach-title-row">
             <span class="ach-title">${escapeHtml(ach.title)}</span>
@@ -5621,6 +5958,15 @@ const bindFormatSelector = (elId: string, isLanLobby = false) => {
     if (!btn?.dataset.format || btn.disabled) return;
     const fmt = Number(btn.dataset.format) as MatchFormat;
     if (fmt !== 1 && fmt !== 3 && fmt !== 5) return;
+    if(!isLanLobby && !game.inMenu){
+      if(lanMatchStarted||game.isReplaying||game.matchFormat===fmt)return;
+      matchSettings.confirm('切换赛制并重新开局？',()=>{
+        closeSettings();
+        game.setMatchFormat(fmt);
+        game.startNewMatch(game.rules.mode,game.ai.difficulty);
+      });
+      return;
+    }
     game.setMatchFormat(fmt);
     if (isLanLobby && isRoomHost()) {
       broadcastRosterFromHost();
@@ -5632,12 +5978,22 @@ bindFormatSelector('format-selector', false);
 bindFormatSelector('lan-format-selector', true);
 
 const applyLocalEmojiChange = (emoji: AvatarEmoji) => {
+  if (emoji === 'eclipse' && !SecureWallet.hasMasterSkin()) {
+    showToast('🔒 曜蚀帝君 · 在正式比赛中亲自击败极限大师即可解锁', 'info');
+    return;
+  }
   game.setAvatarEmoji(emoji);
+  if (game.avatarEmoji !== emoji) return;
+  syncAvatarProfile();
+  showToast(`已切换 3D 表情：${AVATAR_EMOJIS[emoji].icon} ${AVATAR_EMOJIS[emoji].name}`, 'info');
+};
+
+function syncAvatarProfile(): void {
   lanClient.setLocalAvatarProfile(game.avatarEmoji, game.avatarHalo);
   if (isRoomHost()) {
     const me = roomMembers.find((m) => m.clientId === lanClient.clientId);
     if (me) {
-      me.avatarEmoji = emoji;
+      me.avatarEmoji = game.avatarEmoji;
       broadcastRosterFromHost();
     }
   } else if (lanClient.connected) {
@@ -5648,8 +6004,7 @@ const applyLocalEmojiChange = (emoji: AvatarEmoji) => {
       haloColor: game.avatarHalo,
     });
   }
-  showToast(`已切换 3D 表情：${AVATAR_EMOJIS[emoji].icon} ${AVATAR_EMOJIS[emoji].name}`, 'info');
-};
+}
 
 const applyLocalHaloChange = (halo: AvatarHaloColor) => {
   game.setAvatarHalo(halo);
@@ -5686,12 +6041,6 @@ for (const id of ['avatar-halo-selector', 'lan-halo-selector']) {
   });
 }
 
-document.getElementById('mode-selector')!.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest('button');
-  if (!btn?.dataset.mode) return;
-  game.startNewMatch(btn.dataset.mode as GameMode, game.ai.difficulty);
-});
-
 document.getElementById('diff-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
   if (!btn?.dataset.diff) return;
@@ -5722,3 +6071,23 @@ document.getElementById('aim-selector')!.addEventListener('click', (e) => {
   if (!btn?.dataset.aim) return;
   game.setAimGuideMode(btn.dataset.aim as AimGuideMode);
 });
+
+const matchSettings = new MatchSettings(game,()=>{
+  const t=tableState();
+  const me=lanClient.clientId;
+  const seat=t.players.indexOf(me);
+  const players=t.players.map((id,i)=>{
+    const player=roomMembers.find(m=>m.clientId===id);
+    return '<div>'+avatarMarkup(player?.avatarEmoji)+'<b>'+escapeHtml(player?.name||'待入座')+
+      (id===me?' · 我':'')+'<small>选手 '+(i+1)+'</small></b></div>';
+  });
+  const online=!localHostRoomMode;
+  const peers=roomMembers.filter(m=>!m.isAI && m.clientId!==(isRoomHost()?me:hostId));
+  return {
+    voter:canAsk(t,me),action:voteButton(),online,host:isRoomHost(),hasBet:game.currentMatchId===activeBetMatchId,
+    code:lanClient.activeCode,seat:seat<0?'观战席':'选手 '+(seat+1),
+    players:players.join('<strong><small>'+(game.matchWinner!==null&&kothEnabled?'上一场比分':'大比分')+'</small>'+game.matchScores.join(' : ')+'</strong>'),
+    network:peers.map(m=>(peers.length>1?m.name+'　':'')+networkLabel(m)).join('　')||'本机'
+  };
+});
+document.getElementById('btn-result-settings')!.onclick=()=>matchSettings.open();

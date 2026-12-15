@@ -63,6 +63,7 @@ import {
 } from './practice/PracticeDrills';
 import { getLocalDateKey, SecureWallet, WalletSummary } from './wallet/SecureWallet';
 import { Equipment, EquipmentKind, EquipmentMastery, EquipmentShowcase, INTRO, localShowcase } from './career/EquipmentMastery';
+import { isPlayerSkin } from './shop/PlayerSkins';
 import { getShopItemById } from './shop/ShopCatalog';
 import { DanmakuSkinId, getActiveDanmakuSkinId, restoreOwnedDanmakuSkin, setActiveDanmakuSkin } from './ui/DanmakuEngine';
 import {
@@ -336,6 +337,7 @@ export class PoolGame {
   private walletUnsub: (() => void) | null = null;
   private lastMatchCoinReward: CoinGainEvent | null = null;
   private preTestSnapshot: {
+    avatarEmoji: AvatarEmoji;
     feltTheme: FeltTheme;
     preSnookerFelt: FeltTheme | null;
     cueSkin: CueSkin;
@@ -439,7 +441,10 @@ export class PoolGame {
   private lastBihSentAt = 0;
   private readonly mastery = new EquipmentMastery();
   private shotEquipment: Equipment | null = null;
-  private intro: { awards: EquipmentShowcase; start: number | null; restored: boolean; announce?: () => void } | null = null;
+  private waitingForHost=false;
+  private resultStarted=0;
+  private resultKey='';
+  private intro: { awards: EquipmentShowcase; primed?: boolean; start: number | null; restored: boolean; announce?: () => void } | null = null;
   private lanAway = false;
   private lanBallInHand = false;
   private remotePlayerFreePoses = new Map<
@@ -535,15 +540,16 @@ export class PoolGame {
     this.physics.events = {
       onBallCollision: (_a, _b, speed) => {
         this.sound.playBallClack(speed);
-        if (speed > 2.4) hapticImpact('light');
+        if (speed > 2.4) hapticImpact('cushion');
       },
       onCushionHit: (_id, speed, isJaw) => {
         this.sound.playCushionHit(speed, isJaw);
+        if(speed>.85)hapticImpact('cushion');
       },
       onBallPocketed: (ballId, pocketId) => {
         this.lastPocketedIndex = pocketId;
         this.sound.playPocketDrop(ballId === 0);
-        hapticImpact('medium');
+        hapticImpact(ballId===0?'scratch':'pot');
         if (ballId !== 0) {
           if (this.isPuzzleDemo) {
             this.puzzleDemoPotsCount++;
@@ -602,6 +608,11 @@ export class PoolGame {
     SecureWallet.init()
       .then(async (summary) => {
         this.walletSummary = summary;
+        // Paid skins and the first-win trophy require the signed wallet.
+        try {
+          const saved = localStorage.getItem('pro3dbilliards_avatar_emoji');
+          if (saved && (saved === 'eclipse' || isPlayerSkin(saved))) this.setAvatarEmoji(saved);
+        } catch {}
         // Backfill milestones from existing progress without a wall of toasts on upgrade.
         evaluateCareerAchievements(this.careerStats);
         if (summary.tamperDetected) {
@@ -750,9 +761,11 @@ export class PoolGame {
   }
 
   public setAvatarEmoji(emoji: AvatarEmoji): void {
+    if (emoji === 'eclipse' && !SecureWallet.hasMasterSkin()) return;
+    if (isPlayerSkin(emoji) && !this.isTestMode() && !this.walletSummary.ownedSkins?.includes('avatar:' + emoji)) return;
     this.avatarEmoji = emoji;
     try {
-      localStorage.setItem('pro3dbilliards_avatar_emoji', emoji);
+      if (!this.isTestMode()) localStorage.setItem('pro3dbilliards_avatar_emoji', emoji);
     } catch {}
     if (this.localPlayerIndex === 0 || this.localPlayerIndex === 1) {
       this.playerAvatars[this.localPlayerIndex] = emoji;
@@ -1021,7 +1034,7 @@ export class PoolGame {
     this.isReplaying = true;
     this.replayPaused = false;
     this.replayFinished = false;
-    if (this.replaySpeed < 0.05 || this.replaySpeed > 1) {
+    if (this.replaySpeed < 0.05 || this.replaySpeed > 2) {
       this.replaySpeed = 1.0;
     }
 
@@ -1057,7 +1070,7 @@ export class PoolGame {
   }
 
   public setReplaySpeed(speed: number): void {
-    const clamped = Math.max(0.05, Math.min(1.0, Math.round(speed * 20) / 20));
+    const clamped = Math.max(0.05, Math.min(2.0, Math.round(speed * 20) / 20));
     this.replaySpeed = clamped;
     this.emitHud();
   }
@@ -1322,6 +1335,8 @@ export class PoolGame {
         !Object.prototype.hasOwnProperty.call(CUE_SKINS, awards.cue?.id)) {
       awards = localShowcase(this.equipment, this.playerNickname);
     }
+    this.waitingForHost=this.rules.mode==='lan' && this.lanClient?.role==='guest' && this.lanClient.syncedIntro;
+    this.scene.matchStage.prepare(this.scene.renderer,this.playerAvatars);
     this.scene.beginShowcase(awards.felt.id, awards.cue.id);
     this.intro = { awards, start: null, restored: false };
     this.callbacks.onShowcase(awards, 0);
@@ -1331,6 +1346,27 @@ export class PoolGame {
     const announce = () => this.callbacks.onToast(message, variant);
     if (this.intro) this.intro.announce = announce;
     else announce();
+  }
+
+  public skipIntro():void {
+    if(!this.intro)return;
+    if(this.rules.mode==='lan'&&this.lanClient?.role==='guest'&&this.lanClient.syncedIntro){
+      this.lanClient.send({type:'intro-skip',matchId:this.currentMatchId,rackNumber:this.rackNumber});
+      return;
+    }
+    this.finishIntro();
+  }
+
+  private finishIntro():void {
+    const pending=this.intro;
+    this.waitingForHost=false;
+    if(!pending){this.emitHud();return;}
+    if(this.rules.mode==='lan'&&this.lanClient?.role==='host'){
+      this.lanClient.send({type:'intro-end',matchId:this.currentMatchId,rackNumber:this.rackNumber});
+    }
+    this.stopIntro();
+    this.emitHud();
+    pending.announce?.();
   }
 
   private stopIntro(): void {
@@ -1344,16 +1380,26 @@ export class PoolGame {
   private updateIntro(now: number): void {
     const intro = this.intro;
     if (!intro) return;
-    // Time from the first rendered frame. WebView startup and texture uploads can delay it.
+    // Submit one full frame under the opening blackout. First-use shader compilation
+    // must not eat into the camera motion, cheer or either player's turn.
+    if (!intro.primed) {
+      intro.primed=true;
+      this.scene.poseShowcase(0);
+      return;
+    }
     if (intro.start === null) {
       intro.start = now;
       this.sound.playShowcaseCheer();
     }
     const t = Math.max(0, (now - intro.start) / 1000);
     if (t >= INTRO.end) {
-      this.stopIntro();
-      this.emitHud();
-      intro.announce?.();
+      if(this.waitingForHost){
+        this.stopIntro();
+        this.emitHud();
+        intro.announce?.();
+        return;
+      }
+      this.finishIntro();
       return;
     }
     if (t >= INTRO.black && !intro.restored) {
@@ -1367,7 +1413,8 @@ export class PoolGame {
   public setLanAway(away: boolean): void {
     if (away) {
       this.sound.stopJudgeReaction();
-      this.stopIntro();
+      if (this.lanClient?.role==='host')this.finishIntro();
+      else this.stopIntro();
       this.setLocalJudgePickerOpen(false);
     }
     this.lanAway = away;
@@ -1414,6 +1461,8 @@ export class PoolGame {
     this.persistCurrentRackReplay();
     this.lastMatchCoinReward = null;
     this.inMenu = true;
+    this.scene.matchStage.clear();
+    this.waitingForHost=false;
     this.lanSeat = 'player0';
     this.localPlayerIndex = 0;
     this.spectatorViewMode = 'follow';
@@ -1680,7 +1729,7 @@ export class PoolGame {
       this.lastMatchCoinReward = evt;
     }
     this.sound.playCoinReward(delta);
-    hapticImpact('medium');
+
     this.callbacks.onCoinGain?.(evt);
     this.emitHud();
   }
@@ -2802,32 +2851,27 @@ export class PoolGame {
   /**
    * Starts the next rack in a Bo3 / Bo5 series while preserving cumulative match score & avatars!
    */
-  public startNextRack(forcedBreaker?: number, fromRemote = false, showcase?: EquipmentShowcase): void {
+  public votePending = false;
+  public get canResetTable(): boolean {
+    return !this.inMenu && !this.showingIntro && !this.waitingForHost && !this.reconnectNotice &&
+      !this.isJudgeFreezeActive() && !this.lanAway && !this.lanWaitingForSync && this.phase !== 'shooting' && !this.isReplaying;
+  }
+
+  public startNextRack(restart = false, showcase?: EquipmentShowcase): void {
     if (this.intro) return;
-    if (!fromRemote && this.lanClient?.role === 'guest') {
-      this.lanClient.send({ type: 'request-rack' });
-      return;
-    }
+    this.cancelAISearch();
     this.lastMatchCoinReward = null;
-    const nextRack = this.rackNumber + 1;
-    const breaker = forcedBreaker ?? (nextRack - 1) % 2;
-    if (!fromRemote && (this.rules.mode === 'lan' || this.arenaModeActive)) {
-      showcase = this.callbacks.selectShowcase(nextRack);
-    }
-
-    if (!fromRemote && this.rules.mode === 'lan' && this.lanClient) {
-      this.lanClient.send({
-        type: 'next-rack',
-        showcase,
-        rackNumber: nextRack,
-        breaker,
-        matchScores: [this.matchScores[0], this.matchScores[1]],
-      });
-    }
-
+    const nextRack = this.rackNumber + (restart ? 0 : 1);
+    const breaker = (nextRack - 1) % 2;
     if (this.isReplaying) this.exitInstantReplay();
-    this.persistCurrentRackReplay();
+    if (!restart) this.persistCurrentRackReplay();
+    this.lanWaitingForSync = false;
+    this.pendingRemoteSync = null;
+    this.shotEquipment = null;
     this.lanBallInHand = false;
+    this.cueLocked = false;
+    this.spaceCharging = false;
+    this.scene.viewYawOffset = 0;
     this.rackNumber = nextRack;
     this.rackWinner = null;
     this.matchWinner = null;
@@ -3035,7 +3079,7 @@ export class PoolGame {
   ): void {
     if (msg.targetClientId && msg.targetClientId !== client.clientId) return;
     // A resync before the first strike should not cancel a still-playing opening.
-    if (!msg.isBreakShot || msg.shotInProgress || msg.matchId !== this.currentMatchId || msg.rackNumber !== this.rackNumber) {
+    if (msg.opening===false || !msg.isBreakShot || msg.shotInProgress || msg.matchId !== this.currentMatchId || msg.rackNumber !== this.rackNumber) {
       this.stopIntro();
     }
 
@@ -3112,6 +3156,7 @@ export class PoolGame {
     this.behindHeadString = Boolean(msg.behindHeadString);
     this.inSnookerD = Boolean(msg.inSnookerD);
     this.reconnectNotice = null;
+    this.waitingForHost=!!msg.opening && client.role==='guest';
     this.lanBallInHand = Boolean(msg.ballInHand);
     this.rules.winner = this.rackWinner = msg.winner ?? null;
     this.matchWinner = msg.matchWinner ?? null;
@@ -3147,6 +3192,7 @@ export class PoolGame {
   ): Extract<LanMessage, { type: 'midgame-sync' }> {
     return {
       type: 'midgame-sync',
+      opening:this.showingIntro,
       aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
       shotInProgress: this.phase === 'shooting' || this.lanWaitingForSync,
       matchId: this.currentMatchId,
@@ -3200,6 +3246,7 @@ export class PoolGame {
    * Concedes the current Snooker frame (authentic pro courtesy when trailing beyond remaining points).
    */
   public concedeSnookerFrame(fromRemote = false, remotePlayerIdx?: number): void {
+    if (!fromRemote && this.votePending) return;
     if (this.inMenu || this.isReplaying || this.rules.ruleVariant !== 'snooker' || this.rules.mode === 'practice') {
       return;
     }
@@ -3232,9 +3279,10 @@ export class PoolGame {
     this.triggerPlayerMood(winner, 'win', 4.5);
     this.callbacks.onToast(`🏳️ ${this.rules.getPlayerName(conceder)} 认输，${this.rules.getPlayerName(winner)} 赢得本局！`, 'win');
     this.settleCareerRack(winner, true);
-    if (this.matchWinner !== null && this.rules.mode === 'lan') {
+    if (this.matchWinner !== null) {
       const wIdx = this.matchWinner === 1 ? 1 : 0;
-      this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
+      if (this.arenaModeActive) this.callbacks.onArenaMatchFinished?.(this.currentMatchId,wIdx);
+      else if (this.rules.mode === 'lan') this.callbacks.onLanSeriesFinished?.(this.currentMatchId, wIdx);
     }
     this.emitHud();
   }
@@ -3512,41 +3560,6 @@ export class PoolGame {
     return true;
   }
 
-  public requestLanRematch(): void {
-    if (this.rules.mode !== 'lan' || !this.lanClient) {
-      this.startNewMatch(this.rules.mode, this.ai.difficulty);
-      return;
-    }
-    if (this.intro) return;
-    if (this.lanClient.role === 'guest') {
-      this.lanClient.send({ type: 'request-rematch' });
-      return;
-    }
-    const showcase = this.callbacks.selectShowcase(1);
-    const matchId = 'lan_' + Date.now();
-    this.lanClient.send({ type: 'rematch', showcase, matchId });
-    this.startLanMatch(
-      this.lanSeat,
-      this.rules.getPlayerName(0),
-      this.rules.getPlayerName(1),
-      this.lanClient,
-      this.lanP0ClientId,
-      this.lanP1ClientId,
-      {
-        showcase, matchId,
-        aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
-        p0Avatar: this.playerAvatars[0],
-        p1Avatar: this.playerAvatars[1],
-        p0Halo: this.playerHalos[0],
-        p1Halo: this.playerHalos[1],
-        matchFormat: this.matchFormat,
-        callPocketMode: this.callPocketMode,
-        ruleVariant: this.ruleVariant,
-        judgeLimitPerMatch: this.judgeLimitPerMatch,
-      }
-    );
-  }
-
   public sendEmote(text: string, danmakuSkin?: string): void {
     const senderIdx =
       this.rules.mode === 'lan' || this.arenaModeActive
@@ -3714,6 +3727,7 @@ export class PoolGame {
         break;
       }
       case 'strike': {
+        this.waitingForHost=false;
         this.stopIntro();
         if (this.isReplaying) this.exitInstantReplay();
         this.physics.placeCueBall(msg.cueX, msg.cueZ);
@@ -3735,6 +3749,9 @@ export class PoolGame {
         break;
       }
       case 'state-sync': {
+        if((msg.matchId && msg.matchId!==this.currentMatchId) ||
+            (msg.rackNumber && msg.rackNumber!==this.rackNumber) ||
+            (this.phase==='game-over' && this.rackWinner!==null))break;
         if (this.phase === 'shooting' && this.physics.isMoving()) {
           this.pendingRemoteSync = msg;
         } else {
@@ -3789,10 +3806,10 @@ export class PoolGame {
         }
         break;
       }
-      case 'next-rack': {
-        this.matchScores = [msg.matchScores[0], msg.matchScores[1]];
-        this.rackNumber = Math.max(1, msg.rackNumber - 1);
-        this.startNextRack(msg.breaker, true, msg.showcase);
+      case 'intro-skip':
+      case 'intro-end': {
+        if(msg.matchId!==this.currentMatchId || msg.rackNumber!==this.rackNumber)break;
+        if(this.lanClient?.role===(msg.type==='intro-skip'?'host':'guest'))this.finishIntro();
         break;
       }
       case 'emote': {
@@ -3832,32 +3849,6 @@ export class PoolGame {
           this.emitHud();
         } else {
           this.callbacks.onToast(msg.label, 'info');
-        }
-        break;
-      }
-      case 'rematch': {
-        if (this.lanClient) {
-          this.startLanMatch(
-            this.lanSeat,
-            this.rules.getPlayerName(0),
-            this.rules.getPlayerName(1),
-            this.lanClient,
-            this.lanP0ClientId,
-            this.lanP1ClientId,
-            {
-              showcase: msg.showcase, matchId: msg.matchId,
-              aiSeats: [this.playerIsAI[0] ? this.playerAiDifficulty[0] : undefined, this.playerIsAI[1] ? this.playerAiDifficulty[1] : undefined],
-              p0Avatar: this.playerAvatars[0],
-              p1Avatar: this.playerAvatars[1],
-              p0Halo: this.playerHalos[0],
-              p1Halo: this.playerHalos[1],
-              matchFormat: this.matchFormat,
-              callPocketMode: this.callPocketMode,
-              ruleVariant: this.ruleVariant,
-              judgeLimitPerMatch: this.judgeLimitPerMatch,
-            }
-          );
-
         }
         break;
       }
@@ -4006,7 +3997,7 @@ export class PoolGame {
   }
 
   private aiAvatar(): AvatarEmoji {
-    return ['extreme', 'grandmaster'].includes(this.ai.difficulty) ? 'devil' : 'robot';
+    return this.ai.difficulty === 'extreme' ? 'eclipse' : this.ai.difficulty === 'grandmaster' ? 'devil' : 'robot';
   }
 
   private aiHalo(): AvatarHaloColor {
@@ -4047,6 +4038,7 @@ export class PoolGame {
   public enterTestMode(): boolean {
     if (SecureWallet.isTestMode()) return false;
     this.preTestSnapshot = {
+      avatarEmoji: this.avatarEmoji,
       feltTheme: this.feltTheme,
       preSnookerFelt: this.preSnookerFelt,
       cueSkin: this.cueSkin,
@@ -4077,6 +4069,7 @@ export class PoolGame {
     this.walletSummary = await SecureWallet.exitTestMode();
     this.mastery.setSandbox(false);
     if (snap) {
+      this.setAvatarEmoji(snap.avatarEmoji);
       this.feltTheme = snap.feltTheme;
       this.preSnookerFelt = snap.preSnookerFelt;
       this.cueSkin = snap.cueSkin;
@@ -4214,7 +4207,7 @@ export class PoolGame {
     const cue = this.physics.getCueBall();
     this.sound.playChalkRub();
     this.scene.triggerChalkEffect(cue.x, cue.z);
-    hapticImpact('light');
+    hapticImpact('tap');
 
     this.careerStats.chalkCount++;
     const newlyUnlocked = this.checkAndToastAchievements();
@@ -4411,8 +4404,9 @@ export class PoolGame {
   }
 
   public isHumanTurn(): boolean {
+    if (this.votePending) return false;
     if (this.intro) return false;
-    if (this.rules.mode === 'lan' && (this.lanAway || this.reconnectNotice)) return false;
+    if (this.rules.mode === 'lan' && (this.lanAway || this.reconnectNotice || this.waitingForHost)) return false;
     if (
       this.inMenu ||
       this.isReplaying ||
@@ -4703,7 +4697,7 @@ export class PoolGame {
 
     this.scene.triggerStrikeAnimation(power01, cue.x, cue.z);
     this.sound.playCueStrike(power01);
-    hapticImpact(power01 > 0.65 ? 'heavy' : power01 > 0.25 ? 'medium' : 'light');
+    hapticImpact(power01 > 0.65 ? 'break' : power01 > 0.25 ? 'shot' : 'tap');
 
     this.physics.strikeCueBall(dirX, dirZ, power01, spinX, spinY, elevationDeg);
     this.lanBallInHand = false;
@@ -4764,7 +4758,7 @@ export class PoolGame {
         this.checkAndToastAchievements();
       }
       const bonus = vsAI && tier === 'extreme' && !res.testMode && res.extremeWins === 1;
-      const note = label + (format > 1 ? ' · Bo' + format : '') + (bonus ? ' · 含弑神者首胜 1000' : '');
+      const note = label + (format > 1 ? ' · Bo' + format : '') + (bonus ? ' · 首胜 1000 · 解锁曜蚀帝君' : '');
       this.notifyCoinGain(res.delta, res.balance, note, Boolean(res.testMode), id === this.currentMatchId);
     }).catch(() => this.callbacks.onToast('比赛奖励结算失败，请检查本机存储', 'foul'));
   }
@@ -4912,7 +4906,7 @@ export class PoolGame {
         pocketIndex: b.pocketIndex,
       }));
       this.lanClient.send({
-        type: 'state-sync',
+        type: 'state-sync', matchId:this.currentMatchId,
         balls: syncedBalls,
         currentPlayer: this.rules.currentPlayer,
         playerGroups: [this.rules.playerGroups[0], this.rules.playerGroups[1]],
@@ -5462,7 +5456,7 @@ export class PoolGame {
   }
 
   private updateAI(dt: number): void {
-    if (this.phase !== 'ai-thinking' || this.inMenu || this.reconnectNotice || this.lanAway) return;
+    if (this.votePending || this.phase !== 'ai-thinking' || this.inMenu || this.reconnectNotice || this.lanAway) return;
     if (this.aiStage === 'thinking' || !this.aiPendingDecision) {
       // Count down minimum natural pause while background Web Worker computes smoothly at 60fps!
       this.aiTimer = Math.max(0, this.aiTimer - dt);
@@ -5540,6 +5534,7 @@ export class PoolGame {
   private loop = (timestamp: number): void => {
     this.rafId = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, Math.max(0.001, (timestamp - this.lastTimestamp) / 1000));
+    this.scene.trackFrame(this.inMenu||document.hidden?0:timestamp-this.lastTimestamp);
     this.lastTimestamp = timestamp;
 
     const aiDt = this.spectateFastForward && this.arenaModeActive ? dt * 2.2 : dt;
@@ -5826,6 +5821,25 @@ export class PoolGame {
 
     this.updateIntro(timestamp);
     this.scene.render();
+    const result=!this.inMenu && !this.isReplaying && this.phase==='game-over' &&
+      this.matchWinner!==null && this.rules.mode!=='puzzle' && this.rules.mode!=='practice';
+    if(result && this.resultKey!==this.currentMatchId){
+      this.resultKey=this.currentMatchId;
+      this.resultStarted=timestamp;
+      hapticImpact('finish');
+    }
+    const elapsed=(timestamp-this.resultStarted)/1000;
+    const playing=result && elapsed>=0 && elapsed<3.5;
+    if(this.resultStarted){
+      document.body.classList.toggle('match-finale',playing);
+      if(!playing)this.resultStarted=0;
+    }
+    if(this.intro && (this.intro.start===null || timestamp-this.intro.start<4000)){
+      const seconds=this.intro.start===null ? 0 : (timestamp-this.intro.start)/1000;
+      this.scene.matchStage.render(this.scene.renderer,this.playerAvatars,null,seconds,this.scene.detailLevel>0);
+    }else if(playing){
+      this.scene.matchStage.render(this.scene.renderer,this.playerAvatars,this.matchWinner,elapsed,this.scene.detailLevel>0);
+    }
   };
 
   /**
@@ -6027,7 +6041,7 @@ export class PoolGame {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (this.inMenu || this.intro) return;
+    if (this.inMenu || this.intro || this.votePending || document.querySelector('#settings-modal:not(.hidden)')) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
     this.keysHeld.add(e.code);

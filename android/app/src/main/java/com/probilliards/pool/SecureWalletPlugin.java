@@ -317,6 +317,7 @@ public class SecureWalletPlugin extends Plugin {
                 JSONObject betObj = new JSONObject();
                 betObj.put("amount", amount);
                 betObj.put("pick", pick);
+                betObj.put("aiOnly", call.getBoolean("aiOnly", false));
                 betObj.put("ts", System.currentTimeMillis());
                 pending.put(matchId, betObj);
 
@@ -358,14 +359,16 @@ public class SecureWalletPlugin extends Plugin {
 
                 int safePayout = 0;
                 if (won && requestedPayout > 0) {
-                    int maxAllowed = Math.min(wager * 5, 2500);
+                    boolean aiOnly = betObj.optBoolean("aiOnly", false);
+                    int maxAllowed = aiOnly ? wager + 1 : Math.min(wager * 5, 2500);
                     safePayout = Math.max(wager, Math.min(requestedPayout, maxAllowed));
                     applyLedgerMutation(
                             st,
                             "bet_win",
                             "betwin:" + matchId,
                             safePayout,
-                            "观战竞猜猜中！派彩 +" + safePayout + " 币"
+                            aiOnly ? "全 AI 竞猜 · 返还本金 " + wager + " 币 · 税后净赚 " + (safePayout - wager) + " 币"
+                                    : "观战竞猜猜中！派彩 +" + safePayout + " 币"
                     );
                 } else {
                     applyLedgerMutation(
@@ -423,6 +426,18 @@ public class SecureWalletPlugin extends Plugin {
             case "danmaku:maple-fall": return 200;
             case "danmaku:hazard-signal": return 240;
             case "danmaku:oracle-eye": return 300;
+            case "avatar:seal": return 280;
+            case "avatar:capybara": return 280;
+            case "avatar:pudding": return 280;
+            case "avatar:panda": return 420;
+            case "avatar:beats": return 420;
+            case "avatar:diver": return 420;
+            case "avatar:fox": return 620;
+            case "avatar:wizard": return 620;
+            case "avatar:dragon": return 620;
+            case "avatar:jellyfish": return 880;
+            case "avatar:bunny": return 880;
+            case "avatar:angel": return 880;
             default: return -1;
         }
     }
@@ -466,6 +481,18 @@ public class SecureWalletPlugin extends Plugin {
             case "danmaku:maple-fall": return "🍁 枫落无声弹幕";
             case "danmaku:hazard-signal": return "☢️ 危险信号弹幕";
             case "danmaku:oracle-eye": return "🧿 神谕之眼弹幕";
+            case "avatar:seal": return "🦭 海盐团子球手";
+            case "avatar:capybara": return "🍊 柚子水豚球手";
+            case "avatar:pudding": return "🍮 焦糖布丁球手";
+            case "avatar:panda": return "🐼 青竹熊猫球手";
+            case "avatar:beats": return "🎧 霓虹节拍球手";
+            case "avatar:diver": return "🤿 深海邮差球手";
+            case "avatar:fox": return "🌸 春日灵狐球手";
+            case "avatar:wizard": return "🪄 星夜巫师球手";
+            case "avatar:dragon": return "🐲 赤焰幼龙球手";
+            case "avatar:jellyfish": return "🪼 极光水母球手";
+            case "avatar:bunny": return "🐰 月宫玉兔球手";
+            case "avatar:angel": return "🪽 时轮天使球手";
             default: return itemId;
         }
     }

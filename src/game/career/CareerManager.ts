@@ -55,7 +55,7 @@ function milestone(
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   milestone('AI 挑战', 'god_slayer', '⚡', '弑神者 · God Slayer', '首次赢下对阵极限大师的整场比赛', 1,
-    s => s.extremeWins, '首胜额外 1000 金币 · 专属动态头像框'),
+    s => s.extremeWins, '首胜额外 1000 金币 · 动态头像框 · 曜蚀帝君皮肤'),
   milestone('AI 挑战', 'beat_easy', '🌱', '初试球杆', '战胜新手 AI', 1, s => +s.defeatedAI.includes('easy')),
   milestone('AI 挑战', 'beat_normal', '🛡️', '站稳脚跟', '战胜进阶 AI', 1, s => +s.defeatedAI.includes('normal')),
   milestone('AI 挑战', 'beat_pro', '🎯', '出师之战', '战胜大师 AI', 1, s => +s.defeatedAI.includes('pro')),
