@@ -38,7 +38,7 @@ export interface HostInfo {
 export type LanSeatRole = 'player0' | 'player1' | 'spectator';
 
 export interface LanRoomMember {
-  consent?: boolean;
+  partyVersion?:number; consent?: boolean;
   equipment?: Equipment;
   clientId: string;
   name: string;
@@ -77,6 +77,7 @@ export const LAN_GRACE_MS = 20_000;
 import type { RoomOptions, FanMsg } from './RoomOptions';
 export type FanState={support:[string,number][];activity:[string,number][];members?:LanRoomMember[]};
 export type LanMessage =
+  | import('../party/Party').Packet
   | FanMsg
   | ({type:'support-counts'|'honor-final';matchId:string} & FanState)
   | {type:'room-denied'; reason:string;target?:string}
@@ -87,7 +88,7 @@ export type LanMessage =
   | { type: 'seat-away' | 'seat-back' | 'leave-room'; clientId: string }
   | { type: 'heartbeat' | 'heartbeat-ack'; clientId?:string; sent?:number; rtt?:number }
   | {
-      type: 'hello';
+      type: 'hello'; partyVersion?:number;
       honors?:boolean;
       pin?:string; ticket?:string;
       consent?: boolean;
@@ -101,7 +102,7 @@ export type LanMessage =
       haloColor?: AvatarHaloColor;
     }
   | {
-      type: 'reconnect-request';
+      type: 'reconnect-request'; partyVersion?:number;
       honors?:boolean;
       pin?:string; ticket?:string;
       consent?: boolean;
@@ -139,7 +140,7 @@ export type LanMessage =
       judgeLimitPerMatch?: number;
     }
   | {
-      type: 'start-match';
+      type: 'start-match'; party?:import('../party/Rules').Config;
       aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
       showcase?: EquipmentShowcase;
       matchId?: string;
@@ -159,7 +160,7 @@ export type LanMessage =
       judgeLimitPerMatch?: number;
     }
   | {
-      type: 'midgame-sync'; activeStroke?:import('../replay/ReplayManager').RecordedShot; fans?:FanState; book?:ReturnType<import('../Honors').Scorebook['snapshot']>;
+      type: 'midgame-sync'; party?:import('../party/Rules').State; plan?:import('../party/Rules').Config; activeStroke?:import('../replay/ReplayManager').RecordedShot; fans?:FanState; book?:ReturnType<import('../Honors').Scorebook['snapshot']>;
       generation?: number;
       opening?:boolean;
       aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
@@ -217,7 +218,7 @@ export type LanMessage =
   | { type: 'bih-move'; x: number; z: number }
   | { type: 'bih-confirm'; x: number; z: number }
   | {
-      type: 'strike';
+      type: 'strike'; partySeq?:number;
       dirX: number;
       dirZ: number;
       power: number;
@@ -228,7 +229,7 @@ export type LanMessage =
       cueZ: number;
     }
   | {
-      type: 'state-sync'; report?:import('../Honors').ShotRow;
+      type: 'state-sync'; party?:import('../party/Rules').State; result?:import('../party/Rules').Result; report?:import('../Honors').ShotRow;
       matchId?:string;
       balls: SyncedBallData[];
       currentPlayer: number;
@@ -578,7 +579,7 @@ export class LanClient {
           clientId: this.clientId, name: myName, avatarEmoji: this.lastAvatar, haloColor: this.lastHalo,
           equipment: this.callbacks.getEquipment?.(),
           honors:true,pin:isHost?undefined:this.pin,ticket:this.ticket,
-          consent:true, heartbeatEnabled: !isHost, roomCode: this.roomCode,
+          partyVersion:1, consent:true, heartbeatEnabled: !isHost, roomCode: this.roomCode,
         };
         this.send(isReconnect ? { type: 'reconnect-request', ...profile } : { type: 'hello', isHost, ...profile });
         if (isHost) accept();

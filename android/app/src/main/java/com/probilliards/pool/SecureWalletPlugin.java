@@ -294,6 +294,35 @@ public class SecureWalletPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void claimParty(PluginCall call) {
+        synchronized(lock) {
+            try {
+                String id=call.getString("id",""),tier=call.getString("tier","");
+                int format=call.getInt("format",1);
+                int i=java.util.Arrays.asList("easy","normal","pro","grandmaster","extreme","lan","pvp").indexOf(tier);
+                if(i<0 || !id.matches("[a-zA-Z0-9_-]{1,100}"))throw new IllegalArgumentException();
+                int full=(int)Math.round(new int[]{20,45,85,180,500,80,30}[i]*(format==5?2.0:format==3?1.5:1.0));
+                JSONObject st=new JSONObject(loadOrCreateState().toString());
+                JSONObject claims=st.optJSONObject("careerClaims");
+                if(claims==null)claims=new JSONObject();
+                String day=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(new java.util.Date());
+                int compare=claims.optString("partyDay","").compareTo(day);
+                java.util.List<String> ids=new java.util.ArrayList<>(java.util.Arrays.asList(claims.optString("partyIds","").split("[|]")));
+                int used=compare==0?claims.optInt("partyCoins",0):0;
+                int gain=Math.min(200-used,(int)Math.round(full*.3));
+                if(ids.contains(id)||compare>0||gain<=0){call.resolve(buildSummaryResponse(st,0,true,null));return;}
+                ids.add(id);
+                while(ids.size()>80)ids.remove(0);
+                claims.put("partyDay",day).put("partyCoins",String.valueOf(used+gain)).put("partyIds",android.text.TextUtils.join("|",ids));
+                st.put("careerClaims",claims);
+                applyLedgerMutation(st,"party",id,gain,"疯狂球房");
+                saveState(st);
+                call.resolve(buildSummaryResponse(st,gain,true,null));
+            } catch(Exception e){call.reject("娱乐赛结算失败");}
+        }
+    }
+
+    @PluginMethod
     public void claimCareerReward(PluginCall call) {
         synchronized(lock) {
             try {

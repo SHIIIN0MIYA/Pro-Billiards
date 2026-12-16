@@ -32,12 +32,52 @@ export class SoundEngine {
     this.bindLifecycleListeners();
   }
 
+  private partyBuffers = new Map<number, Promise<AudioBuffer>>();
+  private playingParty = new Map<number, AudioBufferSourceNode>();
+  private partyTokens = new Map<number, number>();
+  public prepareParty() {
+    this.unlock();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for(let i=1;i<=7;i++) if(!this.partyBuffers.has(i)){
+      const task=fetch('/party/0'+i+'.wav').then(r=>r.arrayBuffer()).then(b=>ctx.decodeAudioData(b));
+      this.partyBuffers.set(i,task);
+      task.catch(()=>this.partyBuffers.delete(i));
+    }
+  }
+  public stopParty(id?:number) {
+    for(const key of id?[id]:[1,2,3,4,5,6,7]){
+      if(!this.partyTokens.has(key))continue;
+      this.partyTokens.delete(key);
+      this.playingParty.get(key)?.stop();
+      this.playingParty.delete(key);
+    }
+  }
+  public party(key:number,offset=0){
+    if(this.muted||this.appSuspended)return;
+    this.prepareParty();
+    this.stopParty(key);
+    const start=performance.now();
+    this.partyTokens.set(key,start);
+    this.partyBuffers.get(key)?.then(buffer=>{
+      const ctx=this.ctx,from=offset+(performance.now()-start)/1000;
+      if(!ctx||this.muted||this.appSuspended||this.partyTokens.get(key)!==start||from>=buffer.duration)return;
+      const node=ctx.createBufferSource(),vol=ctx.createGain();
+      this.playingParty.set(key,node);
+      node.buffer=buffer;vol.gain.value=key===5?.52:.77;
+      node.connect(vol).connect(ctx.destination);
+      node.onended=()=>{node.disconnect();vol.disconnect();if(this.playingParty.get(key)===node){this.playingParty.delete(key);this.partyTokens.delete(key)}};
+      node.start(0,from);
+    }).catch(()=>{});
+  }
+
   public get muted(): boolean {
     return this._muted;
   }
 
   public set muted(val: boolean) {
     this._muted = val;
+    if (val) this.stopParty();
     if (val) {
       this.stopShowcaseCheer();
       this.stopJudgeReaction();
@@ -89,6 +129,7 @@ export class SoundEngine {
     if (this.appSuspended === suspended) return;
     this.appSuspended = suspended;
     this.bgm.setAppSuspended(suspended);
+    if (suspended) this.stopParty();
     if (!this.ctx) return;
     if (suspended) {
       this.stopShowcaseCheer();

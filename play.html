@@ -80,9 +80,9 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.8.0</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.9.0</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
-            <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
+            <button id="party-open">✦　疯狂球房　›</button>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
               <button type="button" data-rule="8ball" class="active">🎱 美式 8 球</button>
               <button type="button" data-rule="9ball">🟡 美式 9 球</button>
@@ -606,7 +606,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.8.0 · 台球人生</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.9.0 · 疯狂球房</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -643,7 +643,7 @@
           <!-- Host Panel -->
           <div id="lan-host-panel" class="lan-panel hidden">
             <div id="lan-host-idle" class="lan-host-idle">
-              <details id="room-options"></details>
+              <div id="party-room"></div><details id="room-options"></details>
               <p class="lan-tip">
                 创建房间后，好友连接<strong>同一 Wi-Fi / 热点</strong>即可自动加入；你也可以直接在房间内点<strong>「➕ 增加 AI」</strong>，单人畅玩擂台车轮战、10 款抢位小游戏、观战举牌打分与开局奖励币竞猜！
               </p>
@@ -1050,7 +1050,7 @@
           <div class="trophy-icon">🏆</div>
           <h2 id="winner-title">你获胜了！</h2>
           <p id="winner-reason" class="winner-reason"></p>
-          <div id="xp-earned"></div><div class="gameover-coin-card hidden" id="gameover-coin-card">
+          <div id="party-results"></div><div id="xp-earned"></div><div class="gameover-coin-card hidden" id="gameover-coin-card">
             <div class="go-coin-left">
               <span class="go-coin-badge">🪙</span>
               <div class="go-coin-text">

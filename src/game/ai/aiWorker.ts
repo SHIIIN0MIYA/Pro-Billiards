@@ -15,6 +15,7 @@ export interface SerializedBallForAI {
 }
 
 export interface AIWorkerRequest {
+  surface?:string;boost?:boolean;mirror?:boolean;precision?:boolean;
   requestId: number;
   difficulty: AIDifficulty;
   callPocketMode: CallPocketMode;
@@ -49,6 +50,7 @@ self.onmessage = (e: MessageEvent<AIWorkerRequest>) => {
   const req = e.data;
   if (!req) return;
 
+  workerPhysics.configure(req.surface,req.boost,req.mirror,req.precision);
   // Hydrate reusable physics & rules instances
   for (let i = 0; i < req.balls.length; i++) {
     const sb = req.balls[i];

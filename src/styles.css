@@ -7198,7 +7198,7 @@ body,
   padding:5px 13px; border-radius:20px; color:#b8efff; background:#08182ed9;
   font-size:clamp(10px,2.5vh,14px); white-space:nowrap;
 }
-#precision-hint { top:24%; border:1px solid #59bfff80; }
+#precision-hint { top:max(98px, 26%); border:1px solid #59bfff80; }
 #net-live { bottom:3px; max-width:50vw; overflow:hidden; text-overflow:ellipsis; }
 #net-live:empty { display:none; }
 .net-chip { display:block; font-size:11px; color:#bed3ef; font-weight:500; }

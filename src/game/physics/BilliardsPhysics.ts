@@ -117,24 +117,49 @@ export class BilliardsPhysics {
   public resetTelemetry(): void {
     this.telemetry = this.createEmptyTelemetry();
     this.hasHadFirstContact = false;
+    this.springBounces = 0;
+    this.mirrorPairHits.clear();
   }
 
+  public surface = '';
+  public boost = false;
+  public mirror = false;
+  public precision = false;
+  private springBounces = 0;
+  private mirrorPairHits = new Set<number>();
+  private roll:number = PHYSICS.MU_ROLL;
+  private rebound:number = PHYSICS.CUSHION_RESTITUTION;
+  public isMirrorPhysics(): boolean {
+    return this.mirror || this.surface === 'mirror';
+  }
+  public configure(surface = '', boost = false, mirror = false, precision = false) {
+    this.boost = boost;
+    this.mirror = mirror;
+    this.precision = precision;
+    if (this.surface === surface) return;
+    this.surface = surface;
+    this.roll = PHYSICS.MU_ROLL * (surface === 'ice' ? 0.22 : surface === 'sand' ? 3.2 : 1);
+    this.rebound = surface === 'spring' ? 1.26 : PHYSICS.CUSHION_RESTITUTION;
+    this.pockets.length = this.cushions.length = 0;
+    this.buildTableGeometry();
+  }
   private buildTableGeometry(): void {
+    const gapScale = this.surface === 'wide' ? 1.65 : this.surface === 'narrow' ? 0.68 : 1;
     const HL = TABLE.HALF_LENGTH;
     const HW = TABLE.HALF_WIDTH;
-    const cg = TABLE.CORNER_GAP;
-    const sg = TABLE.SIDE_GAP;
+    const cg = gapScale * TABLE.CORNER_GAP;
+    const sg = gapScale * TABLE.SIDE_GAP;
     const cOff = TABLE.CORNER_POCKET_OFFSET;
     const sOff = TABLE.SIDE_POCKET_OFFSET;
 
     // 6 pockets: 0..3 corners, 4..5 sides
     this.pockets.push(
-      { id: 0, x: -HL - cOff, z: -HW - cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
-      { id: 1, x: HL + cOff, z: -HW - cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
-      { id: 2, x: HL + cOff, z: HW + cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
-      { id: 3, x: -HL - cOff, z: HW + cOff, dropRadius: TABLE.CORNER_DROP_RADIUS, isCorner: true },
-      { id: 4, x: 0, z: -HW - sOff, dropRadius: TABLE.SIDE_DROP_RADIUS, isCorner: false },
-      { id: 5, x: 0, z: HW + sOff, dropRadius: TABLE.SIDE_DROP_RADIUS, isCorner: false }
+      { id: 0, x: -HL - cOff, z: -HW - cOff, dropRadius: gapScale * TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 1, x: HL + cOff, z: -HW - cOff, dropRadius: gapScale * TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 2, x: HL + cOff, z: HW + cOff, dropRadius: gapScale * TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 3, x: -HL - cOff, z: HW + cOff, dropRadius: gapScale * TABLE.CORNER_DROP_RADIUS, isCorner: true },
+      { id: 4, x: 0, z: -HW - sOff, dropRadius: gapScale * TABLE.SIDE_DROP_RADIUS, isCorner: false },
+      { id: 5, x: 0, z: HW + sOff, dropRadius: gapScale * TABLE.SIDE_DROP_RADIUS, isCorner: false }
     );
 
     const addSeg = (
@@ -214,13 +239,13 @@ export class BilliardsPhysics {
     }
   }
 
-  public setupRack(variant: RuleVariant = '8ball'): void {
+  public setupRack(variant: RuleVariant = '8ball', random = Math.random): void {
     this.balls = [];
     const R = TABLE.BALL_RADIUS;
     // Slight realistic rack-frame clearance + sub-mm micro-jitter so no two break shots ever scatter identically!
     const gap = R * 2.024;
     const rowDx = gap * Math.sqrt(3) * 0.5;
-    const jitter = () => (Math.random() - 0.5) * 0.00054; // ±0.27mm
+    const jitter = () => (random() - 0.5) * 0.00054; // ±0.27mm
 
     const makeOffTable = (id: number): BallState => {
       const off = this.createBall(id, 0, 0);
@@ -271,7 +296,7 @@ export class BilliardsPhysics {
       // 1-ball at apex (foot spot), 9-ball dead center (row 2 col 1), 2–8 randomized cleanly around diamond
       const middlePool = [2, 3, 4, 5, 6, 7, 8];
       for (let i = middlePool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(random() * (i + 1));
         [middlePool[i], middlePool[j]] = [middlePool[j], middlePool[i]];
       }
       const diamondRows: number[][] = [
@@ -291,9 +316,9 @@ export class BilliardsPhysics {
           const ball = this.createBall(ids[col], x + jitter(), z + jitter());
           ball.quaternion.setFromEuler(
             new THREE.Euler(
-              (Math.random() - 0.5) * 1.2,
-              Math.random() * Math.PI * 2,
-              (Math.random() - 0.5) * 1.2
+              (random() - 0.5) * 1.2,
+              random() * Math.PI * 2,
+              (random() - 0.5) * 1.2
             )
           );
           this.balls.push(ball);
@@ -315,7 +340,7 @@ export class BilliardsPhysics {
       const stripes = [9, 10, 11, 12, 13, 14, 15];
       const shuffle = (arr: number[]) => {
         for (let i = arr.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
+          const j = Math.floor(random() * (i + 1));
           [arr[i], arr[j]] = [arr[j], arr[i]];
         }
       };
@@ -323,7 +348,7 @@ export class BilliardsPhysics {
       shuffle(stripes);
       const cornerSolid = solids.pop()!;
       const cornerStripe = stripes.pop()!;
-      const swapCorners = Math.random() < 0.5;
+      const swapCorners = random() < 0.5;
       const restPool = [...solids, ...stripes];
       shuffle(restPool);
 
@@ -349,9 +374,9 @@ export class BilliardsPhysics {
           const ball = this.createBall(ballId, x + jitter(), z + jitter());
           ball.quaternion.setFromEuler(
             new THREE.Euler(
-              (Math.random() - 0.5) * 1.2,
-              Math.random() * Math.PI * 2,
-              (Math.random() - 0.5) * 1.2
+              (random() - 0.5) * 1.2,
+              random() * Math.PI * 2,
+              (random() - 0.5) * 1.2
             )
           );
           this.balls.push(ball);
@@ -644,7 +669,8 @@ export class BilliardsPhysics {
     power01: number,
     spinX: number,
     spinY: number,
-    elevationDeg: number
+    elevationDeg: number,
+    forPreview = false
   ): { vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; isJumpShot: boolean } {
     const len = Math.hypot(dirX, dirZ) || 1;
     const dx = dirX / len;
@@ -652,10 +678,11 @@ export class BilliardsPhysics {
 
     const clampedP = Math.max(0.02, Math.min(1, power01));
     const curvedP = Math.pow(clampedP, 1.42);
-    const v0 = PHYSICS.MIN_SHOT_SPEED + curvedP * (PHYSICS.MAX_SHOT_SPEED - PHYSICS.MIN_SHOT_SPEED);
+    const v0 = (PHYSICS.MIN_SHOT_SPEED + curvedP * (PHYSICS.MAX_SHOT_SPEED - PHYSICS.MIN_SHOT_SPEED)) * (this.boost ? 1.85 : 1);
 
-    let sx = spinX;
-    let sy = spinY;
+    const invertSpin = !forPreview && this.isMirrorPhysics();
+    let sx = invertSpin ? -spinX : spinX;
+    let sy = invertSpin ? -spinY : spinY;
     const sMag = Math.hypot(sx, sy);
     if (sMag > 0.88) {
       sx = (sx / sMag) * 0.88;
@@ -752,7 +779,14 @@ export class BilliardsPhysics {
     this.stepAccumulator += dtClamped;
     let steps = 0;
     while (this.stepAccumulator >= this.fixedSubDt - 1e-9 && steps < 28) {
-      this.substep(this.fixedSubDt);
+      if (this.boost || this.surface === 'spring') {
+        // 960Hz high-speed substepping prevents tunneling during 1.85x cannon shots & 1.26x trampoline rails.
+        const half = this.fixedSubDt * 0.5;
+        this.substep(half);
+        this.substep(half);
+      } else {
+        this.substep(this.fixedSubDt);
+      }
       this.stepAccumulator -= this.fixedSubDt;
       steps++;
     }
@@ -873,7 +907,9 @@ export class BilliardsPhysics {
         // Pure rolling phase
         const speed = Math.hypot(b.vx, b.vz);
         if (speed > 1e-5) {
-          const dv = Math.min(speed, PHYSICS.MU_ROLL * g * dt);
+          // On ultra-slick ice, gently settle crawling balls (<0.05 m/s) so shots don't linger endlessly.
+          const rollMu = this.surface === 'ice' && speed < 0.05 ? this.roll * 2.6 : this.roll;
+          const dv = Math.min(speed, rollMu * g * dt);
           const scale = (speed - dv) / speed;
           b.vx *= scale;
           b.vz *= scale;
@@ -921,7 +957,8 @@ export class BilliardsPhysics {
     for (const b of this.balls) {
       if (b.pocketed || b.pocketing) continue;
       // All six pocket centers lie beyond the long rails.
-      if (Math.abs(b.z) < TABLE.HALF_WIDTH - Math.max(TABLE.CORNER_DROP_RADIUS, TABLE.SIDE_DROP_RADIUS)
+      const maxDrop = Math.max(this.pockets[0].dropRadius, this.pockets[4].dropRadius) * (this.precision ? 1.18 : 1);
+      if (Math.abs(b.z) < TABLE.HALF_WIDTH - maxDrop
           && Math.abs(b.x) <= TABLE.HALF_LENGTH) continue;
       const outOfTable =
         Math.abs(b.x) > TABLE.HALF_LENGTH + 0.12 || Math.abs(b.z) > TABLE.HALF_WIDTH + 0.12;
@@ -950,7 +987,8 @@ export class BilliardsPhysics {
         const dx = b.x - p.x;
         const dz = b.z - p.z;
         const distSq = dx * dx + dz * dz;
-        if (distSq < p.dropRadius * p.dropRadius) {
+        const dropR = this.precision && b.id !== 0 ? p.dropRadius * 1.18 : p.dropRadius;
+        if (distSq < dropR * dropR) {
           const speed = Math.hypot(b.vx, b.vz);
           b.pocketing = true;
           b.pocketIndex = p.id;
@@ -1038,6 +1076,8 @@ export class BilliardsPhysics {
         }
 
         const impactSpeed = -vn;
+        const preRvx = a.vx - b.vx;
+        const preRvz = a.vz - b.vz;
         const jn = -(1 + e) * vn * 0.5; // Equal masses
 
         a.vx -= jn * nx;
@@ -1058,6 +1098,41 @@ export class BilliardsPhysics {
         a.vz -= jt * tz;
         b.vx += jt * tx;
         b.vz += jt * tz;
+
+        // Mirror-physics cut-angle inversion (Scheme A): glancing cut sends struck ball to mirror-opposite side!
+        if (this.isMirrorPhysics() && impactSpeed > 0.05) {
+          const pairKey = a.id * 32 + b.id;
+          if (!this.mirrorPairHits.has(pairKey)) {
+            this.mirrorPairHits.add(pairKey);
+            const relMag = Math.hypot(preRvx, preRvz);
+            if (relMag > 0.08) {
+              const ux = preRvx / relMag;
+              const uz = preRvz / relMag;
+              // Angle from incoming relative velocity u to contact normal n (signed)
+              const cross = ux * nz - uz * nx;
+              const dot = ux * nx + uz * nz;
+              const cutAngle = Math.atan2(cross, dot);
+              if (Math.abs(cutAngle) > 0.06) {
+                // Mirror across u (clamped to <=78 deg so post-hit separation along n remains strictly positive!)
+                const flip = Math.max(-1.36, Math.min(1.36, -2 * cutAngle));
+                const cf = Math.cos(flip);
+                const sf = Math.sin(flip);
+                const aSpd = Math.hypot(a.vx, a.vz);
+                const bSpd = Math.hypot(b.vx, b.vz);
+                const struck = bSpd >= aSpd ? b : a;
+                const striker = struck === b ? a : b;
+                const svx = struck.vx;
+                const svz = struck.vz;
+                struck.vx = svx * cf - svz * sf;
+                struck.vz = svx * sf + svz * cf;
+                // Mirror striker's tangential deflection too
+                const stVt = striker.vx * tx + striker.vz * tz;
+                striker.vx -= 1.65 * stVt * tx;
+                striker.vz -= 1.65 * stVt * tz;
+              }
+            }
+          }
+        }
 
         // Spin gear transfer on contact
         const spinDelta = (jt * 1.4) / R;
@@ -1082,7 +1157,7 @@ export class BilliardsPhysics {
   private resolveCushionCollisions(): void {
     const R = TABLE.BALL_RADIUS;
     const rSq = R * R;
-    const e = PHYSICS.CUSHION_RESTITUTION;
+    const e = this.rebound;
     const mu = PHYSICS.CUSHION_FRICTION;
 
     for (const b of this.balls) {
@@ -1128,8 +1203,16 @@ export class BilliardsPhysics {
         if (vn >= 0) continue;
 
         const impactSpeed = -vn;
-        // Authentic leather-backed pocket facing absorption (realistic jaw rattle without pinball spring-outs)
-        const bounce = seg.isJaw ? e * 0.78 : e;
+        // Authentic leather-backed pocket facing absorption (precision shot softens jaw rejection even further)
+        let effE = e;
+        if (this.surface === 'spring' && !seg.isJaw && impactSpeed > 0.08) {
+          this.springBounces++;
+          if (this.springBounces > 10) {
+            effE = Math.max(0.86, e - (this.springBounces - 10) * 0.05);
+          }
+        }
+        const jawFactor = this.precision && b.id !== 0 ? 0.45 : 0.78;
+        const bounce = seg.isJaw ? Math.min(0.95, effE * jawFactor) : effE;
         const jn = -(1 + bounce) * vn;
 
         b.vx += jn * nx;
@@ -1140,15 +1223,34 @@ export class BilliardsPhysics {
         const tx = -nz;
         const tz = nx;
         const vt = b.vx * tx + b.vz * tz;
-        // Surface speed at rail contact = vt + wy * R
-        const vSurfT = vt + b.wy * R;
-        const maxJt = mu * jn * 1.45;
-        const jt = Math.max(-maxJt, Math.min(maxJt, -vSurfT * 0.42));
+        if (this.isMirrorPhysics() && !seg.isJaw) {
+          // Mirror physics: reverse tangential rebound direction and sidespin on cushion impact!
+          const revVt = -vt * 0.88;
+          const dVt = revVt - vt;
+          b.vx += dVt * tx;
+          b.vz += dVt * tz;
+          b.wy = -b.wy * 0.9;
+        } else {
+          // Surface speed at rail contact = vt + wy * R
+          const vSurfT = vt + b.wy * R;
+          const maxJt = mu * jn * 1.45;
+          const jt = Math.max(-maxJt, Math.min(maxJt, -vSurfT * 0.42));
 
-        b.vx += jt * tx;
-        b.vz += jt * tz;
-        // Cushion friction alters sidespin
-        b.wy += (jt * 1.65) / R;
+          b.vx += jt * tx;
+          b.vz += jt * tz;
+          // Cushion friction alters sidespin
+          b.wy += (jt * 1.65) / R;
+        }
+
+        // Safety speed cap on trampoline rails so balls stay inside table bounds
+        if (this.surface === 'spring') {
+          const postSpd = Math.hypot(b.vx, b.vz);
+          if (postSpd > 12.2) {
+            const sc = 12.2 / postSpd;
+            b.vx *= sc;
+            b.vz *= sc;
+          }
+        }
 
         // Slight top/back spin damping at rail nose
         b.wx *= 0.88;
@@ -1359,7 +1461,7 @@ export class BilliardsPhysics {
     const twoRSq = twoR * twoR;
     const rSq = R * R;
 
-    const init = this.computeStrikeInitialState(dirX, dirZ, simPower, spinX, spinY, elevationDeg);
+    const init = this.computeStrikeInitialState(dirX, dirZ, simPower, spinX, spinY, elevationDeg, true);
     const simCue = {
       x: cue.x,
       y: R,
@@ -1415,7 +1517,7 @@ export class BilliardsPhysics {
       } else {
         const spd = Math.hypot(b.vx, b.vz);
         if (spd > 1e-5) {
-          const dv = Math.min(spd, PHYSICS.MU_ROLL * g * dt);
+          const dv = Math.min(spd, this.roll * g * dt);
           const sc = (spd - dv) / spd;
           b.vx *= sc;
           b.vz *= sc;
@@ -1485,7 +1587,7 @@ export class BilliardsPhysics {
         const vn = b.vx * nx + b.vz * nz;
         if (vn >= 0) continue;
 
-        const bounce = seg.isJaw ? PHYSICS.CUSHION_RESTITUTION * 0.86 : PHYSICS.CUSHION_RESTITUTION;
+        const bounce = seg.isJaw ? this.rebound * 0.86 : this.rebound;
         const jn = -(1 + bounce) * vn;
         b.vx += jn * nx;
         b.vz += jn * nz;

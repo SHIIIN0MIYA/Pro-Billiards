@@ -55,7 +55,7 @@ public class LanMultiplayerPlugin extends Plugin {
     private int wsPort = 8765;
     private volatile String pin="", rule="";
     private volatile int capacity=6, occupied=1;
-    private volatile boolean watch=true, bets=true, live=false;
+    private volatile boolean party=false, watch=true, bets=true, live=false;
     private final Map<String,String> tickets = new ConcurrentHashMap<>();
     private final java.util.Set<String> seated = ConcurrentHashMap.newKeySet();
 
@@ -77,6 +77,7 @@ public class LanMultiplayerPlugin extends Plugin {
 
         JSONObject options=call.getObject("options",new JSObject());
         pin=call.getString("pin","");
+        party=options.optJSONObject("party")!=null;
         watch=options.optBoolean("watch",true);
         capacity=watch?Math.max(2,Math.min(10,options.optInt("limit",6))):2;
         bets=watch && options.optBoolean("bets",true);
@@ -389,6 +390,7 @@ public class LanMultiplayerPlugin extends Plugin {
                         String reason=null;
                         if(!requested.isEmpty() && !requested.equals(roomCode))reason="房间已解散";
                         else if(!host && !pin.equals(hello.optString("pin","")))reason="房间口令错误";
+                        else if(!host && party && hello.optInt("partyVersion",0)!=1)reason="疯狂球房需要更新至 v1.9.0";
                         else if(!host && (!hello.optBoolean("honors")||ticket.isEmpty()))reason="请更新至 v1.7.0";
                         else if(!host && tickets.containsKey(id) && !ticket.equals(tickets.get(id)))reason="席位身份不符";
                         else if(!host && !seated.contains(id) && (seated.size()>=capacity || (live&&!watch)))reason="房间已满或不允许观战";
@@ -426,7 +428,8 @@ public class LanMultiplayerPlugin extends Plugin {
                         JSONObject packet = new JSONObject(msg);
                         String type = packet.optString("type");
                         if(type.equals("leave-room"))session.leaving=true;
-                        if(type.equals("fan") || type.startsWith("spectator-judge") || type.equals("leave-room") || type.equals("select-role")){
+                        if(type.equals("party") || (party && (type.equals("strike")||type.equals("state-sync")))) continue;
+                        if(type.equals("party-action") || type.equals("fan") || type.startsWith("spectator-judge") || type.equals("leave-room") || type.equals("select-role")){
                             packet.put("clientId",session.clientId);
                             msg=packet.toString();
                         } else if(type.equals("hello") || type.equals("reconnect-request") || type.equals("room-denied") || type.equals("honor-final") || type.equals("support-counts"))continue;

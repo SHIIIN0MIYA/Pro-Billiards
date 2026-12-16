@@ -26,6 +26,7 @@ export interface ReplayBallSnapshot {
 }
 
 export interface RecordedShot {
+  surface?:string;boost?:boolean;mirror?:boolean;precision?:boolean;
   shotIndex: number;
   shooterIndex: 0 | 1;
   shooterName: string;
@@ -362,6 +363,7 @@ export function bakeReplayTimeline(record: MatchReplayRecord): BakedReplayTimeli
     const strikeSec = frameChunks.length * dt;
     currentTime = strikeSec;
     audioEvents.push({ timeSec: strikeSec, kind: 'strike', intensity: shot.power });
+    sim.configure(shot.surface,shot.boost,shot.mirror,shot.precision);
     sim.strikeCueBall(
       shot.dirX,
       shot.dirZ,

@@ -178,7 +178,9 @@ export class Life {
     const old = level(this.data.xp),
       other = this.badges[1 - g.localPlayerIndex],
       op = g.localPlayerIndex === 0 ? 1 : 0;
-    const xp = settle(this.data, {
+    const target = g.party.active ? JSON.parse(JSON.stringify(this.data)) as typeof this.data : this.data
+    if(g.party.active)target.first='9999-12-31'
+    let xp = settle(target, {
       id: this.current,
       rows: g.book.rows,
       side: g.localPlayerIndex,
@@ -191,6 +193,17 @@ export class Life {
       sandbox: this.test,
       watch: this.fromStart,
     });
+    if(g.party.active){
+      this.data.seen=target.seen
+      xp=xp&&!g.party.plan?.solo?Math.floor(xp/2):0
+      this.data.xp+=xp
+      this.data.lastXp=xp
+      if(g.localPlayerIndex>=0&&!g.concededSeries){
+        this.data.partyGames=(this.data.partyGames||0)+1
+        if(g.localPlayerIndex===s.matchWinner&&!g.party.plan?.solo)this.data.partyWins=(this.data.partyWins||0)+1
+        this.data.partyBest=Math.max(this.data.partyBest||0,g.party.d.bowling.scores[g.localPlayerIndex])
+      }
+    }
     if (xp) {
       const lv = level(this.data.xp);
       label.textContent =

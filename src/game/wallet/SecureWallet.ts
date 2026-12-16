@@ -46,6 +46,7 @@ export interface WalletSummary {
 }
 
 interface SecureWalletNativePlugin {
+  claimParty(opts:{id:string;tier:string;format:number}):Promise<WalletSummary>;
   claimCareerReward(opts: {slot:string; period:string}):Promise<WalletSummary>;
   getSummary(): Promise<WalletSummary>;
   claimPuzzleReward(opts: { levelId: number; stars: number }): Promise<WalletSummary>;
@@ -535,6 +536,23 @@ class WebSecureVault {
     };
   }
 
+  claimParty(id:string,tier:AIDifficulty|'lan'|'pvp',format:MatchFormat){
+    return this.runSerialized(async()=>{
+      const st=await this.loadOrCreate(),claims={...st.careerClaims},day=getLocalDateKey(new Date());
+      const seen=(claims.partyIds||'').split('|').filter(Boolean)
+      if(seen.includes(id)||claims.partyDay>day)return this.toSummary(st,0,true)
+      const used=claims.partyDay===day?Number(claims.partyCoins||0):0
+      const base=tier==='pvp'||tier==='lan'?getPvpWinCoinReward(tier,format):getAiWinCoinReward(tier,format)
+      const delta=Math.min(200-used,Math.round(base*.3))
+      if(!(delta>0))return this.toSummary(st,0,true)
+      claims.partyDay=day;claims.partyCoins=String(used+delta);claims.partyIds=[...seen.slice(-79),id].join('|')
+      const next={...st,ledger:st.ledger.slice(),careerClaims:claims}
+      await this.applyMutation(next,'party',id,delta,'疯狂球房')
+      await this.persist(next)
+      return this.toSummary(next,delta,true)
+    })
+  }
+
   claimCareerReward(slot:string,period:string){
     return this.runSerialized(async()=>{
       const st=await this.loadOrCreate()
@@ -867,6 +885,11 @@ export function careerReward(slot:string,period:string,now=new Date()){
  return (week?[150,200]:[25,30,35,40])[+slot[1]]
 }
 export const SecureWallet = Object.freeze({
+  async claimParty(id:string,tier:AIDifficulty|'lan'|'pvp',format:MatchFormat){
+    if(testModeActive||!/^[a-zA-Z0-9_-]{1,100}$/.test(id))throw Error('无效对局')
+    const res=isNative?await NativeWallet.claimParty({id,tier,format}):await webVault.claimParty(id,tier,format)
+    return updateRealCacheAndNotify(res)
+  },
   async claimCareerReward(slot:string,period:string){
     if(testModeActive||!careerReward(slot,period))throw Error('当前不能领取')
     const res=isNative?await NativeWallet.claimCareerReward({slot,period}):await webVault.claimCareerReward(slot,period)

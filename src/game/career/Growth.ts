@@ -153,6 +153,7 @@ export function create(s: CareerStats, now = new Date()) {
     recent: [] as number[][],
     aggregate: zero(),
     partial: zero(),
+    partyGames: 0, partyWins: 0, partyBest: 0,
     played: 0,
     won: 0,
     watch: 0,

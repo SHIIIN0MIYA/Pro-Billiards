@@ -183,7 +183,7 @@ export function backup(slot: 'upgrade' | 'auto' | 'manual', w: WalletSummary) {
   if (w.testMode || !w.ok) return Promise.reject(Error('正式钱包未就绪'));
   const a: Archive = {
     version: 1,
-    build: slot === 'upgrade' ? '升级前' : '1.8.0',
+    build: slot === 'upgrade' ? '升级前' : '1.9.0',
     id: person(),
     time: Date.now(),
     values,

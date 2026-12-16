@@ -1119,6 +1119,7 @@ export class BilliardsAI {
   }
 
   private copyPhysicsState(src: BilliardsPhysics, dst: BilliardsPhysics): void {
+    dst.configure(src.surface,src.boost,src.mirror,src.precision);
     if (dst.balls.length !== src.balls.length) {
       dst.setupRack('snooker');
     }

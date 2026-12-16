@@ -6,6 +6,8 @@ import { Fans } from './game/ui/Fans';
 import { Results } from './game/ui/Results';
 let results:Results|undefined;
 let fans:Fans|undefined;
+import {PartyUI} from './game/party/PartyUI'
+import {describe,type Config} from './game/party/Rules'
 import { defaults, wireRoomOptions, readOptions, full, type RoomOptions } from './game/net/RoomOptions';
 import './match-settings.css';
 import './game/career/Archive';
@@ -862,7 +864,7 @@ function updateHud(snap: HudSnapshot): void {
 
   const isPractice = snap.mode === 'practice';
   const isPuzzle = snap.mode === 'puzzle' && snap.activePuzzle !== null;
-  const isSingleBoard = isPractice || isPuzzle || snap.puzzleEditorActive;
+  const isSingleBoard = isPractice || isPuzzle || snap.puzzleEditorActive || !!(game.party.active&&game.party.plan?.solo);
   p1Card.parentElement?.classList.toggle('hidden', isSingleBoard);
   btnEmoteToggle.classList.toggle('hidden', isSingleBoard || (!fans?.options.chat&&!snap.isSpectator));
   puzzleQuickActions.classList.toggle('hidden', !isPuzzle || snap.isReplaying || snap.isPuzzleDemo);
@@ -1050,6 +1052,13 @@ function updateHud(snap: HudSnapshot): void {
     }
   }
 
+  if(game.party.active&&game.party.plan?.rounds&&!snap.isReplaying){
+    const b=game.party.d.bowling;
+    for(const [i,el] of [p0Balls,p1Balls].entries()){
+      ;[p0Group,p1Group][i].textContent=b.scores[i]+' 分';
+      el.textContent=i===snap.currentPlayer?'本轮已入 '+b.down+' / 10 球':'等待上场';
+    }
+  }
   // Center pill + Bo3/Bo5 Series Score Badge
   const rulePrefix = isSnooker ? '🔴 斯诺克' : isNineBall ? '美式 9 球' : '美式 8 球';
   if (snap.isReplaying && snap.replayTitle) {
@@ -1085,6 +1094,7 @@ function updateHud(snap: HudSnapshot): void {
             : `${rulePrefix} · 自由练习`;
   }
 
+  if(game.party.active && !snap.isReplaying && game.party.plan?.rounds)modeLabel.textContent=game.party.plan.solo?'保龄球 · 个人挑战':'台球保龄球';
   turnStatus.classList.toggle('hidden', isSnooker && !snap.isReplaying);
 
   if (snap.matchFormat > 1 && !isSingleBoard && !snap.isReplaying && !isSnooker) {
@@ -1496,6 +1506,7 @@ function updateHud(snap: HudSnapshot): void {
           : '';
       winnerTitle.textContent = `🏆 ${snap.playerNames[snap.winner]} 夺得胜利${scoreSuffix}`;
       winnerReason.textContent = snap.winReason || '精彩绝伦的对局！';
+      if(game.party.plan?.solo)winnerTitle.textContent='个人挑战完成';
       btnPlayAgain.textContent = snap.matchFormat > 1 && snap.mode !== 'practice' ? '再来一轮' : '再来一局';
     }
   } else {
@@ -1672,6 +1683,7 @@ nicknameInput.addEventListener('blur', () => {
 
 // ==================== LAN MULTIPLAYER / AI ARENA UNIFIED ROOM LOBBY ====================
 wireRoomOptions();
+let foyer:Config|undefined;
 let roomOptions:RoomOptions={...defaults};
 let roomMembers: LanRoomMember[] = [];
 let lanMatchStarted = false;
@@ -1816,7 +1828,7 @@ function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): v
 }
 
 function renderRoomRoster(): void {
-  document.getElementById('room-info')!.textContent=roomMembers.length+' / '+roomOptions.limit+' 席　·　'+(roomOptions.watch?'允许观战':'仅限选手')+'　·　'+(roomOptions.bets?'开放竞猜':'竞猜关闭');
+  document.getElementById('room-info')!.textContent=(roomOptions.party?'✦ '+describe(roomOptions.party)+'　·　':'')+roomMembers.length+' / '+roomOptions.limit+' 席　·　'+(roomOptions.watch?'允许观战':'仅限选手')+'　·　'+(roomOptions.bets?'开放竞猜':'竞猜关闭');
   btnChooseSpectator.classList.toggle('hidden',!roomOptions.watch);
   const incompatible=isRoomHost()?roomMembers.some(m=>!m.isAI&&m.clientId!==lanClient.clientId&&!m.consent):!hostConsent;
   const lacksIntro = isRoomHost()
@@ -1917,8 +1929,9 @@ function renderRoomRoster(): void {
     const wrap = document.getElementById(selId);
     if (wrap) {
       wrap.querySelectorAll('button').forEach((b) => {
-        (b as HTMLButtonElement).disabled = !isHost;
-        b.style.opacity = isHost ? '1' : '0.68';
+        const fixed = !!roomOptions.party?.rounds&&['lan-rule-selector','lan-format-selector','lan-call-pocket-selector'].includes(selId)
+        b.disabled = !isHost||fixed;
+        b.style.opacity = b.disabled ? '0.60' : '1';
       });
     }
   }
@@ -2019,6 +2032,9 @@ function showRoomControls(inRoom: boolean): void {
 }
 
 function leaveLanRoom(message?: string): void {
+  foyer=undefined;
+  document.getElementById('party-room')!.textContent='';
+  if(game.inMenu)game.party.stop();
   results?.close();
   dismissVote();
   consent.reset();
@@ -2314,6 +2330,9 @@ const lanClient = new LanClient({
       if (msg.clientId === lanClient.clientId) return;
       resumeSeat(msg.clientId);
       if (lanClient.role !== 'host') return;
+      if(roomOptions.party&&msg.partyVersion!==1){
+        lanClient.send({type:'room-denied',reason:'疯狂球房需要双方升级到 v1.9.0',target:msg.clientId});return
+      }
       let member = roomMembers.find(m => m.clientId === msg.clientId);
       if (!member) {
         const role = lanMatchStarted || openBet ? 'spectator'
@@ -2382,13 +2401,14 @@ const lanClient = new LanClient({
       if (msg.kothDefenderId !== undefined) kothDefenderId = msg.kothDefenderId;
       if (msg.kothDefenderStreak !== undefined) kothDefenderStreak = msg.kothDefenderStreak;
       if (lanMatchStarted && !game.inMenu) { refreshPlayAgain(); return; }
-      if (msg.matchFormat) {
+      if(roomOptions.party?.rounds)game.party.lockBowl();
+      else if (msg.matchFormat) {
         game.setMatchFormat(msg.matchFormat);
       }
       if (msg.callPocketMode) {
         game.setCallPocketMode(msg.callPocketMode);
       }
-      if (msg.ruleVariant) {
+      if (msg.ruleVariant&&!roomOptions.party?.rounds) {
         game.setRuleVariant(msg.ruleVariant, false, false);
       }
       if (msg.judgeLimitPerMatch !== undefined) {
@@ -2506,6 +2526,8 @@ const lanClient = new LanClient({
           : msg.p1ClientId === lanClient.clientId
             ? 'player1'
             : 'spectator';
+      game.party.plan=msg.party;
+      if(msg.party?.rounds)game.party.lockBowl()
       game.startLanMatch(mySeat, msg.hostName, msg.guestName, lanClient, msg.p0ClientId, msg.p1ClientId, {
         aiSeats: msg.aiSeats,
         matchId: msg.matchId,
@@ -2527,6 +2549,8 @@ const lanClient = new LanClient({
       if (!msg.targetClientId || msg.targetClientId === lanClient.clientId) {
         enterLanTable(msg.generation);
         if(msg.fans)fans?.restore(msg.matchId!,msg.fans);
+        game.party.plan=msg.plan;
+        if(msg.plan?.rounds)game.party.lockBowl()
         game.applyLanMidgameSync(msg, lanClient);
         if (awayUntil.has(lanClient.clientId) && game.lanSeat !== 'spectator') {
           lanClient.send({ type: 'seat-away', clientId: lanClient.clientId });
@@ -2613,6 +2637,13 @@ results=new Results(game,lanClient,fans);
 careerUI=new CareerUI(game,()=>roomMembers,()=>{
   if(isRoomHost() && roomMembers.length && !lanMatchStarted) broadcastRosterFromHost();
   else if(lanClient.role==='guest' && lanClient.connected) lanClient.send({type:'equipment',clientId:lanClient.clientId,equipment:game.equipment});
+});
+
+game.party.notify=s=>showToast(s,'good');
+const partyUI=new PartyUI(game,c=>{
+  foyer=c;
+  document.getElementById('party-room')!.textContent='✦ '+describe(c)+' · 房主锁定';
+  openLanLobby();switchLanTab('host')
 });
 
 function showLanError(msg: string | null): void {
@@ -2746,7 +2777,9 @@ btnLanCreate.addEventListener('click', async () => {
 
     const room=readOptions();
     if(room.pin && !/^[0-9]{4,6}$/.test(room.pin))throw new Error('口令需为 4–6 位数字');
+    room.options.party=foyer;
     roomOptions=room.options;
+    if(foyer?.rounds)game.party.lockBowl();
     if (lanClient.isNative) {
       const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo,room);
       (document.querySelector('#room-options [name=pin]') as HTMLInputElement).value='';
@@ -3030,6 +3063,8 @@ function startLanMatchImmediatelyFromHost(matchId: string): void {
   const p1 = roomMembers.find((m) => m.role === 'player1');
   if (!p0 || !p1) return;
 
+  game.party.plan=roomOptions.party;
+  if(roomOptions.party?.rounds)game.party.lockBowl()
   enterLanTable();
 
   if (localHostRoomMode) {
@@ -3049,7 +3084,7 @@ function startLanMatchImmediatelyFromHost(matchId: string): void {
   const showcase = roomShowcase(1);
   broadcastRosterFromHost();
   lanClient.send({
-    type: 'start-match',
+    type: 'start-match',party:roomOptions.party,
     aiSeats: [p0.isAI ? p0.difficulty : undefined, p1.isAI ? p1.difficulty : undefined],
     showcase,
     matchId,
@@ -5449,6 +5484,7 @@ const bindRuleSelector = (elId: string, opts: { restartIfInGame?: boolean; isLan
   document.getElementById(elId)?.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
     if (!btn?.dataset.rule || btn.disabled) return;
+    if((!game.inMenu&&game.party.plan?.rounds)||(opts.isLanLobby&&roomOptions.party?.rounds))return;
     const rule = btn.dataset.rule as RuleVariant;
     if (rule !== '8ball' && rule !== '9ball' && rule !== 'snooker') return;
     if(opts.restartIfInGame && !game.inMenu){

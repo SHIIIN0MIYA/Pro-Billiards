@@ -1,4 +1,5 @@
 export interface RoomOptions {
+  party?:import('../party/Rules').Config;
   limit: number;
   watch: boolean;
   bets: boolean;

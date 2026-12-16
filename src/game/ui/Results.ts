@@ -191,10 +191,10 @@ export class Results {
         phase = 0;
         subtitle.textContent = '荣耀时刻  /  FINAL';
         this.panel.classList.add('gold');
-        node(title, 'small', 'C H A M P I O N   ·   全场冠军');
+        node(title, 'small', g.party.plan?.solo?'个人挑战 · 完成':'C H A M P I O N   ·   全场冠军');
         node(title, 'strong', names[winner]);
         if(g.life.badges[winner])node(title,'small',badgeText(g.life.badges[winner]));
-        node(title, 'b', g.matchScores.join('  :  '));
+        node(title, 'b', g.party.plan?.rounds?(g.party.plan.solo?g.party.d.bowling.scores[0]+' 分':g.party.d.bowling.scores.join('  :  ')):g.matchScores.join('  :  '));
         if (clip) g.sound.playJudgeReaction(9.5);
         for (let i = 0; i < (g.scene.detailLevel ? 10 : 32); i++) {
           const part = node(this.panel, 'i', '', 'confetti');
@@ -203,6 +203,7 @@ export class Results {
         }
       }
       if (t > 3400 && phase === 0) {
+        if(g.party.plan?.rounds){this.close();return}
         phase = 1;
         title.replaceChildren();
         title.classList.add('awards');
