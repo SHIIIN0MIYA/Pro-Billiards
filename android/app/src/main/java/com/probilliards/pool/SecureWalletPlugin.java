@@ -17,6 +17,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -289,6 +290,39 @@ public class SecureWalletPlugin extends Plugin {
             } catch (Exception e) {
                 call.reject("Daily claim failed: " + e.getMessage());
             }
+        }
+    }
+
+    @PluginMethod
+    public void claimCareerReward(PluginCall call) {
+        synchronized(lock) {
+            try {
+                String slot=call.getString("slot","");
+                String period=call.getString("period","");
+                int amount;
+                if(slot.matches("L([1-9]|10)") && period.equals("once")){
+                    amount=Integer.parseInt(slot.substring(1))*100;
+                } else {
+                    if(!slot.matches("D[0-3]|W[01]"))throw new IllegalArgumentException();
+                    boolean weekly=slot.startsWith("W");
+                    java.util.Calendar cal=java.util.Calendar.getInstance();
+                    if(weekly)cal.add(java.util.Calendar.DATE,-((cal.get(java.util.Calendar.DAY_OF_WEEK)+5)%7));
+                    String current=new java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.US).format(cal.getTime());
+                    if(!current.equals(period))throw new IllegalArgumentException();
+                    amount=(weekly?new int[]{150,200}:new int[]{25,30,35,40})[slot.charAt(1)-'0'];
+                }
+                JSONObject st=new JSONObject(loadOrCreateState().toString());
+                JSONObject claims=st.optJSONObject("careerClaims");
+                if(claims==null)claims=new JSONObject();
+                int cmp=claims.optString(slot,"").compareTo(period);
+                if(cmp>0)throw new IllegalArgumentException();
+                if(cmp==0){call.resolve(buildSummaryResponse(st,0,true,null));return;}
+                claims.put(slot,period);
+                st.put("careerClaims",claims);
+                applyLedgerMutation(st,"career",slot+":"+period,amount,slot.startsWith("L")?"等级里程碑":"生涯任务");
+                saveState(st);
+                call.resolve(buildSummaryResponse(st,amount,true,null));
+            }catch(Exception e){call.reject("无法领取该周期奖励");}
         }
     }
 
@@ -595,18 +629,21 @@ public class SecureWalletPlugin extends Plugin {
         }
 
         JSONObject loaded = tryReadAndVerifyFile(primary);
+        boolean recovered = loaded == null;
         if (loaded == null && backup.exists()) {
             loaded = tryReadAndVerifyFile(backup);
         }
 
         if (loaded == null) {
-            // Cryptographic authentication or ledger chain failed -> tampering detected!
             tamperDetected = true;
-            cachedState = createGenesisState();
-            saveState(cachedState);
-            return cachedState;
+            throw new IOException("Both wallet files failed verification. Originals retained.");
         }
 
+        if (recovered) {
+            tamperDetected = true;
+            // Keep the last valid backup intact until the new primary is safely installed.
+            saveState(loaded);
+        }
         cachedState = loaded;
         return cachedState;
     }
@@ -660,7 +697,7 @@ public class SecureWalletPlugin extends Plugin {
             fos.write(out);
             fos.getFD().sync();
         }
-        if (primary.exists()) {
+        if (primary.exists() && tryReadAndVerifyFile(primary)!=null) {
             try (FileInputStream fis = new FileInputStream(primary);
                  FileOutputStream bakFos = new FileOutputStream(backup)) {
                 byte[] buf = new byte[4096];
@@ -793,6 +830,7 @@ public class SecureWalletPlugin extends Plugin {
                 + getAppBindingFingerprint();
         // Keep existing vault MACs valid until the first qualifying victory.
         if (st.optInt("extremeWins", 0) > 0) canonical += "|extremeWins=" + st.getInt("extremeWins");
+        if(st.has("careerClaims")) canonical += "|career="+canonicalJson(st.getJSONObject("careerClaims"));
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(getOrCreateHmacKey());
         byte[] sig = mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8));

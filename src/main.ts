@@ -1,7 +1,18 @@
 import { MatchConsent, canAsk, type Invite, type Request, type Table, type Result, type Notice } from './game/net/MatchConsent';
 import { comfort, saveComfort } from './game/Comfort';
 import './styles.css';
+import './honors.css';
+import { Fans } from './game/ui/Fans';
+import { Results } from './game/ui/Results';
+let results:Results|undefined;
+let fans:Fans|undefined;
+import { defaults, wireRoomOptions, readOptions, full, type RoomOptions } from './game/net/RoomOptions';
 import './match-settings.css';
+import './game/career/Archive';
+import { CareerUI } from './game/ui/CareerUI';
+import { badgeText } from './game/career/Life';
+import './life.css';
+let careerUI: CareerUI | undefined;
 import { MatchSettings } from './game/ui/MatchSettings';
 import { INTRO, EquipmentShowcase, selectShowcase } from './game/career/EquipmentMastery';
 import {
@@ -707,6 +718,7 @@ function showAvatar(el: HTMLElement, kind: AvatarEmoji): void {
 }
 
 function updateHud(snap: HudSnapshot): void {
+  careerUI?.update(snap);
   updateEquipmentSettings(snap);
   // Toggle Home Landing Overlay vs In-Game HUD
   homeOverlay.classList.toggle('hidden', !snap.inMenu);
@@ -820,9 +832,7 @@ function updateHud(snap: HudSnapshot): void {
     renderWalletModal();
   }
 
-  if (!careerModal.classList.contains('hidden')) {
-    renderCareerModal(snap);
-  }
+
 
   // Reconnect / Peer Grace Period Banner
   if (snap.reconnectNotice && (!snap.inMenu || openBet || lanClient.secondsLeft)) {
@@ -833,20 +843,28 @@ function updateHud(snap: HudSnapshot): void {
   }
 
   if (snap.inMenu) {
+    results?.update(snap);
     gameoverModal.classList.add('hidden');
     danmaku.clear();
     return;
   }
 
   // Player cards
-  p0Name.textContent = snap.playerNames[0];
-  p1Name.textContent = snap.playerNames[1];
+  [p0Name,p1Name].forEach((el,i) => {
+    const badge = !snap.isReplaying && snap.mode !== 'practice' && snap.mode !== 'puzzle' ? game.life.badges[i] : undefined;
+    const name = snap.playerNames[i];
+    if(el.textContent !== name) el.textContent = name;
+    const info = badgeText(badge);
+    if(el.dataset.badge !== info) el.dataset.badge = info;
+    const rank = badge?.title ? String(badge.rank) : '';
+    if(el.dataset.rank !== rank) el.dataset.rank = rank;
+  });
 
   const isPractice = snap.mode === 'practice';
   const isPuzzle = snap.mode === 'puzzle' && snap.activePuzzle !== null;
   const isSingleBoard = isPractice || isPuzzle || snap.puzzleEditorActive;
   p1Card.parentElement?.classList.toggle('hidden', isSingleBoard);
-  btnEmoteToggle.classList.toggle('hidden', isSingleBoard);
+  btnEmoteToggle.classList.toggle('hidden', isSingleBoard || (!fans?.options.chat&&!snap.isSpectator));
   puzzleQuickActions.classList.toggle('hidden', !isPuzzle || snap.isReplaying || snap.isPuzzleDemo);
   btnPuzzleBackEditor.classList.toggle('hidden', !(isPuzzle && snap.isCustomPuzzle && snap.customPuzzleFromEditor));
   btnPuzzleShareLive.classList.toggle('hidden', !(isPuzzle && snap.isCustomPuzzle));
@@ -1498,6 +1516,7 @@ function updateHud(snap: HudSnapshot): void {
   } else {
     gameoverCoinCard.classList.add('hidden');
   }
+  results?.update(snap);
 }
 
 let replayScrubbing = false;
@@ -1588,6 +1607,7 @@ function renderShowcase(awards: EquipmentShowcase | null, t: number): void {
   }
   const kind = t < INTRO.cue ? 'felt' : 'cue';
   if (kind !== captionKind) {
+    if (kind === 'felt') careerUI?.intro();
     captionKind = kind;
     introPanel.classList.remove('hidden');
     const pick = awards[kind];
@@ -1651,6 +1671,8 @@ nicknameInput.addEventListener('blur', () => {
 });
 
 // ==================== LAN MULTIPLAYER / AI ARENA UNIFIED ROOM LOBBY ====================
+wireRoomOptions();
+let roomOptions:RoomOptions={...defaults};
 let roomMembers: LanRoomMember[] = [];
 let lanMatchStarted = false;
 let localHostRoomMode = false;
@@ -1725,7 +1747,7 @@ function broadcastRosterFromHost(): void {
   if (me) me.equipment = game.equipment;
   if (lanClient.role === 'host' && !localHostRoomMode) {
     lanClient.send({
-      type: 'room-roster', consent:true, hostId:lanClient.clientId,
+      type: 'room-roster', options:roomOptions, consent:true, hostId:lanClient.clientId,
       roomCode: lanClient.hostInfo?.roomCode,
       members: roomMembers,
       matchStarted: lanMatchStarted,
@@ -1746,6 +1768,7 @@ function broadcastRosterFromHost(): void {
 function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): void {
   const member = roomMembers.find((m) => m.clientId === clientId);
   if (!member) return;
+  if (desired === 'spectator' && !roomOptions.watch)return;
   if (desired === 'spectator') {
     const vacated = member.role;
     member.role = 'spectator';
@@ -1793,6 +1816,8 @@ function assignDesiredRole(clientId: string, desired: 'player' | 'spectator'): v
 }
 
 function renderRoomRoster(): void {
+  document.getElementById('room-info')!.textContent=roomMembers.length+' / '+roomOptions.limit+' 席　·　'+(roomOptions.watch?'允许观战':'仅限选手')+'　·　'+(roomOptions.bets?'开放竞猜':'竞猜关闭');
+  btnChooseSpectator.classList.toggle('hidden',!roomOptions.watch);
   const incompatible=isRoomHost()?roomMembers.some(m=>!m.isAI&&m.clientId!==lanClient.clientId&&!m.consent):!hostConsent;
   const lacksIntro = isRoomHost()
     ? roomMembers.some(m => !m.isAI && m.clientId !== lanClient.clientId && !m.equipment)
@@ -1824,7 +1849,9 @@ function renderRoomRoster(): void {
           ? ` [${AI_LABELS[m.difficulty || 'normal']}]`
           : '';
     const icon = m.equipment?.slayerFrame ? '<span class="slayer-frame roster-frame">' + iconOf(m) + '</span>' : iconOf(m);
+    const badge = m.equipment?.badge;
     return icon + ' ' + escapeHtml(m.name + suffix) +
+      (badge ? ' <small class="honor-name rarity'+Number(badge.rank)+'">'+escapeHtml(badgeText(badge))+'</small>' : '') +
       '<small class="net-chip" data-member="'+escapeHtml(m.clientId)+'"></small>';
   };
 
@@ -1868,7 +1895,7 @@ function renderRoomRoster(): void {
   const isHost = isRoomHost();
   lanAiControls.classList.toggle('hidden', !isHost);
   if (isHost) {
-    btnLanAddAi.disabled = aiCount >= MAX_ROOM_AI;
+    btnLanAddAi.disabled = aiCount >= MAX_ROOM_AI||full(roomOptions,roomMembers.length);
     btnLanAddAi.style.opacity = btnLanAddAi.disabled ? '0.45' : '1';
     btnLanAddAi.textContent =
       aiCount >= MAX_ROOM_AI
@@ -1992,6 +2019,7 @@ function showRoomControls(inRoom: boolean): void {
 }
 
 function leaveLanRoom(message?: string): void {
+  results?.close();
   dismissVote();
   consent.reset();
   hostConsent=false;
@@ -2022,6 +2050,7 @@ function leaveLanRoom(message?: string): void {
   activeBetList = [];
   offlineBetMode = false;
   roomMembers = [];
+  roomOptions={...defaults};
   kothQueue = [];
   kothDefenderId = null;
   kothDefenderStreak = 0;
@@ -2166,6 +2195,7 @@ function handleVote(msg:Invite | Result | Notice){
   dismissVote();
   vote=msg;
   clearGestures();
+  results?.close();
   game.votePending=true;
   const own=msg.from===lanClient.clientId;
   const watch=!canAsk(tableState(),lanClient.clientId);
@@ -2249,11 +2279,12 @@ const lanClient = new LanClient({
   getEquipment: () => game.equipment,
   onRoomsUpdated: (rooms) => renderLanRoomList(rooms),
   onMessage: (msg: LanMessage) => {
+    if(fans?.onMessage(msg))return;
     if (msg.type === 'equipment') {
       if (lanClient.role === 'host') {
         const member = roomMembers.find(m => m.clientId === msg.clientId);
         if (member) {
-          const frameChanged = Boolean(member.equipment?.slayerFrame) !== Boolean(msg.equipment.slayerFrame);
+          const frameChanged = JSON.stringify(member.equipment?.badge) !== JSON.stringify(msg.equipment.badge) || Boolean(member.equipment?.slayerFrame) !== Boolean(msg.equipment.slayerFrame);
           member.equipment = msg.equipment;
           if (frameChanged && !lanMatchStarted) broadcastRosterFromHost();
         }
@@ -2288,6 +2319,10 @@ const lanClient = new LanClient({
         const role = lanMatchStarted || openBet ? 'spectator'
           : !roomMembers.some(m => m.role === 'player0') ? 'player0'
           : !roomMembers.some(m => m.role === 'player1') ? 'player1' : 'spectator';
+        if(full(roomOptions,roomMembers.length) || (!roomOptions.watch && role==='spectator')){
+          lanClient.send({type:'room-denied',reason:'房间已满或禁止观战',target:msg.clientId});
+          return;
+        }
         member = {
           clientId: msg.clientId, name: msg.name || '玩家', role,
           avatarEmoji: msg.avatarEmoji || 'smile',
@@ -2307,7 +2342,8 @@ const lanClient = new LanClient({
         broadcastBetPoolFromHost();
       } else if (lanMatchStarted) {
         if (msg.type === 'reconnect-request') game.recoverInterruptedShot(msg.clientId);
-        lanClient.send({...game.createMidgameSyncPacket(msg.clientId),generation});
+        lanClient.send({...game.createMidgameSyncPacket(msg.clientId),fans:fans?.state(),generation});
+        fans?.snapshot();
       }
       return;
     }
@@ -2337,6 +2373,7 @@ const lanClient = new LanClient({
       if (lanClient.role !== 'guest' || !msg.members.some(m => m.clientId === lanClient.clientId)) return;
       hostConsent=!!msg.consent;
       hostId=msg.hostId||'';
+      roomOptions={...defaults,...msg.options};
       roomMembers = msg.members;
       lanMatchStarted = msg.matchStarted;
       if (msg.kothEnabled !== undefined) kothEnabled = msg.kothEnabled;
@@ -2489,6 +2526,7 @@ const lanClient = new LanClient({
       if(lanClient.role!=='guest')return;
       if (!msg.targetClientId || msg.targetClientId === lanClient.clientId) {
         enterLanTable(msg.generation);
+        if(msg.fans)fans?.restore(msg.matchId!,msg.fans);
         game.applyLanMidgameSync(msg, lanClient);
         if (awayUntil.has(lanClient.clientId) && game.lanSeat !== 'spectator') {
           lanClient.send({ type: 'seat-away', clientId: lanClient.clientId });
@@ -2570,6 +2608,13 @@ const lanClient = new LanClient({
   },
 });
 
+fans=new Fans(game,lanClient,()=>roomMembers,()=>roomOptions,msg=>showToast(msg,'info'));
+results=new Results(game,lanClient,fans);
+careerUI=new CareerUI(game,()=>roomMembers,()=>{
+  if(isRoomHost() && roomMembers.length && !lanMatchStarted) broadcastRosterFromHost();
+  else if(lanClient.role==='guest' && lanClient.connected) lanClient.send({type:'equipment',clientId:lanClient.clientId,equipment:game.equipment});
+});
+
 function showLanError(msg: string | null): void {
   if (!msg) {
     lanError.classList.add('hidden');
@@ -2595,10 +2640,11 @@ function renderLanRoomList(rooms: DiscoveredRoom[]): void {
       (r) => `
       <div class="lan-room-item">
         <div>
+          <div class="lan-room-meta">${r.locked?'🔒 口令房':'公开'} · ${r.players}/${r.limit||'–'} 席 · ${r.live?'比赛中':'等待开始'} · ${escapeHtml(r.rule||'')} · ${r.watch===false?'仅选手':r.bets===false?'可观战':'可观战及竞猜'}</div>
           <div class="lan-room-title">🎱 ${escapeHtml(r.roomName)}</div>
           <div class="lan-room-meta">${escapeHtml(r.ip)}:${r.port} · 识别码 #${escapeHtml(r.roomCode)}</div>
         </div>
-        <button class="primary-btn" data-room-code="${escapeHtml(r.roomCode)}" data-join-addr="${escapeHtml(r.ip)}:${r.port}">加入</button>
+        <button class="primary-btn" data-locked="${!!r.locked}" data-room-code="${escapeHtml(r.roomCode)}" data-join-addr="${escapeHtml(r.ip)}:${r.port}">加入</button>
       </div>`
     )
     .join('');
@@ -2662,7 +2708,8 @@ async function joinLanRoom(address: string, button: HTMLButtonElement): Promise<
   button.disabled = true;
   button.textContent = '连接中…';
   try {
-    await lanClient.joinRoom(address, game.playerNickname, game.avatarEmoji, game.avatarHalo, button.dataset.roomCode);
+    await lanClient.joinRoom(address, game.playerNickname, game.avatarEmoji, game.avatarHalo, button.dataset.roomCode,button.dataset.locked==='false'?'':(document.getElementById('join-pin') as HTMLInputElement).value);
+    (document.getElementById('join-pin') as HTMLInputElement).value='';
     // room-roster decides whether to display seats, betting or the live table.
   } catch (err) {
     if (action !== roomAction) return;
@@ -2697,8 +2744,12 @@ btnLanCreate.addEventListener('click', async () => {
     kothDefenderId = null;
     kothDefenderStreak = 0;
 
+    const room=readOptions();
+    if(room.pin && !/^[0-9]{4,6}$/.test(room.pin))throw new Error('口令需为 4–6 位数字');
+    roomOptions=room.options;
     if (lanClient.isNative) {
-      const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo);
+      const info = await lanClient.createHostRoom(game.playerNickname, game.avatarEmoji, game.avatarHalo,room);
+      (document.querySelector('#room-options [name=pin]') as HTMLInputElement).value='';
       if (action !== roomAction) return;
       localHostRoomMode = false;
       lanHostRoomName.textContent = `${info.roomName} · 等待好友加入或添加 AI`;
@@ -2707,7 +2758,7 @@ btnLanCreate.addEventListener('click', async () => {
     } else {
       // Browser Host Room mode: full KOTH, 10-game scramble, AI players, VIP spectate, judge cards & betting!
       localHostRoomMode = true;
-      lanHostRoomName.textContent = `${game.playerNickname} 的本地擂台房 · 可添加 AI 球手`;
+      lanHostRoomName.textContent = room.name||`${game.playerNickname} 的本地擂台房 · 可添加 AI 球手`;
       lanHostIp.textContent = '本地单机/AI 房';
       lanHostCode.textContent = 'LOCAL';
     }
@@ -2723,7 +2774,7 @@ btnLanCreate.addEventListener('click', async () => {
       },
     ];
     showRoomControls(true);
-    renderRoomRoster();
+    broadcastRosterFromHost();
   } catch (err) {
     if (action !== roomAction) return;
     await lanClient.disconnect();
@@ -2735,6 +2786,7 @@ btnLanCreate.addEventListener('click', async () => {
 });
 
 function addRoomAi(difficulty: AIDifficulty): void {
+  if(full(roomOptions,roomMembers.length)){showToast('房间席位已满','info');return;}
   if (!isRoomHost() || roomMembers.filter((m) => m.isAI).length >= MAX_ROOM_AI) return;
   // Prefer the original character for the level, but never reuse a seat's identity.
   const available = AI_ROSTER_POOL.filter(a => !roomMembers.some(m => m.clientId === a.clientId));
@@ -2761,7 +2813,7 @@ function addRoomAi(difficulty: AIDifficulty): void {
 }
 function renderBotEditor(): void {
   const bots = roomMembers.filter(m => m.isAI);
-  const full = bots.length >= MAX_ROOM_AI;
+  const capped = bots.length >= MAX_ROOM_AI||full(roomOptions,roomMembers.length);
   const levels = Object.keys(AI_LABELS) as AIDifficulty[];
   const row = (bot?: LanRoomMember) => {
     const name = bot ? AVATAR_EMOJIS[bot.avatarEmoji || 'robot'].icon + ' ' + bot.name : '添加球手';
@@ -2819,7 +2871,7 @@ function renderBotEditor(): void {
     }
     return el;
   };
-  lanBotsAdd.replaceChildren(...(full ? [] : [row()]));
+  lanBotsAdd.replaceChildren(...(capped ? [] : [row()]));
   lanBotsList.replaceChildren(...bots.map(row));
   document.getElementById('lan-bots-title')!.textContent = 'AI 球手 · 每人独立选档  ' + bots.length + '/' + MAX_ROOM_AI;
 }
@@ -2905,7 +2957,7 @@ function launchLanMatchFromHost(allowPreMatchBet = true): void {
   const matchId = approvedMatchId ?? newRoomMatchId();
   const specs = roomMembers.filter((m) => m.role === 'spectator');
 
-  if (allowPreMatchBet && specs.length > 0) {
+  if (allowPreMatchBet && roomOptions.bets && specs.length > 0) {
     // Open 12-second Pre-Match Spectator Coin Betting window before break!
     activeBetMatchId = matchId;
     activeBetP0Id = p0.clientId;
@@ -3655,6 +3707,7 @@ mgDemoSwitcher.addEventListener('click', (e) => {
 // ==================== PRE-MATCH SPECTATOR COIN BETTING LOGIC ====================
 
 function openBettingModalFromPacket(msg: Extract<LanMessage, { type: 'bet-open' }>): void {
+  results?.close();
   openBet = msg;
   hostBetSecondsLeft = msg.durationSec;
   gameoverModal.classList.add('hidden');
@@ -3830,6 +3883,7 @@ function settleSpectatorBets(matchId: string, winnerIndex: 0 | 1, broadcast: boo
 
 function handleLanSeriesFinished(matchId: string, winnerIndex: 0 | 1): void {
   if (lanClient.role !== 'host' || lastSeriesFinished===matchId) return;
+  fans?.finish();
   lastSeriesFinished=matchId;
   settleSpectatorBets(matchId, winnerIndex, true);
 
@@ -3938,11 +3992,12 @@ judgeScoreBtns.addEventListener('click', (e) => {
   judgeScorePopover.classList.add('hidden');
   if (!game.submitSpectatorJudge(score, tag)) {
     game.setLocalJudgePickerOpen(false);
-  }
+  }else fans?.judge();
 });
 btnSpecFast.addEventListener('click', () => game.toggleSpectateFastForward());
 
 function handleUnifiedArenaMatchFinished(matchId: string, winnerIndex: 0 | 1): void {
+  fans?.finish();
   settleSpectatorBets(matchId, winnerIndex, false);
 
   // 2. Automatic King of the Hill Seat Rotation inside unified roomMembers!
@@ -4037,27 +4092,37 @@ function endPrecision(){
 }
 const contacts=new Set<number>();
 let powerOwner:number|null=null, fineOwner:number|null=null;
-function cancelPower(){
-  if(powerOwner!==null)game.setChargingPower(0);
-  powerOwner=null;
+function cancelPower(e?: PointerEvent) {
+  if (powerOwner === null || (e && e.pointerId !== powerOwner)) return;
+  powerOwner = null;
+  game.setChargingPower(0);
 }
-window.addEventListener('pointerdown',e=>{
+function resetFineAim() {
+  fineOwner = null;
+  fineAimThumb.style.transform = 'translateY(-50%)';
+}
+
+// Only the two distinct cue controls can share a gesture. A table pinch,
+// a second finger on the same control, or a third contact must never fire.
+window.addEventListener('pointerdown', e => {
   contacts.add(e.pointerId);
-  if(contacts.size>1){
-    endPrecision();
-    fineOwner=null;
-    fineAimThumb.style.transform='translateY(-50%)';
-    cancelPower();
-    if(canvasTapStart)canvasTapStart.multi=true;
-  }
-},true);
+  if (contacts.size === 1) return;
+  endPrecision();
+  if (canvasTapStart) canvasTapStart.multi = true;
+  if (contacts.size === 2 && e.target instanceof Node &&
+      ((powerOwner !== null && fineAimWidget.contains(e.target)) ||
+       (fineOwner !== null && powerTrack.contains(e.target)))) return;
+  resetFineAim();
+  cancelPower();
+}, true);
 for(const type of ['pointercancel','pointerup'] as const){
   window.addEventListener(type,e=>contacts.delete(e.pointerId),true);
 }
 function clearGestures(){
   contacts.clear();activePointers.clear();canvasTapStart=null;
-  endPrecision();cancelPower();fineOwner=null;
-  fineAimThumb.style.transform='translateY(-50%)';
+  endPrecision();
+  cancelPower();
+  resetFineAim();
 }
 window.addEventListener('blur',clearGestures);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearGestures();});
@@ -4261,15 +4326,15 @@ canvasEl.addEventListener(
 let fineLastY = 0;
 let tickOffset = 0;
 
-fineAimTrack.addEventListener('pointerdown', (e) => {
-  if(contacts.size>1 || fineOwner!==null)return;
+fineAimWidget.addEventListener('pointerdown', (e) => {
+  if (fineOwner !== null || (contacts.size > 1 && powerOwner === null)) return;
   fineOwner=e.pointerId;
   fineLastY = e.clientY;
-  fineAimTrack.setPointerCapture(e.pointerId);
+  fineAimWidget.setPointerCapture(e.pointerId);
 });
 
-fineAimTrack.addEventListener('pointermove', (e) => {
-  if(fineOwner!==e.pointerId || contacts.size>1)return;
+fineAimWidget.addEventListener('pointermove', (e) => {
+  if (fineOwner !== e.pointerId) return;
   const dy = e.clientY - fineLastY;
   fineLastY = e.clientY;
   game.adjustAimAngle(dy * .0011 * comfort.wheel/30 * (.52+.48*Math.min(1,Math.abs(dy)/8)));
@@ -4281,14 +4346,13 @@ fineAimTrack.addEventListener('pointermove', (e) => {
 
 const stopFineAim = (e: PointerEvent) => {
   if(fineOwner!==e.pointerId)return;
-  fineOwner=null;
-  fineAimThumb.style.transform = 'translateY(-50%)';
-  if (fineAimTrack.hasPointerCapture(e.pointerId)) {
-    fineAimTrack.releasePointerCapture(e.pointerId);
+  resetFineAim();
+  if (fineAimWidget.hasPointerCapture(e.pointerId)) {
+    fineAimWidget.releasePointerCapture(e.pointerId);
   }
 };
-fineAimTrack.addEventListener('pointerup', stopFineAim);
-fineAimTrack.addEventListener('pointercancel', stopFineAim);
+fineAimWidget.addEventListener('pointerup', stopFineAim);
+fineAimWidget.addEventListener('pointercancel', stopFineAim);
 
 // ==================== PULL-BACK CUE POWER BAR ====================
 
@@ -4300,7 +4364,7 @@ powerTrack.addEventListener('pointerdown', (e) => {
   spinPopover.classList.add('hidden');
   emotePicker.classList.add('hidden');
   closeJudgeScorePopover(true);
-  if(contacts.size>1 || powerOwner!==null)return;
+  if (powerOwner !== null || (contacts.size > 1 && fineOwner === null)) return;
   powerOwner=e.pointerId;
   powerStartY = e.clientY;
   powerTrack.setPointerCapture(e.pointerId);
@@ -4326,7 +4390,7 @@ const endPowerDrag = (e: PointerEvent) => {
 powerTrack.addEventListener('pointerup', endPowerDrag);
 powerTrack.addEventListener('pointercancel',cancelPower);
 powerTrack.addEventListener('lostpointercapture',cancelPower);
-fineAimTrack.addEventListener('lostpointercapture',stopFineAim);
+fineAimWidget.addEventListener('lostpointercapture',stopFineAim);
 
 // ==================== SPIN / ELEVATION / POWER LOCK ====================
 btnSpin.addEventListener('click', (e) => {
@@ -4414,12 +4478,12 @@ btnEmoteToggle.addEventListener('click', (e) => {
   e.stopPropagation();
   spinPopover.classList.add('hidden');
   closeJudgeScorePopover(true);
-  emotePicker.classList.toggle('hidden');
+  if(emotePicker.classList.contains('hidden'))fans?.open();else emotePicker.classList.add('hidden');
 });
 
 emotePicker.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest('button');
-  if (!btn?.dataset.emote) return;
+  if (!btn?.dataset.emote||!fans?.allowEmote()) return;
   game.sendEmote(btn.dataset.emote, getActiveDanmakuSkinId());
   emotePicker.classList.add('hidden');
 });
@@ -5911,6 +5975,7 @@ btnHomeCareer.addEventListener('click', () => {
   careerTab = '全部';
   game.sound.unlock();
   renderCareerModal();
+  careerUI?.open();
   careerModal.classList.remove('hidden');
   achievementGrid.scrollTop = 0;
 });

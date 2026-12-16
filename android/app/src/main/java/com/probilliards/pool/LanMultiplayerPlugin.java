@@ -53,6 +53,11 @@ public class LanMultiplayerPlugin extends Plugin {
     private String hostNick = "房主";
     private String roomCode = "0000";
     private int wsPort = 8765;
+    private volatile String pin="", rule="";
+    private volatile int capacity=6, occupied=1;
+    private volatile boolean watch=true, bets=true, live=false;
+    private final Map<String,String> tickets = new ConcurrentHashMap<>();
+    private final java.util.Set<String> seated = ConcurrentHashMap.newKeySet();
 
     private final List<WsClientSession> clients = new CopyOnWriteArrayList<>();
     private final Map<String, JSObject> discoveredRooms = new ConcurrentHashMap<>();
@@ -70,6 +75,13 @@ public class LanMultiplayerPlugin extends Plugin {
     public void startHost(PluginCall call) {
         stopHostInternal();
 
+        JSONObject options=call.getObject("options",new JSObject());
+        pin=call.getString("pin","");
+        watch=options.optBoolean("watch",true);
+        capacity=watch?Math.max(2,Math.min(10,options.optInt("limit",6))):2;
+        bets=watch && options.optBoolean("bets",true);
+        occupied=1; live=false; rule="";
+        tickets.clear(); seated.clear();
         hostNick = call.getString("hostName", "房主");
         hostRoomName = call.getString("roomName", hostNick + " 的球桌");
         wsPort = call.getInt("port", 8765);
@@ -121,7 +133,13 @@ public class LanMultiplayerPlugin extends Plugin {
                             beacon.put("roomCode", roomCode);
                             beacon.put("ip", ip);
                             beacon.put("port", wsPort);
-                            beacon.put("players", clients.size());
+                            beacon.put("players", occupied);
+                            beacon.put("limit",capacity);
+                            beacon.put("locked",!pin.isEmpty());
+                            beacon.put("watch",watch);
+                            beacon.put("bets",bets);
+                            beacon.put("live",live);
+                            beacon.put("rule",rule);
                             byte[] data = beacon.toString().getBytes(StandardCharsets.UTF_8);
 
                             // Broadcast to 255.255.255.255
@@ -205,6 +223,8 @@ public class LanMultiplayerPlugin extends Plugin {
                         room.put("roomName", obj.optString("roomName", "台球房间"));
                         room.put("roomCode", obj.optString("roomCode", ""));
                         room.put("players", obj.optInt("players", 1));
+                        for(String attr:new String[]{"limit","locked","watch","bets","live","rule"})
+                            if(obj.has(attr)) room.put(attr,obj.get(attr));
                         room.put("lastSeen", System.currentTimeMillis());
 
                         synchronized (this) {
@@ -351,44 +371,66 @@ public class LanMultiplayerPlugin extends Plugin {
             out.flush();
 
             session = new WsClientSession(socket, out);
-            synchronized (this) {
-                if (server != wsServerSocket) return;
-                clients.add(session);
-            }
-
-            // 2. Relay WebSocket frames to all OTHER connected peers cleanly (supports 2 players + unlimited spectators!)
+            // Admission happens before subscribing the socket to the match stream.
+            socket.setSoTimeout(6500);
             while (server == wsServerSocket && !socket.isClosed()) {
                 String msg = readWsTextFrame(in, out);
                 if (msg == null || server != wsServerSocket) break;
-                // Capture clientId from hello/join packets so disconnect notifications identify the exact peer
-                if (session.clientId == null && msg.contains("\"clientId\"")) {
-                    try {
-                        JSONObject j = new JSONObject(msg);
-                        String requestedRoom = j.optString("roomCode", "");
-                        if (!requestedRoom.isEmpty() && !requestedRoom.equals(roomCode)) {
-                            session.sendText("{\"type\":\"room-closed\"}");
+                final boolean admitting = session.clientId == null;
+                if (admitting) {
+                    JSONObject hello=new JSONObject(msg);
+                    String kind=hello.optString("type"), id=hello.optString("clientId","");
+                    if(id.isEmpty()||(!kind.equals("hello")&&!kind.equals("reconnect-request")))return;
+                    String requested=hello.optString("roomCode","");
+                    String ticket=hello.optString("ticket","");
+                    synchronized(this){
+                        if(server!=wsServerSocket)return;
+                        boolean host=socket.getInetAddress().isLoopbackAddress() && hello.optBoolean("isHost") && clients.isEmpty();
+                        String reason=null;
+                        if(!requested.isEmpty() && !requested.equals(roomCode))reason="房间已解散";
+                        else if(!host && !pin.equals(hello.optString("pin","")))reason="房间口令错误";
+                        else if(!host && (!hello.optBoolean("honors")||ticket.isEmpty()))reason="请更新至 v1.7.0";
+                        else if(!host && tickets.containsKey(id) && !ticket.equals(tickets.get(id)))reason="席位身份不符";
+                        else if(!host && !seated.contains(id) && (seated.size()>=capacity || (live&&!watch)))reason="房间已满或不允许观战";
+                        if(reason!=null){
+                            session.sendText("{\"type\":\"room-denied\",\"reason\":"+JSONObject.quote(reason)+"}");
                             return;
                         }
-                        String cid = j.optString("clientId", "");
-                        if (!cid.isEmpty()) {
-                            session.clientId = cid;
-                            session.roomHost = socket.getInetAddress().isLoopbackAddress() && j.optBoolean("isHost");
-                            // Guests emit heartbeats every 2s. Detect Wi-Fi loss even without a TCP close.
-                            if (j.optBoolean("heartbeatEnabled")) socket.setSoTimeout(9000);
-                            for (WsClientSession old : clients) {
-                                if (old != session && cid.equals(old.clientId)) old.close();
-                            }
-                        }
-                    } catch (Exception ignored) {}
+                        session.roomHost=host; session.clientId=id;
+                        socket.setSoTimeout(host?0:9000);
+                        tickets.put(id,ticket);
+                        seated.add(id); occupied=seated.size();
+                        clients.add(session);
+                        for(WsClientSession old:clients)if(old!=session&&id.equals(old.clientId))old.close();
+                    }
+                    hello.remove("pin");hello.remove("ticket");msg=hello.toString();
+                } else if(session.roomHost && msg.startsWith("{\"type\":\"room-roster\"")){
+                    JSONObject roster=new JSONObject(msg);
+                    org.json.JSONArray members=roster.getJSONArray("members");
+                    synchronized(this){
+                        if(server!=wsServerSocket)return;
+                        seated.clear();
+                        for(int i=0;i<members.length();i++)seated.add(members.getJSONObject(i).getString("clientId"));
+                        for(WsClientSession c:clients)if(c.clientId!=null&&!c.leaving)seated.add(c.clientId);
+                        occupied=seated.size();
+                    }
+                    String v=roster.optString("ruleVariant");
+                    rule=v.equals("snooker")?"斯诺克":v.equals("9ball")?"9 球":"8 球";
+                    live=roster.optBoolean("matchStarted");
                 }
                 // Bind votes to the sender and keep match transitions host-only.
                 // Keep the two high-frequency motion packets off the JSON allocation path.
-                if (!session.roomHost && !msg.startsWith("{\"type\":\"aim\",")
+                if (!admitting && !session.roomHost && !msg.startsWith("{\"type\":\"aim\",")
                         && !msg.startsWith("{\"type\":\"spectator-pose\",")) {
                     try {
                         JSONObject packet = new JSONObject(msg);
                         String type = packet.optString("type");
-                        if (type.startsWith("table-")) {
+                        if(type.equals("leave-room"))session.leaving=true;
+                        if(type.equals("fan") || type.startsWith("spectator-judge") || type.equals("leave-room") || type.equals("select-role")){
+                            packet.put("clientId",session.clientId);
+                            msg=packet.toString();
+                        } else if(type.equals("hello") || type.equals("reconnect-request") || type.equals("room-denied") || type.equals("honor-final") || type.equals("support-counts"))continue;
+                        else if (type.startsWith("table-")) {
                             if (!type.equals("table-request") || session.clientId == null) continue;
                             packet.put("clientId", session.clientId);
                             msg = packet.toString();
@@ -520,6 +562,7 @@ public class LanMultiplayerPlugin extends Plugin {
     }
 
     private static class WsClientSession {
+        volatile boolean leaving;
         private final Socket socket;
         private final OutputStream out;
         volatile String clientId = null;

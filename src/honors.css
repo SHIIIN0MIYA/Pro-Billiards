@@ -1,0 +1,434 @@
+#room-options,
+.pin-line,
+#room-info {
+  color: #b8d0e9;
+  font-size: 13px;
+  margin: 6px 0;
+  width: 100%;
+  text-align: left;
+}
+#room-options summary {
+  cursor: pointer;
+  color: #89daff;
+  padding: 10px;
+  background: #0e2946;
+  border-radius: 10px;
+}
+#room-options > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px 0;
+}
+#room-options label,
+.pin-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px;
+  background: #ffffff08;
+  border-radius: 7px;
+}
+#room-options input:not([type='checkbox']),
+#room-options select,
+#join-pin {
+  width: 55%;
+  min-width: 50px;
+  background: #060f20;
+  color: white;
+  border: 1px solid #ffffff33;
+  border-radius: 6px;
+  padding: 7px;
+}
+#room-options input[type='checkbox'],
+.ms-row input[type='checkbox'],
+.photo input {
+  accent-color: #1bcaff;
+  width: 18px;
+  height: 18px;
+}
+#lan-host-idle:has(details[open]) {
+  display: block;
+  max-height: 57vh;
+  overflow: auto;
+}
+#emote-picker {
+  width: min(410px, 86vw);
+  max-height: 75vh;
+  overflow: auto;
+  pointer-events: auto;
+  z-index: 205;
+}
+#emote-picker button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.honor-tabs {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.honor-tabs[hidden],
+.honor-layer[hidden] {
+  display: none;
+}
+.honor-tabs button,
+.honor-layer button {
+  border-radius: 10px;
+  border: 1px solid #a6c4ff42;
+  background: #ffffff0c;
+  color: #f4f8ff;
+  padding: 8px 12px;
+  font-weight: bold;
+  font-size: 13px;
+  cursor: pointer;
+  min-height: 34px;
+}
+.honor-tabs button {
+  flex: 1;
+  padding: 5px !important;
+}
+.honor-layer button:active,
+.honor-tabs .chosen,
+#emote-picker button.chosen,
+.honor-layer button.chosen {
+  background: #234466;
+  color: #a9edff;
+  border-color: #73ccff;
+}
+#judge-score-popover {
+  max-height: 70vh;
+  overflow: auto;
+}
+#judge-score-btns button {
+  font-size: 13px;
+  color: white;
+  white-space: normal;
+}
+.fan-line,
+.fan-burst {
+  z-index: 199;
+  position: fixed;
+  pointer-events: none;
+  background: #071326ee;
+  color: var(--side);
+  border: 1px solid var(--side);
+  font-weight: bold;
+  text-align: center;
+  border-radius: 14px;
+  padding: 7px 11px;
+  font-size: 13px;
+  max-width: 32vw;
+  overflow-wrap: anywhere;
+  filter: drop-shadow(0 4px 8px #02051066);
+}
+.fan-line {
+  transform: translate(-50%, -100%);
+  animation: appear 0.23s ease-out;
+}
+.fan-line:after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 48%;
+  border: 6px solid transparent;
+  border-top-color: var(--side);
+}
+.fan-burst {
+  left: 50%;
+  top: 17%;
+  animation: boost 2.4s both;
+}
+.fan-burst i {
+  position: absolute;
+  animation: sparkle 1.2s both;
+}
+@keyframes sparkle {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-50px) rotate(120deg);
+    opacity: 0;
+  }
+}
+@keyframes boost {
+  0% {
+    transform: translate(-20%, 0);
+    opacity: 0;
+  }
+  15%,
+  75% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    transform: translate(-73%, 0);
+    opacity: 0;
+  }
+}
+#honor-summary {
+  margin: 8px auto;
+  color: #ffe095;
+  font-size: 14px;
+  font-weight: bold;
+}
+#gameover-modal .gameover-card:has(#honor-summary:not([hidden])) {
+  max-height: 92dvh;
+  overflow: auto;
+  width: min(760px, 93vw);
+  max-width: 94vw;
+  padding: 16px;
+  background: linear-gradient(145deg, #1a2742, #080f20);
+  border-color: #bfa35d88;
+}
+#gameover-modal:has(#honor-summary:not([hidden])) .trophy-icon {
+  display: none;
+}
+#show-honors,
+#show-photo {
+  color: #ffe6a8;
+  border-color: #bf9b55;
+  background: #77531a44;
+}
+.honor-running #game-hud,
+.honor-running #gameover-modal,
+.honor-running .coin-reward-fx {
+  visibility: hidden !important;
+}
+.honor-layer {
+  z-index: 171;
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 20% 0%, #1d3049, #070e1d 72%);
+  padding: 12px max(3vw, env(safe-area-inset-left));
+  gap: 10px;
+  overflow: hidden;
+}
+.honor-layer header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #fbe2ad;
+  letter-spacing: 1px;
+}
+.honor-layer header b {
+  margin-right: auto;
+}
+.cinema {
+  background: linear-gradient(#060e1dcc, transparent 20%, transparent 78%, #050b17df);
+  align-items: center;
+  justify-content: center;
+}
+.cinema.gold {
+  background:
+    radial-gradient(ellipse at 50% 22%, #ffdd8c20, transparent 44%),
+    linear-gradient(0deg, #020712fa, transparent 53%, #0807085c);
+}
+.cinema .ribbon {
+  position: absolute;
+  left: 4%;
+  top: 6%;
+  border-left: 4px solid #f3c270;
+  padding-left: 10px;
+  color: #fff2be;
+  font-weight: 800;
+  letter-spacing: 3px;
+  font-size: 13px;
+}
+.cinema button {
+  position: absolute;
+  right: 4%;
+  top: 4%;
+  z-index: 3;
+  color: #ffedc6;
+  background: #050c1cb3;
+}
+.honor-title {
+  position: absolute;
+  bottom: 5%;
+  text-align: center;
+  text-shadow: 0 2px 12px #000;
+  max-width: 75vw;
+  overflow-wrap: anywhere;
+}
+.honor-title > * {
+  display: block;
+  animation: appear 0.43s both;
+}
+.honor-title small {
+  color: #ffe2a4;
+  letter-spacing: 3px;
+  font-weight: 800;
+  font-size: clamp(12px, 3.5vh, 21px);
+}
+.honor-title strong {
+  font-size: clamp(22px, 7vh, 56px);
+  margin: 2px 0;
+}
+.honor-title b {
+  font-size: clamp(15px, 4.5vh, 30px);
+  color: #ffdc89;
+}
+.honor-title.awards {
+  bottom: auto;
+  width: 80vw;
+  background: linear-gradient(90deg, transparent, #030914ed 18% 82%, transparent);
+  padding: 6vh 8vw;
+}
+.honor-title.awards p {
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+.confetti {
+  position: absolute;
+  top: 0;
+  width: 5px;
+  height: 12px;
+  background: #fcc353;
+  animation: fall 2.6s linear both;
+  pointer-events: none;
+}
+.confetti:nth-child(odd) {
+  background: #fff0b4;
+}
+@keyframes fall {
+  from {
+    transform: translateY(-12vh);
+  }
+  to {
+    transform: translate(6vw, 110vh) rotateX(820deg) rotateZ(500deg);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    scale: 0.93;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 14px;
+  overflow: auto;
+}
+.report-grid section {
+  padding: 10px;
+  border: 1px solid #ffffff20;
+  background: #111c2bd9;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.report-grid table {
+  width: 100%;
+  table-layout: fixed;
+  text-align: center;
+  font-size: 13px;
+}
+.report-grid td {
+  border-bottom: 1px solid #ffffff14;
+  padding: 5px;
+}
+.report-grid tr:nth-child(-n + 2),
+.medal {
+  color: #ffdb8a;
+  font-weight: bold;
+}
+.medal {
+  padding: 7px;
+  border-bottom: 1px solid #ffffff15;
+  font-size: 14px;
+}
+.report-grid p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #bbcadf;
+  margin: 9px 4px;
+}
+.photo-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 27vw);
+  align-items: center;
+  gap: 14px;
+  min-height: 0;
+  flex: 1;
+}
+.photo-box canvas {
+  width: 100%;
+  height: auto;
+  max-height: calc(100dvh - 80px);
+  object-fit: contain;
+}
+.photo-box aside {
+  max-height: 100%;
+  overflow: auto;
+  font-size: 13px;
+}
+.photo-box small {
+  display: block;
+  color: #ffdea0;
+}
+.photo-box label {
+  width: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 0;
+}
+.poses {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 8px 0;
+}
+.photo-box aside > button {
+  margin-top: 7px;
+  width: 100%;
+  background: #fbd894;
+  color: #161b29;
+}
+@media (max-height: 440px) {
+  #gameover-modal .gameover-card h2 {
+    font-size: 19px;
+  }
+  #gameover-modal .gameover-card .modal-footer {
+    margin-top: 8px;
+    gap: 5px;
+  }
+  #gameover-modal .gameover-card .modal-footer button {
+    font-size: 13px;
+    padding: 8px 12px;
+    min-height: 34px;
+  }
+}
+
+.cinema .celebrate-chat {
+  right: auto;
+  left: 4%;
+  top: auto;
+  bottom: 5%;
+}
+#room-options small {
+  display: block;
+  line-height: 1.5;
+  margin: 4px auto 10px;
+}
+
+.report-grid,
+.photo-box aside,
+#emote-picker,
+#room-options,
+#lan-host-idle,
+#judge-score-popover {
+  touch-action: pan-y;
+}

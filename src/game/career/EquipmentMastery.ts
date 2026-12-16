@@ -4,6 +4,7 @@ import type { LanRoomMember } from '../net/LanClient';
 
 export type EquipmentKind = 'felt' | 'cue';
 export interface Equipment {
+  badge?:import('./Life').Badge;
   slayerFrame?: boolean;
   felt: FeltTheme;
   cue: CueSkin;

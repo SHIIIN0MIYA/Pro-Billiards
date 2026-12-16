@@ -46,6 +46,7 @@ export interface WalletSummary {
 }
 
 interface SecureWalletNativePlugin {
+  claimCareerReward(opts: {slot:string; period:string}):Promise<WalletSummary>;
   getSummary(): Promise<WalletSummary>;
   claimPuzzleReward(opts: { levelId: number; stars: number }): Promise<WalletSummary>;
   claimAiWinReward(opts: {
@@ -111,6 +112,7 @@ interface InternalLedgerEntry extends WalletLedgerItem {
 }
 
 interface InternalVaultState {
+  careerClaims?:Record<string,string>;
   version: 1;
   balance: number;
   totalEarned: number;
@@ -287,6 +289,7 @@ class WebSecureVault {
           tx.objectStore(store).put(value, key);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
         })
     );
   }
@@ -335,6 +338,7 @@ class WebSecureVault {
       canonicalRecord(st.pendingBets),
       getBrowserBindingSalt(),
       // Omit the new suffix until the first win to preserve v1 wallet signatures.
+      ...(st.careerClaims ? ['career='+canonicalRecord(st.careerClaims)] : []),
       ...(st.extremeWins ? ['extremeWins=' + st.extremeWins] : []),
     ].join('|');
   }
@@ -418,55 +422,47 @@ class WebSecureVault {
       return this.memState;
     }
 
-    try {
-      const encoded = await this.idbGet<string>(IDB_DATA_STORE, 'primary');
-      if (!encoded) {
-        const genesis = await this.createGenesis();
-        await this.persist(genesis);
-        this.memState = genesis;
-        return genesis;
-      }
-      const parsed = JSON.parse(decodeUtf8Base64(encoded)) as InternalVaultState;
-      if (await this.verifyState(parsed)) {
-        this.memState = parsed;
-        return parsed;
-      }
-      // Try backup before flagging tamper
-      const bak = await this.idbGet<string>(IDB_DATA_STORE, 'backup');
-      if (bak) {
-        const parsedBak = JSON.parse(decodeUtf8Base64(bak)) as InternalVaultState;
-        if (await this.verifyState(parsedBak)) {
-          this.tamperDetected = true;
-          this.memState = parsedBak;
-          await this.persist(parsedBak);
-          return parsedBak;
-        }
-      }
-      this.tamperDetected = true;
-      const fresh = await this.createGenesis();
-      await this.persist(fresh);
-      this.memState = fresh;
-      return fresh;
-    } catch {
-      this.backend = 'memory-fallback';
-      const fresh = await this.createGenesis();
-      this.memState = fresh;
-      return fresh;
+    if(typeof indexedDB==='undefined'){
+      this.backend='memory-fallback'
+      return this.memState=await this.createGenesis()
     }
+    const encoded=await this.idbGet<string>(IDB_DATA_STORE,'primary')
+    const backup=await this.idbGet<string>(IDB_DATA_STORE,'backup')
+    for(const raw of [encoded,backup]){
+      if(raw===undefined)continue
+      try{
+        const st=JSON.parse(decodeUtf8Base64(raw)) as InternalVaultState
+        if(await this.verifyState(st)){
+          if(raw!==encoded){
+            this.tamperDetected=true
+            await this.idbPut(IDB_DATA_STORE,'primary',raw)
+          }
+          return this.memState=st
+        }
+      }catch{}
+    }
+    if(encoded!==undefined||backup!==undefined)throw Error('钱包校验失败，已保留原始文件')
+    const fresh=await this.createGenesis()
+    await this.persist(fresh)
+    return fresh
   }
 
   private async persist(st: InternalVaultState): Promise<void> {
     st.mac = await this.signState(st);
-    this.memState = st;
+    if(typeof indexedDB==='undefined'){this.memState=st;return}
     try {
       const prev = await this.idbGet<string>(IDB_DATA_STORE, 'primary');
       if (prev) {
-        await this.idbPut(IDB_DATA_STORE, 'backup', prev);
+        let valid=false
+        try{valid=await this.verifyState(JSON.parse(decodeUtf8Base64(prev)))}catch{}
+        if(valid)await this.idbPut(IDB_DATA_STORE, 'backup', prev);
       }
       const encoded = encodeUtf8Base64(JSON.stringify(st));
       await this.idbPut(IDB_DATA_STORE, 'primary', encoded);
-    } catch {
-      this.backend = 'memory-fallback';
+      this.memState=st
+    } catch (error) {
+      this.memState=null
+      throw error
     }
   }
 
@@ -537,6 +533,21 @@ class WebSecureVault {
         })),
       message,
     };
+  }
+
+  claimCareerReward(slot:string,period:string){
+    return this.runSerialized(async()=>{
+      const st=await this.loadOrCreate()
+      const delta=careerReward(slot,period)
+      if(!delta)throw Error('无效奖励')
+      const last=st.careerClaims?.[slot]
+      if(last&&last>period)throw Error('周期已过')
+      if(last===period)return this.toSummary(st,0,true)
+      const next:InternalVaultState={...st,ledger:st.ledger.slice(),careerClaims:{...st.careerClaims,[slot]:period}}
+      await this.applyMutation(next,'career',slot+':'+period,delta,slot[0]==='L'?'等级里程碑':'生涯任务')
+      await this.persist(next)
+      return this.toSummary(next,delta,true)
+    })
   }
 
   public getSummary(): Promise<WalletSummary> {
@@ -846,7 +857,21 @@ function pushSandboxLedger(reason: string, delta: number, note: string): WalletS
   return notifyListeners({ ...sandboxSummary, ownedSkins: [...sandboxSummary.ownedSkins] });
 }
 
+export function careerReward(slot:string,period:string,now=new Date()){
+ if(/^L([1-9]|10)$/.test(slot)&&period==='once')return Number(slot.slice(1))*100
+ if(!/^(D[0-3]|W[01])$/.test(slot))return 0
+ const week=slot[0]==='W'
+ now=new Date(now)
+ if(week)now.setDate(now.getDate()-((now.getDay()+6)%7))
+ if(period!==getLocalDateKey(now))return 0
+ return (week?[150,200]:[25,30,35,40])[+slot[1]]
+}
 export const SecureWallet = Object.freeze({
+  async claimCareerReward(slot:string,period:string){
+    if(testModeActive||!careerReward(slot,period))throw Error('当前不能领取')
+    const res=isNative?await NativeWallet.claimCareerReward({slot,period}):await webVault.claimCareerReward(slot,period)
+    return updateRealCacheAndNotify(res)
+  },
   hasMasterSkin(): boolean {
     return (realSummaryCache.extremeWins ?? 0) > 0;
   },

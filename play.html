@@ -35,7 +35,7 @@
 
       <div id="precision-hint" class="hidden"></div>
       <section id="lan-intro" class="lan-intro hidden" aria-label="本局装备展示">
-        <div class="intro-caption">
+        <div id="rival-intro" hidden></div><div class="intro-caption">
           <div class="intro-title"><span id="intro-award"></span></div>
           <div id="intro-item"></div>
           <div class="intro-owner"><b id="intro-owner"></b><span id="intro-level"></span></div>
@@ -48,7 +48,7 @@
       <section id="home-overlay" class="home-overlay">
         <div class="home-topbar">
           <div class="nickname-box" title="修改你的昵称（联机时显示在对方计分牌上）">
-            <span class="nick-avatar" id="home-avatar-icon">😃</span>
+            <span class="nick-avatar" id="home-avatar-icon">😃</span><b id="home-level"></b>
             <input
               id="nickname-input"
               class="nickname-input"
@@ -65,7 +65,7 @@
             <button class="home-chip-btn home-wallet-chip" id="btn-home-wallet" title="加密防篡改奖励币金库（点击查看收支账本与赚币规则）">🪙 <span id="home-wallet-balance">0</span></button>
             <button type="button" class="home-chip-btn test-mode-chip hidden" id="btn-home-exit-test" title="当前为测试体验模式：点击退出并完整还原原金币与原皮肤">🧪 <span class="chip-text">退出测试</span></button>
             <button class="home-chip-btn home-shop-chip" id="btn-home-shop" title="精品商店 · 3D 赏析并兑换限定球杆 / 球桌 / 弹幕 / 球手">🛒 <span class="chip-text">商店</span></button>
-            <button class="home-chip-btn" id="btn-home-career" title="生涯数据与成就殿堂">🏅 <span class="chip-text">生涯成就</span> <span class="replay-count-badge" id="home-career-badge">0/40</span></button>
+            <button class="home-chip-btn" id="btn-home-career" title="生涯数据与成就殿堂">🏅 <span class="chip-text">球手生涯</span> <span class="replay-count-badge" id="home-career-badge">0/40</span></button>
             <button class="home-chip-btn" id="btn-home-replays" title="全局回放库">🎞️ <span class="chip-text">回放库</span> <span class="replay-count-badge hidden" id="home-replay-count">0</span></button>
             <button type="button" class="home-chip-btn" id="btn-home-settings" aria-controls="settings-modal" title="设置、裁判、球馆与球杆">⚙️ <span class="chip-text">设置</span></button>
             <button class="icon-btn" id="btn-home-mute" title="开关音效">🔊</button>
@@ -80,7 +80,7 @@
 
         <div class="home-main-stage">
           <div class="home-hero">
-            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.6.2</div>
+            <div class="hero-kicker">WORLD TOURNAMENT EDITION · v1.8.0</div>
             <h1 class="hero-title">PRO 3D BILLIARDS</h1>
             <p class="hero-sub">专业赛事级 3D 桌球 · 真实物理手感 · 局域网实时对战</p>
             <div class="home-rule-switcher" id="home-rule-selector" title="切换赛事规则（实时重摆 3D 球桌）">
@@ -606,7 +606,7 @@
       <div class="modal-backdrop hidden" id="lan-modal">
         <div class="modal-card lan-card">
           <div class="modal-header">
-            <h2>📡 本地局域网联机 <small class="lan-build">v1.6.2 · 默契对局</small></h2>
+            <h2>📡 本地局域网联机 <small class="lan-build">v1.8.0 · 台球人生</small></h2>
             <button class="close-btn" id="btn-close-lan">✕</button>
           </div>
 
@@ -621,6 +621,7 @@
               <span class="lan-scan-status" id="lan-scan-status">正在搜索同一 Wi-Fi / 热点下的房间…</span>
               <button class="spin-reset-btn" id="btn-lan-refresh">刷新</button>
             </div>
+            <label class="pin-line">房间口令 <input type="password" id="join-pin" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="公开房间留空"/></label>
             <div class="lan-room-list" id="lan-room-list">
               <div class="lan-empty">暂未发现附近房间，可让好友创建房间或直接输入 IP 加入</div>
             </div>
@@ -642,6 +643,7 @@
           <!-- Host Panel -->
           <div id="lan-host-panel" class="lan-panel hidden">
             <div id="lan-host-idle" class="lan-host-idle">
+              <details id="room-options"></details>
               <p class="lan-tip">
                 创建房间后，好友连接<strong>同一 Wi-Fi / 热点</strong>即可自动加入；你也可以直接在房间内点<strong>「➕ 增加 AI」</strong>，单人畅玩擂台车轮战、10 款抢位小游戏、观战举牌打分与开局奖励币竞猜！
               </p>
@@ -668,6 +670,7 @@
 
           <!-- Interactive Room Lobby Roster (Shared by Host & Joined Guests to Choose Player vs Spectator!) -->
           <div id="lan-room-lobby" class="lan-room-lobby hidden">
+            <div id="room-info"></div>
             <div id="lan-intro-compat" class="lan-intro-compat hidden" role="status"></div>
             <details id="net-log" class="hidden"><summary>连接记录</summary><div></div></details>
             <div class="lan-lobby-grid">
@@ -906,6 +909,9 @@
 </label>
                   <div class="ms-row"><b>观众反应混音<small>欢呼、嘘声、笑声的音量与时长</small></b><button data-open="audience" data-selected="">选择 ›</button></div>
                 </div>
+                <label class="ms-row" data-show="referee"><b>胜利音乐 · 冠军登台</b><input id="win-audio" type="checkbox" checked/></label>
+                <label class="ms-row" data-show="referee"><b>赛后趣味点评</b><input id="fun-lines" type="checkbox" checked/></label>
+                <label class="ms-row" data-show="audience"><b>快捷语音 · 需本机离线中文语音包</b><input id="fan-voice" type="checkbox"/></label>
                 <div class="ms-row"><b>音乐与音效署名</b><button data-open="credits" data-selected="">选择 ›</button></div>
               </section>
               <section data-page="audience" hidden><h3><button data-up>‹ 返回</button>观众反应</h3>
@@ -922,7 +928,7 @@
               <section data-page="credits" hidden><h3><button data-up>‹ 返回</button>音乐与音效署名</h3>
 <div class="audio-credits">
 
-<p>配乐由 <a href="https://incompetech.com/" rel="noopener" target="_blank">Kevin MacLeod</a> 创作，按
+<p>胜利音乐《WIN_AGAINST_CHAMPION》由 Spring/Spring Enterprises 创作，选自 <a href="https://opengameart.org/content/fanfares" target="_blank" rel="noopener">Fanfares</a>，按 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 授权，已调整响度和淡入淡出并转码。<br/>配乐由 <a href="https://incompetech.com/" rel="noopener" target="_blank">Kevin MacLeod</a> 创作，按
                 <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" target="_blank">CC BY 4.0</a> 授权。曲目已修剪首尾、调整响度并转码。</p>
 <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1300035" rel="noopener" target="_blank">George Street Shuffle</a> ·
               <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700069" rel="noopener" target="_blank">Bossa Antigua</a> ·
@@ -1038,12 +1044,13 @@
       </div>
 
       <!-- ==================== VICTORY / GAME OVER MODAL ==================== -->
+      <div id="honor-summary" hidden></div>
       <div class="modal-backdrop hidden" id="gameover-modal">
         <div class="modal-card gameover-card">
           <div class="trophy-icon">🏆</div>
           <h2 id="winner-title">你获胜了！</h2>
           <p id="winner-reason" class="winner-reason"></p>
-          <div class="gameover-coin-card hidden" id="gameover-coin-card">
+          <div id="xp-earned"></div><div class="gameover-coin-card hidden" id="gameover-coin-card">
             <div class="go-coin-left">
               <span class="go-coin-badge">🪙</span>
               <div class="go-coin-text">
@@ -1057,6 +1064,8 @@
             </div>
           </div>
           <div class="modal-footer">
+            <button class="secondary-btn hidden" id="show-honors">🏅 颁奖与数据</button>
+            <button class="secondary-btn hidden" id="show-photo">📷 全员合影</button>
             <button class="secondary-btn hidden" id="btn-result-settings">设置</button>
             <button class="secondary-btn" id="btn-gameover-home">返回主页</button>
             <button class="secondary-btn hidden" id="btn-gameover-puzzle-select">📋 选关</button>
@@ -1175,14 +1184,15 @@
       <div class="modal-backdrop hidden" id="career-modal">
         <div class="modal-card career-modal-card">
           <div class="modal-header">
-            <h2>🏅 生涯数据与成就殿堂</h2>
+            <h2>球手生涯 <small>PLAYER PROFILE</small></h2><span id="life-message" role="status"></span>
             <div class="puzzle-header-right">
               <span class="puzzle-stars-pill" id="career-modal-count">🏆 0 / 40</span>
               <button class="close-btn" id="btn-close-career">✕</button>
             </div>
           </div>
 
-          <div id="achievement-filters" aria-label="成就分类"></div>
+          <div class="life-body"><nav id="life-tabs"></nav><main id="life-main"></main><section id="old-stats" hidden>
+          <div id="achievement-filters"  aria-label="成就分类"></div>
           <div id="career-overview" class="hidden">
           <div class="career-stats-grid" id="career-stats-grid"></div>
 
@@ -1198,7 +1208,7 @@
           </div>
 
           </div>
-          <div class="achievement-grid" id="achievement-grid"></div>
+          <div class="achievement-grid" id="achievement-grid"></div></section></div>
         </div>
       </div>
 
@@ -1410,6 +1420,6 @@
       </div>
     </div>
 
-    <script type="module" src="/src/main.ts"></script>
+    <button id="rise" hidden></button><script type="module" src="/src/main.ts"></script>
   </body>
 </html>

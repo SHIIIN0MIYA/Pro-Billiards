@@ -148,11 +148,15 @@ export class BgmEngine {
     this.setVolume(this.volume);
   }
 
+  private finale=false;
+  private reaction=false;
+  duckForFinale(active:boolean){this.finale=active;this.duckForReaction(this.reaction)}
   public duckForReaction(active: boolean): void {
+    this.reaction=active;
     if (!this.duck) return;
     const now = this.duck.context.currentTime;
     this.duck.gain.cancelScheduledValues(now);
-    this.duck.gain.setTargetAtTime(active ? 0.58 : 1, now, active ? 0.065 : 0.19);
+    this.duck.gain.setTargetAtTime(this.finale?.12:active ? 0.58 : 1, now, active ? 0.065 : 0.19);
   }
 
   public setAppSuspended(suspended: boolean): void {

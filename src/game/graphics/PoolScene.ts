@@ -3372,6 +3372,13 @@ export class PoolScene {
     group.clear();
   }
 
+  bubbleAnchor(id:string){
+    const av=this.spectatorAvatars.get(id);
+    if(!av?.group.visible)return;
+    const pt=av.group.position.clone();pt.y+=av.radius*1.5;pt.project(this.camera);
+    if(Math.abs(pt.x)>.96||Math.abs(pt.y)>.95||Math.abs(pt.z)>1)return;
+    return [(1+pt.x)*50,(1-pt.y)*50]
+  }
   private createJudgeCardTexture(score: number, tag: string, name: string): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 320;
@@ -3379,8 +3386,8 @@ export class PoolScene {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    const isHigh = score >= 9.5;
-    const isLow = score <= 6.0;
+    const isHigh = score >= 9.5 || score===-1;
+    const isLow = score <= 6.0 && score!==-2;
     const borderColor = isHigh ? '#facc15' : isLow ? '#fb7185' : '#38bdf8';
     const bgTop = isHigh ? '#422006' : isLow ? '#4c0519' : '#082f49';
     const bgBot = '#090f1c';
@@ -3402,12 +3409,13 @@ export class PoolScene {
     ctx.font = '900 72px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(score.toFixed(1), 160, 74);
+    if(score<0)ctx.font='900 48px system-ui';
+    ctx.fillText(score<0?tag:score.toFixed(1), 160, 74,264);
 
     // Tag + name
     ctx.fillStyle = borderColor;
     ctx.font = 'bold 26px system-ui, sans-serif';
-    ctx.fillText(`${tag} · ${name.slice(0, 6)}`, 160, 134);
+    ctx.fillText((score<0?'':tag+' · ')+name.slice(0,6),160,134,260);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;

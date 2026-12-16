@@ -25,6 +25,7 @@ export interface DiscoveredRoom {
   roomName: string;
   roomCode: string;
   players: number;
+  locked?:boolean; limit?:number; watch?:boolean; bets?:boolean; rule?:string; live?:boolean;
 }
 
 export interface HostInfo {
@@ -50,7 +51,7 @@ export interface LanRoomMember {
 
 interface LanNativePlugin {
   getLocalInfo(): Promise<{ ip: string }>;
-  startHost(opts: { hostName: string; roomName?: string; port?: number }): Promise<HostInfo>;
+  startHost(opts: { pin:string; options:RoomOptions; hostName: string; roomName?: string; port?: number }): Promise<HostInfo>;
   stopHost(): Promise<void>;
   startDiscovery(): Promise<void>;
   stopDiscovery(): Promise<void>;
@@ -73,7 +74,12 @@ export interface SyncedBallData {
 
 export const LAN_GRACE_MS = 20_000;
 
+import type { RoomOptions, FanMsg } from './RoomOptions';
+export type FanState={support:[string,number][];activity:[string,number][];members?:LanRoomMember[]};
 export type LanMessage =
+  | FanMsg
+  | ({type:'support-counts'|'honor-final';matchId:string} & FanState)
+  | {type:'room-denied'; reason:string;target?:string}
   | { type:'intro-skip' | 'intro-end'; matchId:string; rackNumber:number }
   | { type: 'equipment'; clientId: string; equipment: Equipment }
   | import('./MatchConsent').ConsentMessage
@@ -82,6 +88,8 @@ export type LanMessage =
   | { type: 'heartbeat' | 'heartbeat-ack'; clientId?:string; sent?:number; rtt?:number }
   | {
       type: 'hello';
+      honors?:boolean;
+      pin?:string; ticket?:string;
       consent?: boolean;
       equipment?: Equipment;
       heartbeatEnabled?: boolean;
@@ -94,6 +102,8 @@ export type LanMessage =
     }
   | {
       type: 'reconnect-request';
+      honors?:boolean;
+      pin?:string; ticket?:string;
       consent?: boolean;
       equipment?: Equipment;
       heartbeatEnabled?: boolean;
@@ -112,6 +122,7 @@ export type LanMessage =
   | { type: 'select-role'; clientId: string; desired: 'player' | 'spectator' }
   | {
       type: 'room-roster';
+      options?:RoomOptions;
       consent?: boolean;
       hostId?:string;
       roomCode?: string;
@@ -148,7 +159,7 @@ export type LanMessage =
       judgeLimitPerMatch?: number;
     }
   | {
-      type: 'midgame-sync';
+      type: 'midgame-sync'; activeStroke?:import('../replay/ReplayManager').RecordedShot; fans?:FanState; book?:ReturnType<import('../Honors').Scorebook['snapshot']>;
       generation?: number;
       opening?:boolean;
       aiSeats?: [AIDifficulty | undefined, AIDifficulty | undefined];
@@ -217,7 +228,7 @@ export type LanMessage =
       cueZ: number;
     }
   | {
-      type: 'state-sync';
+      type: 'state-sync'; report?:import('../Honors').ShotRow;
       matchId?:string;
       balls: SyncedBallData[];
       currentPlayer: number;
@@ -341,7 +352,7 @@ export type LanMessage =
       open: boolean;
     }
   | {
-      type: 'spectator-judge';
+      type: 'spectator-judge'; matchId?:string;
       clientId: string;
       name: string;
       score: number;
@@ -387,6 +398,8 @@ export class LanClient {
   // Seamless auto-reconnect state (for guests backgrounding/locking phone mid-match)
   private lastUrl = '';
   private roomCode?: string;
+  private pin='';
+  private ticket=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   get activeCode(){return this.hostInfo?.roomCode || this.roomCode || '';}
   private lastName = '球手';
   private lastAvatar: AvatarEmoji = 'smile';
@@ -456,7 +469,8 @@ export class LanClient {
   public async createHostRoom(
     hostName: string,
     avatarEmoji: AvatarEmoji = this.lastAvatar,
-    haloColor: AvatarHaloColor = this.lastHalo
+    haloColor: AvatarHaloColor,
+    room:{options:RoomOptions;name:string;pin:string}
   ): Promise<HostInfo> {
     const closing = this.disconnect();
     const generation = this.generation;
@@ -473,7 +487,8 @@ export class LanClient {
 
     const info = await LanNative.startHost({
       hostName,
-      roomName: `${hostName} 的球桌`,
+      pin:room.pin, options:room.options,
+      roomName: room.name || `${hostName} 的球桌`,
       port: 8765,
     });
     if (generation !== this.generation) {
@@ -494,7 +509,7 @@ export class LanClient {
     myName: string,
     avatarEmoji: AvatarEmoji = this.lastAvatar,
     haloColor: AvatarHaloColor = this.lastHalo,
-    roomCode?: string
+    roomCode?: string, pin=''
   ): Promise<void> {
     const closing = this.disconnect();
     const generation = this.generation;
@@ -510,6 +525,7 @@ export class LanClient {
 
     this.role = 'guest';
     this.roomCode = roomCode;
+    this.pin=pin;
     this.lastUrl = clean;
     this.lastName = myName;
     this.lastAvatar = avatarEmoji;
@@ -561,6 +577,7 @@ export class LanClient {
         const profile = {
           clientId: this.clientId, name: myName, avatarEmoji: this.lastAvatar, haloColor: this.lastHalo,
           equipment: this.callbacks.getEquipment?.(),
+          honors:true,pin:isHost?undefined:this.pin,ticket:this.ticket,
           consent:true, heartbeatEnabled: !isHost, roomCode: this.roomCode,
         };
         this.send(isReconnect ? { type: 'reconnect-request', ...profile } : { type: 'hello', isHost, ...profile });
@@ -590,6 +607,10 @@ export class LanClient {
         // The TCP upgrade alone cannot confirm that the host still has this room or seat.
         if(msg.type==='room-roster' && !isHost)this.syncedIntro=!!msg.hostId;
         if (!settled) {
+          if(msg.type==='room-denied' && (!msg.target||msg.target===this.clientId)){
+            if(isReconnect)this.reconnectDeadline=0;
+            return fail(msg.reason);
+          }
           if (msg.type === 'room-closed') {
             if (isReconnect) this.reconnectDeadline = 0;
             return fail('房间已解散');
@@ -770,6 +791,7 @@ export class LanClient {
     this.hostInfo = null;
     this.lastUrl = '';
     this.roomCode = undefined;
+    this.pin='';
     this.callbacks.onStatusChange?.('idle');
     if (stopServer) await LanNative.stopHost().catch(() => {});
   }

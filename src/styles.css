@@ -363,6 +363,8 @@ body,
 }
 
 .fine-aim-widget {
+  touch-action: none;
+  cursor: ns-resize;
   width: 52px;
   background: var(--glass-bg);
   backdrop-filter: blur(14px);
@@ -5713,13 +5715,13 @@ body,
 
 /* Smooth in-game HUD fade while pulling back the power cue for uncluttered aiming focus */
 .hud-top,
-.hud-left,
+.hud-left > :not(.fine-aim-widget),
 .top-left-actions,
 .top-actions {
   transition: opacity 0.22s ease;
 }
 #game-hud.power-focus .hud-top,
-#game-hud.power-focus .hud-left,
+#game-hud.power-focus .hud-left > :not(.fine-aim-widget),
 #game-hud.power-focus .top-left-actions,
 #game-hud.power-focus .top-actions {
   opacity: 0.30;

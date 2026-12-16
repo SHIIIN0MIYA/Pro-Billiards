@@ -222,6 +222,145 @@ export class MatchStage {
   private scene = new T.Scene();
   private camera = new T.OrthographicCamera(-8, 8, 5, -5, 0.1, 40);
   private seats: Actor[] = [];
+  private trophy?: T.Group;
+  private cup() {
+    if (this.trophy) return this.trophy;
+    const g = new T.Group(),
+      gold = new T.MeshStandardMaterial({
+        color: 0xffba32,
+        metalness: 0.42,
+        roughness: 0.24,
+        emissive: 0x482100,
+      });
+    const shape = [
+      [0, -1],
+      [0.48, -1],
+      [0.48, -0.83],
+      [0.27, -0.76],
+      [0.12, -0.65],
+      [0.09, -0.38],
+      [0.39, -0.25],
+      [0.62, 0],
+      [0.77, 0.82],
+      [0.81, 0.89],
+      [0.8, 0.97],
+      [0.72, 0.97],
+      [0.68, 0.8],
+      [0.5, 0.08],
+      [0, -0.19],
+    ].map(([x, y]) => new T.Vector2(x, y));
+    g.add(new T.Mesh(new T.LatheGeometry(shape, 36), gold));
+    for (const side of [-1, 1]) {
+      const handle = new T.Mesh(new T.TorusGeometry(0.38, 0.062, 8, 28), gold);
+      handle.position.set(side * 0.69, 0.39, 0);
+      handle.scale.y = 1.22;
+      g.add(handle);
+    }
+    const base = new T.Mesh(
+      new T.CylinderGeometry(0.55, 0.66, 0.29, 24),
+      new T.MeshStandardMaterial({ color: 0x182440 }),
+    );
+    base.position.y = -1.1;
+    g.add(base);
+    const star = new T.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5,
+        r = i % 2 ? 0.14 : 0.32;
+      if (i) star.lineTo(Math.sin(a) * r, Math.cos(a) * r);
+      else star.moveTo(0, r);
+    }
+    const gem = new T.Mesh(
+      new T.ShapeGeometry(star),
+      new T.MeshBasicMaterial({ color: 0xfffee2, side: T.DoubleSide }),
+    );
+    gem.position.set(0, 0.37, 0.75);
+    gem.rotation.x = 0.19;
+    g.add(gem);
+    this.scene.add(g);
+    this.trophy = g;
+    return g;
+  }
+  photograph(renderer: T.WebGLRenderer, kinds: AvatarEmoji[], pose: number, ctx: CanvasRenderingContext2D) {
+    const target = new T.WebGLRenderTarget(1280, 720);
+    target.texture.colorSpace = T.SRGBColorSpace;
+    const cam = new T.OrthographicCamera(-640, 640, 360, -360, 0.1, 2000);
+    cam.position.z = 800;
+    const old = renderer.getRenderTarget(),
+      color = renderer.getClearColor(new T.Color()),
+      alpha = renderer.getClearAlpha();
+    const labels: number[][] = [],
+      n = kinds.length;
+    try {
+      for (const extra of this.seats.slice(n)) extra.root.visible = false;
+      const order = Array.from({ length: n }, (_, i) => i);
+      const rows = n >= 6;
+      if (pose !== 1) order.splice(Math.floor(((rows ? Math.floor(n / 2) : n) - 1) / 2), 0, order.shift()!);
+      const r = rows ? 61 : Math.min(110, 490 / n);
+      kinds.forEach((kind, i) => {
+        const front = rows ? Math.floor(n / 2) : n;
+        const back = rows && i >= front;
+        const count = back ? n - front : front;
+        const lineup = order.filter((j) => (back ? j >= front : j < front));
+        const slot = lineup.indexOf(i),
+          u = slot - (count - 1) / 2;
+        const x = u * Math.min(rows ? 238 : 310, 1120 / count);
+        const y = rows
+          ? (back ? 98 : -108) + (pose === 3 ? Math.sin(slot * 3.6) * 14 : pose === 0 ? -Math.abs(u) * 7 : 0)
+          : pose === 0
+            ? 30 - Math.abs(u) * 23
+            : pose === 1
+              ? -15
+              : pose === 2
+                ? i
+                  ? -68
+                  : 36
+                : Math.sin(slot * 4) * 52;
+        const actor = this.seat(i, kind),
+          scale = r * (i === 0 && pose === 2 ? (rows ? 1.12 : 1.05) : pose === 2 ? 0.76 : 0.91);
+        actor.draw(
+          pose === 3 && i % 2 ? 'lose' : pose === 1 ? 'enter' : i === 0 || pose === 3 ? 'win' : 'enter',
+          pose === 3 ? 1.7 + i * 0.22 : 2.95,
+          x < 0 ? -1 : 1,
+          false,
+        );
+        actor.root.position.set(x, y, 0);
+        actor.root.scale.setScalar(scale);
+        actor.root.rotation.z = pose === 3 ? Math.sin(i + 1) * 0.43 : 0;
+        labels.push([640 + x, 360 - y + scale * 1.37 + 20, Math.min(288, 1040 / count)]);
+      });
+      const cup = this.cup();
+      cup.visible = pose === 0 || pose === 2;
+      cup.scale.setScalar(37);
+      cup.rotation.y = 0.16;
+      cup.position.set(labels[0][0] - 640 + r * 0.77, 360 - labels[0][1] + r * 0.87, 230);
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      renderer.render(this.scene, cam);
+      const buf = new Uint8Array(1280 * 720 * 4);
+      renderer.readRenderTargetPixels(target, 0, 0, 1280, 720, buf);
+      const layer = document.createElement('canvas');
+      layer.width = 1280;
+      layer.height = 720;
+      layer.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(buf.buffer), 1280, 720), 0, 0);
+      ctx.save();
+      ctx.translate(0, 720);
+      ctx.scale(1, -1);
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+      return labels;
+    } finally {
+      renderer.setRenderTarget(old);
+      renderer.setClearColor(color, alpha);
+      target.dispose();
+      for (const a of this.seats.splice(2)) {
+        this.scene.remove(a.root);
+        this.dispose(a.root);
+      }
+      for (const a of this.seats) { a.root.rotation.z = 0; a.root.visible = true; }
+      if (this.trophy) this.trophy.visible = false;
+    }
+  }
   constructor(
     private dress: Dress,
     private dispose: (root: T.Group) => void,
@@ -281,6 +420,13 @@ export class MatchStage {
       actor.root.scale.setScalar(scale * fade * ease(t, 0, entering ? 0.74 : 0.3));
       actor.draw(entering ? 'enter' : winner === i ? 'win' : 'lose', t, side, low);
     }
+    if (!entering) {
+      const cup = this.cup();
+      cup.visible = true;
+      cup.position.set(0, 0.65 + Math.sin(t * 3) * 0.09, 1);
+      cup.rotation.y = 0.42 * Math.sin(t * 2.8);
+      cup.scale.setScalar(fade * ease(t, 0.06, 0.52) * 1.28);
+    } else if (this.trophy) this.trophy.visible = false;
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     try {
